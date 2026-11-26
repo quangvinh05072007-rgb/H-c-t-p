@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, CircleCheck, FilePlus2 } from 'lucide-react';
+import { ArrowRight, BellRing, CircleCheck, ClipboardCheck, FilePlus2, FolderOpen, Sparkles, Users } from 'lucide-react';
 import { get } from '../../api';
 import { ErrorBox, fmtDateTime, fmtScore, go, Loading, scoreColor, useApp, useAsync } from '../../ui/kit';
 
@@ -59,9 +59,40 @@ export function TeacherHome() {
   const totalStudents = data.classes.reduce((sum: number, c: any) => sum + Number(c.students ?? 0), 0);
   const list = tab === 'open' ? [...running, ...upcoming] : closed;
 
+  const focusBanner = (() => {
+    if (data.todo.length > 0) {
+      const first = data.todo[0];
+      return {
+        kicker: `Ưu tiên xử lý · ${data.todo.length} việc cần xem`,
+        title: first.label,
+        meta: first.meta,
+        cta: first.kind === 'appeal' ? 'Trả lời ngay' : first.kind === 'drafts' ? 'Duyệt ngay' : 'Xem chi tiết',
+        onAction: () => go(first.href),
+      };
+    }
+    if (running.length > 0) {
+      const first = running[0];
+      const rem = remainingLabel(first.close_at, now);
+      return {
+        kicker: `Đang mở trên lớp · ${running.length} bài thi/bài tập`,
+        title: first.title,
+        meta: `Lớp ${first.class_name} · ${first.submitted ?? 0}/${first.students ?? 0} học sinh đã nộp · ${rem.label}`,
+        cta: 'Xem bảng điểm',
+        onAction: () => go(`/lop/${first.class_id}/ket-qua/${first.id}`),
+      };
+    }
+    return {
+      kicker: `Bàn làm việc · ${data.classes.length} lớp · ${totalStudents} học sinh`,
+      title: 'Tất cả lớp đều đang ổn định, không có việc tồn đọng',
+      meta: 'Chọn đề trong kho để giao bài mới hoặc soạn nhanh một đề kiểm tra theo ma trận chuẩn.',
+      cta: 'Giao đề từ kho',
+      onAction: () => go('/thu-vien'),
+    };
+  })();
+
   return (
     <div className="su-page sh-page" style={{ gap: 20 }}>
-      <header className="nx-header">
+      <header className="nx-header" style={{ borderBottom: 'none', paddingBottom: 0 }}>
         <div className="nx-header-main">
           <h1>{greeting}, {user?.displayName || 'Thầy/Cô'}</h1>
           <p className="nx-header-sub">
@@ -71,22 +102,42 @@ export function TeacherHome() {
           </p>
         </div>
         <div className="nx-header-actions">
-          <button type="button" className="btn primary" onClick={() => go('/ra-de')}>
+          <button type="button" className="btn" onClick={() => go('/ra-de')}>
             <FilePlus2 size={15} aria-hidden="true" /> Tạo đề mới
           </button>
         </div>
       </header>
 
-      {/* Single calm hairline summary strip */}
+      {/* Cohesive Dark Slate-Cobalt Teacher Focus Anchor */}
+      <section className="nx-spotlight is-teacher" aria-label="Tiêu điểm giảng dạy">
+        <div className="nx-spotlight-body">
+          <span className="nx-spotlight-kicker">
+            <Sparkles size={13} aria-hidden="true" /> {focusBanner.kicker}
+          </span>
+          <h2 className="nx-spotlight-title">{focusBanner.title}</h2>
+          <span className="nx-spotlight-meta">{focusBanner.meta}</span>
+        </div>
+        <button type="button" className="btn primary" onClick={focusBanner.onAction}>
+          {focusBanner.cta} <ArrowRight size={15} aria-hidden="true" />
+        </button>
+      </section>
+
+      {/* Single calm hairline summary strip with semantic medallions */}
       <section className="nx-stats-strip" aria-label="Tóm tắt nhanh">
         <button type="button" className="nx-stats-cell" onClick={() => go('/lop-hoc')}>
-          <span className="nx-stats-label">Lớp phụ trách</span>
+          <div className="nx-stat-head">
+            <span className="nx-stats-label">Lớp phụ trách</span>
+            <span className="nx-stat-ico is-blue" aria-hidden="true"><Users size={15} /></span>
+          </div>
           <strong className="nx-stats-value">{data.classes.length}</strong>
           <span className="nx-stats-sub">{totalStudents} học sinh</span>
         </button>
 
         <div className="nx-stats-cell">
-          <span className="nx-stats-label">Bài đang mở</span>
+          <div className="nx-stat-head">
+            <span className="nx-stats-label">Bài đang mở</span>
+            <span className="nx-stat-ico is-green" aria-hidden="true"><ClipboardCheck size={15} /></span>
+          </div>
           <strong className="nx-stats-value">{running.length}</strong>
           <span className="nx-stats-sub">
             {upcoming.length > 0 ? `${upcoming.length} sắp mở` : `${closed.length} bài đã đóng`}
@@ -94,13 +145,19 @@ export function TeacherHome() {
         </div>
 
         <button type="button" className="nx-stats-cell" onClick={() => go('/thu-vien')}>
-          <span className="nx-stats-label">Đề trong kho</span>
+          <div className="nx-stat-head">
+            <span className="nx-stats-label">Đề trong kho</span>
+            <span className="nx-stat-ico is-indigo" aria-hidden="true"><FolderOpen size={15} /></span>
+          </div>
           <strong className="nx-stats-value">{data.exams.length}</strong>
           <span className="nx-stats-sub">Sẵn sàng giao lớp</span>
         </button>
 
         <div className="nx-stats-cell">
-          <span className="nx-stats-label">Cần xử lý</span>
+          <div className="nx-stat-head">
+            <span className="nx-stats-label">Cần xử lý</span>
+            <span className={`nx-stat-ico ${data.todo.length > 0 ? 'is-amber' : 'is-green'}`} aria-hidden="true"><BellRing size={15} /></span>
+          </div>
           <strong className="nx-stats-value" style={{ color: data.todo.length > 0 ? 'var(--warn)' : 'var(--good)' }}>
             {data.todo.length}
           </strong>

@@ -79,6 +79,7 @@ export function ClassHeatmapPanel({ classId, onAssigned }: { classId: number; on
   const [count, setCount] = useState(6);
   const [days, setDays] = useState(5);
   const [onlyWeakStudents, setOnlyWeakStudents] = useState(true);
+  const [studentFilter, setStudentFilter] = useState<'all' | 'weak'>('all');
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<RemediationResult | null>(null);
 
@@ -86,7 +87,7 @@ export function ClassHeatmapPanel({ classId, onAssigned }: { classId: number; on
     return (
       <div className="hm-wrap">
         <div className="muted" style={{ fontSize: 13 }}>
-          Đang tải bản đồ năng lực 2 chiều (Học sinh × Dạng bài Tầng 4)...
+          Đang tải ma trận năng lực theo dạng bài...
         </div>
       </div>
     );
@@ -97,6 +98,7 @@ export function ClassHeatmapPanel({ classId, onAssigned }: { classId: number; on
   }
 
   const weakStudentIds = data.students.filter((s) => s.weakCount > 0).map((s) => s.id);
+  const visibleStudents = studentFilter === 'weak' ? data.students.filter((s) => s.weakCount > 0) : data.students;
   const targetStudentIds =
     onlyWeakStudents && weakStudentIds.length > 0 ? weakStudentIds : data.students.map((s) => s.id);
 
@@ -121,11 +123,11 @@ export function ClassHeatmapPanel({ classId, onAssigned }: { classId: number; on
   };
 
   return (
-    <section className="hm-wrap" aria-label="Bản đồ năng lực Dạng bài Tầng 4">
+    <section className="hm-wrap" aria-label="Ma trận năng lực theo dạng bài">
       <div className="hm-head">
         <div>
           <div className="hm-kicker">
-            <Layers size={14} aria-hidden="true" /> Ma trận năng lực 2 chiều · Tầng 4 (Dạng bài chuẩn)
+            <Layers size={14} aria-hidden="true" /> Ma trận năng lực theo dạng bài
           </div>
           <h3 className="hm-title">
             Học sinh × Dạng bài · {data.className}
@@ -135,7 +137,25 @@ export function ClassHeatmapPanel({ classId, onAssigned }: { classId: number; on
           </p>
         </div>
 
-        <div className="hm-actions">
+        <div className="hm-actions" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          {weakStudentIds.length > 0 && (
+            <div className="nx-seg" role="group" aria-label="Lọc học sinh trong ma trận">
+              <button
+                type="button"
+                className={studentFilter === 'all' ? 'is-active' : ''}
+                onClick={() => setStudentFilter('all')}
+              >
+                Tất cả ({data.students.length})
+              </button>
+              <button
+                type="button"
+                className={studentFilter === 'weak' ? 'is-active' : ''}
+                onClick={() => setStudentFilter('weak')}
+              >
+                Cần hỗ trợ ({weakStudentIds.length})
+              </button>
+            </div>
+          )}
           <button
             type="button"
             className="btn primary"
@@ -144,7 +164,7 @@ export function ClassHeatmapPanel({ classId, onAssigned }: { classId: number; on
               setShowModal((v) => !v);
             }}
           >
-            <Sparkles size={15} aria-hidden="true" /> Giao đề bù hổng cá nhân hóa
+            <Sparkles size={15} aria-hidden="true" /> Giao phiếu ôn bù
           </button>
         </div>
       </div>
@@ -263,7 +283,7 @@ export function ClassHeatmapPanel({ classId, onAssigned }: { classId: number; on
             </tr>
           </thead>
           <tbody>
-            {data.students.map((stu) => (
+            {visibleStudents.map((stu) => (
               <tr key={stu.id}>
                 <td className="hm-sticky-col hm-stu-cell">
                   <div className="hm-stu-name">{stu.displayName}</div>

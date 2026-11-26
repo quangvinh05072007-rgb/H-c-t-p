@@ -284,7 +284,7 @@ export function TopicPracticeView({
               ) : (
                 <div className="tw-quick-empty">
                   <p>
-                    Làm thử từng câu của chuyên đề hoặc chọn 1 dạng bài cụ thể, chấm đáp án và cập nhật lịch ôn SRS ngay tại chỗ.
+                    Làm thử từng câu của chuyên đề hoặc chọn 1 dạng bài cụ thể, chấm đáp án và lưu câu sai để ôn lại ngay tại chỗ.
                   </p>
                   <button
                     type="button"

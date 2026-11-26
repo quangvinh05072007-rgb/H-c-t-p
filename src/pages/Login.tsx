@@ -120,7 +120,7 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
           <div>
             <h1>Học chắc lý thuyết. Luyện trúng từng dạng bài Toán THPT.</h1>
             <p className="lg-showcase-lead">
-              Nền tảng tự học, luyện thi và giảng dạy Toán 10–11–12 theo hệ thống kiến thức 4 tầng chuẩn GDPT 2018.
+              Nền tảng tự học, luyện thi và giảng dạy Toán 10–11–12 theo chương trình GDPT 2018.
             </p>
           </div>
 
@@ -130,8 +130,8 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
                 <Layers size={17} />
               </span>
               <div>
-                <strong>Hệ thống kiến thức 4 tầng chuẩn hóa</strong>
-                <span>Khối lớp · 3 mạch kiến thức · 23 chuyên đề · ~90 dạng bài trọng tâm &amp; YCCĐ.</span>
+                <strong>Lộ trình chuẩn theo từng dạng bài</strong>
+                <span>Khối lớp · 3 mạch kiến thức · 23 chuyên đề cùng hệ thống dạng bài trọng tâm.</span>
               </div>
             </div>
 
@@ -140,8 +140,8 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
                 <Zap size={17} />
               </span>
               <div>
-                <strong>Luyện tức thì &amp; Sổ lỗi SRS tự động</strong>
-                <span>Chấm từng câu ngay lập tức, phân tích độ thành thạo từng dạng và nhắc ôn đúng chu kỳ quên.</span>
+                <strong>Luyện tức thì &amp; Sổ lỗi sai thông minh</strong>
+                <span>Chấm từng câu ngay lập tức, phân tích độ thành thạo và nhắc ôn đúng lúc dễ quên.</span>
               </div>
             </div>
 
@@ -150,8 +150,8 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
                 <BookOpen size={17} />
               </span>
               <div>
-                <strong>Nhập đề 1 bước &amp; Lớp học toàn quyền</strong>
-                <span>Giáo viên nhập Word/PDF/ZIP vào ngân hàng, tạo đề, trộn mã in và chấm phiếu OMR trực tiếp.</span>
+                <strong>Quản lý lớp học &amp; Ra đề linh hoạt</strong>
+                <span>Giáo viên giao bài, trộn mã đề in A4, chấm phiếu OMR và theo dõi tiến độ từng học sinh.</span>
               </div>
             </div>
           </div>

@@ -749,23 +749,60 @@ export function ExamBuilder() {
 
           <button
             type="button"
-            className="btn sm"
+            className={`btn sm ${isAdmin ? 'primary builder-save-btn' : ''}`}
             disabled={busy || !gen?.items?.length || !title.trim()}
             onClick={persistExam}
           >
             <Save size={15} /> {editingExamId ? 'Cập nhật' : 'Lưu đề'}
           </button>
 
-          <button
-            type="button"
-            className="btn sm primary builder-save-btn"
-            disabled={busy || !gen?.items?.length || !title.trim()}
-            onClick={handleSaveAndAssign}
-          >
-            <Send size={14} /> {busy ? 'Đang lưu…' : 'Lưu & Giao lớp'}
-          </button>
+          {!isAdmin && (
+            <button
+              type="button"
+              className="btn sm primary builder-save-btn"
+              disabled={busy || !gen?.items?.length || !title.trim()}
+              onClick={handleSaveAndAssign}
+            >
+              <Send size={14} /> {busy ? 'Đang lưu…' : 'Lưu & Giao lớp'}
+            </button>
+          )}
         </div>
       </header>
+
+      {/* Live Difficulty Balance Strip (Biết · Hiểu · Vận dụng) */}
+      {gen?.items?.length > 0 && (() => {
+        const items = gen.items as any[];
+        let l1 = 0;
+        let l2 = 0;
+        let l3 = 0;
+        for (const it of items) {
+          const lv = Number(it.level ?? gen.questions?.[it.qid]?.level ?? 2);
+          if (lv <= 1) l1++;
+          else if (lv === 2) l2++;
+          else l3++;
+        }
+        const total = Math.max(1, items.length);
+        const p1 = Math.round((l1 / total) * 100);
+        const p2 = Math.round((l2 / total) * 100);
+        const p3 = Math.max(0, 100 - p1 - p2);
+        return (
+          <div className="builder-balance-bar no-print tabular-nums" aria-label="Cân đối mức độ đề thi">
+            <span className="bb-total">
+              <strong>{items.length}</strong> câu · ~{diagnostics.estMinutes}/{bp.durationMin} phút
+            </span>
+            <div className="bb-meter" role="img" aria-label={`Biết ${p1}%, Hiểu ${p2}%, Vận dụng ${p3}%`}>
+              {l1 > 0 && <span className="bb-seg is-l1" style={{ width: `${p1}%` }} />}
+              {l2 > 0 && <span className="bb-seg is-l2" style={{ width: `${p2}%` }} />}
+              {l3 > 0 && <span className="bb-seg is-l3" style={{ width: `${p3}%` }} />}
+            </div>
+            <div className="bb-legend">
+              <span><i className="is-l1" /> Biết <strong>{l1}</strong> ({p1}%)</span>
+              <span><i className="is-l2" /> Hiểu <strong>{l2}</strong> ({p2}%)</span>
+              <span><i className="is-l3" /> Vận dụng <strong>{l3}</strong> ({p3}%)</span>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* 2. Main Split Workspace: A4 Paper Sheet on Left, 4-Tab Inspector on Right */}
       <div className="builder-studio-workspace">

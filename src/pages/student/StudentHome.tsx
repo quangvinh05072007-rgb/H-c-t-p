@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, CircleCheck, Sparkles } from 'lucide-react';
+import { ArrowRight, Award, CircleCheck, Flame, RotateCcw, Sparkles, Target } from 'lucide-react';
 import { get, post, put } from '../../api';
 import { ErrorBox, fmtDateTime, fmtScore, go, Loading, scoreColor, useApp, useAsync } from '../../ui/kit';
 import {
@@ -158,10 +158,13 @@ export function StudentHome() {
         </button>
       </section>
 
-      {/* Hairline 4-metric calm summary strip */}
+      {/* Hairline 4-metric calm summary strip with semantic icon medallions */}
       <section className="nx-stats-strip" aria-label="Tiến độ hôm nay">
         <div className="nx-stats-cell">
-          <span className="nx-stats-label">Hôm nay</span>
+          <div className="nx-stat-head">
+            <span className="nx-stats-label">Hôm nay</span>
+            <span className="nx-stat-ico is-blue" aria-hidden="true"><Target size={15} /></span>
+          </div>
           <strong className="nx-stats-value">
             {today.questions || 0}<small>/{today.goal || 10} câu</small>
           </strong>
@@ -169,7 +172,10 @@ export function StudentHome() {
         </div>
 
         <div className="nx-stats-cell">
-          <span className="nx-stats-label">Chuỗi học</span>
+          <div className="nx-stat-head">
+            <span className="nx-stats-label">Chuỗi học</span>
+            <span className="nx-stat-ico is-green" aria-hidden="true"><Flame size={15} /></span>
+          </div>
           <strong className="nx-stats-value">
             {streak}<small>ngày</small>
           </strong>
@@ -177,7 +183,10 @@ export function StudentHome() {
         </div>
 
         <button type="button" className="nx-stats-cell" onClick={() => go('/so-tay-loi-sai')}>
-          <span className="nx-stats-label">Câu sai đến hạn</span>
+          <div className="nx-stat-head">
+            <span className="nx-stats-label">Câu sai đến hạn</span>
+            <span className={`nx-stat-ico ${dueCount > 0 ? 'is-amber' : 'is-green'}`} aria-hidden="true"><RotateCcw size={15} /></span>
+          </div>
           <strong className="nx-stats-value" style={{ color: dueCount > 0 ? 'var(--warn)' : 'var(--good)' }}>
             {dueCount}
           </strong>
@@ -185,7 +194,10 @@ export function StudentHome() {
         </button>
 
         <button type="button" className="nx-stats-cell" onClick={() => go('/ho-so')}>
-          <span className="nx-stats-label">Bài gần nhất</span>
+          <div className="nx-stat-head">
+            <span className="nx-stats-label">Bài gần nhất</span>
+            <span className={`nx-stat-ico ${recent?.score10 != null && recent.score10 < 5 ? 'is-rose' : 'is-indigo'}`} aria-hidden="true"><Award size={15} /></span>
+          </div>
           <strong className="nx-stats-value" style={{ color: recent?.score10 != null ? scoreColor(recent.score10) : undefined }}>
             {recent?.score10 != null ? fmtScore(recent.score10) : '—'}
             {recent?.score10 != null && <small>/10</small>}

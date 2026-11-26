@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeft, BookOpen, Check, ChevronDown, Clock, Lightbulb, PenLine, RotateCcw, Search, TriangleAlert, X } from 'lucide-react';
+import { ArrowLeft, Bookmark, BookOpen, Check, ChevronDown, Clock, Lightbulb, PenLine, RotateCcw, Search, TriangleAlert, X } from 'lucide-react';
 import { get, post } from '../../api';
 import { ErrorBox, go, Loading, useApp, useAsync } from '../../ui/kit';
 import { MathText } from '../../ui/MathText';
@@ -187,9 +187,9 @@ export function MistakeNotebook() {
     <div className="su-page">
       <header className="nx-header">
         <div className="nx-header-main">
-          <h1>Sổ tay lỗi sai (SRS)</h1>
+          <h1>Sổ tay lỗi sai</h1>
           <p className="nx-header-sub">
-            Câu làm sai được hẹn ôn lại theo chu kỳ ghi nhớ ngắt quãng; trả lời đúng nhiều lần sẽ tự rời sổ.
+            Câu làm sai được hẹn ôn lại theo lịch nhắc thông minh; trả lời đúng nhiều lần sẽ tự rời sổ.
           </p>
         </div>
         <div className="nx-header-actions">
@@ -204,23 +204,35 @@ export function MistakeNotebook() {
 
       <section className="nx-stats-strip" aria-label="Tổng quan sổ tay">
         <div className="nx-stat-item">
-          <span className="nx-stat-label">Đang lưu trong sổ</span>
+          <div className="nx-stat-head">
+            <span className="nx-stat-label">Đang lưu trong sổ</span>
+            <span className="nx-stat-ico is-blue" aria-hidden="true"><Bookmark size={15} /></span>
+          </div>
           <span className="nx-stat-val">{mistakes.length}</span>
           <span className="nx-stat-sub">Câu cần củng cố</span>
         </div>
         <div className="nx-stat-item">
-          <span className="nx-stat-label">Cần ôn hôm nay</span>
+          <div className="nx-stat-head">
+            <span className="nx-stat-label">Cần ôn hôm nay</span>
+            <span className={`nx-stat-ico ${dueCount > 0 ? 'is-amber' : 'is-green'}`} aria-hidden="true"><Clock size={15} /></span>
+          </div>
           <span className="nx-stat-val" style={{ color: dueCount > 0 ? 'var(--warn)' : 'var(--good)' }}>{dueCount}</span>
-          <span className="nx-stat-sub">{dueCount > 0 ? 'Đến hạn SRS' : 'Đã hoàn thành'}</span>
+          <span className="nx-stat-sub">{dueCount > 0 ? 'Đến hạn ôn tập' : 'Đã hoàn thành'}</span>
         </div>
         <div className="nx-stat-item">
-          <span className="nx-stat-label">Có ghi chú cá nhân</span>
+          <div className="nx-stat-head">
+            <span className="nx-stat-label">Có ghi chú cá nhân</span>
+            <span className="nx-stat-ico is-indigo" aria-hidden="true"><PenLine size={15} /></span>
+          </div>
           <span className="nx-stat-val">{notedCount}</span>
           <span className="nx-stat-sub">Tự rút kinh nghiệm</span>
         </div>
         <div className="nx-stat-item">
-          <span className="nx-stat-label">Hay sai nhất</span>
-          <span className="nx-stat-val" style={{ fontSize: 15, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}>
+          <div className="nx-stat-head">
+            <span className="nx-stat-label">Hay sai nhất</span>
+            <span className="nx-stat-ico is-rose" aria-hidden="true"><TriangleAlert size={15} /></span>
+          </div>
+          <span className="nx-stat-val" style={{ fontSize: 16, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}>
             {topWeak ? topWeak.name : '—'}
           </span>
           <span className="nx-stat-sub">{topWeak ? `${topWeak.wrongCount} lỗi ghi nhận` : 'Chưa có dữ liệu'}</span>

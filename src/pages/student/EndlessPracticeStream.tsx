@@ -239,7 +239,7 @@ export function EndlessPracticeStream({ initialTopic }: { initialTopic?: string 
             [
               ['adaptive', 'Theo năng lực'],
               ['weak', 'Chữa điểm yếu'],
-              ['review', 'Ôn SRS đến hạn'],
+              ['review', 'Ôn câu đến hạn'],
               ['topic', 'Theo chuyên đề'],
             ] as const
           ).map(([key, label]) => (
@@ -542,7 +542,7 @@ export function EndlessPracticeStream({ initialTopic }: { initialTopic?: string 
                     <XCircle size={18} style={{ color: 'var(--bad)' }} aria-hidden="true" />
                   )}
                   <span className={`ip-verdict-state ${currentResult.correct ? 'is-good' : 'is-bad'}`}>
-                    {currentResult.correct ? 'Chính xác' : 'Chưa đúng — đã thêm vào sổ ôn SRS'}
+                    {currentResult.correct ? 'Chính xác' : 'Chưa đúng — đã lưu vào Sổ lỗi sai'}
                   </span>
                   {currentResult.pace && (
                     <>

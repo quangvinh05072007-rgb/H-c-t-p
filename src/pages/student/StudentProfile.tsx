@@ -1,10 +1,13 @@
 import { useMemo, useState } from 'react';
 import {
+  BookCheck,
   CheckCircle2,
   ChevronRight,
   CircleAlert,
+  Flame,
   Lightbulb,
   MessageSquareWarning,
+  Target,
   TrendingUp,
   TriangleAlert,
 } from 'lucide-react';
@@ -187,14 +190,22 @@ export function StudentProfile() {
 
       <section className="nx-stats-strip" aria-label="Chỉ số học tập tổng quan">
         <div className="nx-stat-item">
-          <span className="nx-stat-label">Điểm TB (10 bài)</span>
+          <div className="nx-stat-head">
+            <span className="nx-stat-label">Điểm TB (10 bài)</span>
+            <span className={`nx-stat-ico ${s.avg10 !== null && s.avg10 < 5 ? 'is-rose' : 'is-blue'}`} aria-hidden="true">
+              <TrendingUp size={15} />
+            </span>
+          </div>
           <span className="nx-stat-val" style={{ color: scoreColor(s.avg10) }}>
             {s.avg10 === null ? '—' : fmtScore(s.avg10)}
           </span>
           <span className="nx-stat-sub">Cao nhất: {s.best === null ? '—' : fmtScore(s.best)}</span>
         </div>
         <div className="nx-stat-item">
-          <span className="nx-stat-label">Mục tiêu · Dự báo</span>
+          <div className="nx-stat-head">
+            <span className="nx-stat-label">Mục tiêu · Dự báo</span>
+            <span className="nx-stat-ico is-indigo" aria-hidden="true"><Target size={15} /></span>
+          </div>
           <span className="nx-stat-val">
             {data.target ? fmtScore(data.target) : data.forecast ? fmtScore(data.forecast.score) : '—'}
           </span>
@@ -203,7 +214,10 @@ export function StudentProfile() {
           </span>
         </div>
         <div className="nx-stat-item">
-          <span className="nx-stat-label">Chuyên đề thành thạo</span>
+          <div className="nx-stat-head">
+            <span className="nx-stat-label">Chuyên đề thành thạo</span>
+            <span className="nx-stat-ico is-green" aria-hidden="true"><BookCheck size={15} /></span>
+          </div>
           <span className="nx-stat-val">
             {topicStatsAll.strong}/{topicStatsAll.total}
           </span>
@@ -216,11 +230,64 @@ export function StudentProfile() {
           </span>
         </div>
         <div className="nx-stat-item">
-          <span className="nx-stat-label">Chuỗi học tập</span>
+          <div className="nx-stat-head">
+            <span className="nx-stat-label">Chuỗi học tập</span>
+            <span className="nx-stat-ico is-amber" aria-hidden="true"><Flame size={15} /></span>
+          </div>
           <span className="nx-stat-val">{s.streak.current} ngày</span>
           <span className="nx-stat-sub">Kỷ lục {s.streak.longest} ngày</span>
         </div>
       </section>
+
+      {/* Gợi ý hành động bám mục tiêu & dạng bài yếu nhất */}
+      {(() => {
+        const gap =
+          data.target !== null && currentRefScore !== null
+            ? Math.max(0, Number((data.target - currentRefScore).toFixed(2)))
+            : null;
+        const weakestForm = priorityForms[0] ?? null;
+        const weakestTopic = (data.topics ?? [])
+          .filter((t) => t.value !== null && t.value < 0.65)
+          .sort((a, b) => (a.value ?? 1) - (b.value ?? 1))[0] ?? null;
+
+        if (!weakestForm && !weakestTopic && !(gap !== null && gap > 0)) return null;
+
+        const headline =
+          gap !== null && gap > 0 && data.target !== null
+            ? `Còn thiếu khoảng ${fmtScore(gap)} điểm so với mục tiêu ${fmtScore(data.target)}`
+            : weakestForm
+            ? `Ưu tiên củng cố: ${weakestForm.formName}`
+            : `Ưu tiên củng cố: ${weakestTopic!.name}`;
+
+        const subline = weakestForm
+          ? `Dạng yếu nhất hiện tại là "${weakestForm.formName}" (${weakestForm.pct}% · ${weakestForm.topicName}). Luyện tập trung 1 lượt giúp cải thiện điểm nhanh nhất.`
+          : weakestTopic
+          ? `Chuyên đề "${weakestTopic.name}" đang ở mức ${Math.round((weakestTopic.value ?? 0) * 100)}%. Làm thêm 8 câu trọng tâm để nâng tỷ lệ đúng.`
+          : 'Luyện tập trung 10 câu thuộc nhóm chuyên đề còn yếu để thu hẹp khoảng cách điểm.';
+
+        return (
+          <section className="nx-panel pf-goal-bridge" aria-label="Lộ trình tăng điểm nhanh">
+            <div className="nx-row-copy">
+              <div className="nx-row-title">{headline}</div>
+              <div className="nx-row-sub" style={{ whiteSpace: 'normal' }}>{subline}</div>
+            </div>
+            <button
+              type="button"
+              className="btn primary sm"
+              disabled={busy}
+              onClick={() =>
+                weakestForm
+                  ? go(`/luyen-vo-han?topic=${encodeURIComponent(weakestForm.topic)}&form=${encodeURIComponent(weakestForm.form)}`)
+                  : weakestTopic
+                  ? practiceTopic(weakestTopic.code)
+                  : practiceTopic()
+              }
+            >
+              {weakestForm ? 'Luyện dạng này ngay →' : 'Luyện bù điểm ngay →'}
+            </button>
+          </section>
+        );
+      })()}
 
       {/* Hàng 1: Xu hướng điểm + Điểm cần chú ý */}
       <div className="pf-top">

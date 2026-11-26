@@ -1,6 +1,7 @@
 // Phòng thi / luyện tập. Đáng tin cậy: lưu ngay vào máy (localStorage) mỗi lần chọn, đồng bộ lên máy chủ khi có mạng,
 // đồng hồ theo giờ máy chủ, nộp bài thử lại tới khi thành công; hết giờ máy chủ tự chốt bằng bản lưu cuối.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Clock, Flag, Keyboard, LayoutGrid, PenTool, ShieldAlert } from 'lucide-react';
 import { api, get, post } from '../../api';
 import { ErrorBox, go, Loading, Modal, useApp, Mascot, Icon, topicName } from '../../ui/kit';
 import { isAnswered, Item, QuestionView, Review } from '../../ui/Question';
@@ -355,7 +356,7 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
         if (cur > 0) goTo(cur - 1);
       } else if (e.key === 'ArrowRight') {
         if (cur < att.items.length - 1) goTo(cur + 1);
-      } else if (e.key.toLowerCase() === 'f' && !isPracticeMode) {
+      } else if (e.key.toLowerCase() === 'f') {
         toggleFlag(currentItem.qid);
       } else if (e.key.toLowerCase() === 'n') {
         setScratchpadOpen((prev) => !prev);
@@ -414,8 +415,8 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
 
   return (
     <div className={`exam-session exam-zen-mode ${paletteOpen ? 'palette-open' : 'palette-closed'}`}>
-      {/* 1. IELTS Computer-Delivered Sticky Header */}
-      <header className="exam-top-bar" aria-label="Thanh trạng thái phòng thi" style={{ display: 'grid', gridTemplateColumns: 'minmax(240px, 1fr) auto minmax(240px, 1fr)', alignItems: 'center', gap: 12, padding: '10px 20px', background: 'var(--surface)', borderBottom: '1px solid var(--line)' }}>
+      {/* 1. Focused Sticky Exam Header */}
+      <header className="exam-top-bar" aria-label="Thanh trạng thái phòng thi">
         {/* Left: Test Identity */}
         <div className="exam-top-left" style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
           <button
@@ -423,22 +424,23 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
             onClick={() => setConfirm(true)}
             aria-label="Rời phòng thi"
             title="Bài làm được lưu tự động trên hệ thống"
-            style={{ padding: '5px 10px', fontSize: 12, borderRadius: 6, minHeight: 32 }}
+            style={{ padding: '5px 10px', fontSize: 12, borderRadius: 7, minHeight: 32 }}
           >
             <Icon name="arrow-left" />
             <span>Rời phòng</span>
           </button>
 
           <div className="exam-info-block" style={{ minWidth: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, overflow: 'hidden' }}>
-              <span style={{ fontSize: 10, fontWeight: 700, padding: '1px 6px', borderRadius: 3, background: 'var(--primary-soft)', color: 'var(--primary)', textTransform: 'uppercase', flexShrink: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7, overflow: 'hidden' }}>
+              <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--primary)', textTransform: 'uppercase', letterSpacing: '0.03em', flexShrink: 0 }}>
                 {isMock ? 'Thi thử' : att.mode === 'timed' ? 'Thi thật' : isPractice ? 'Luyện tập' : 'Chính thức'}
               </span>
+              <span className="academic-sep" aria-hidden="true">·</span>
               <h1 className="exam-main-title" title={att.title} style={{ fontSize: 14, fontWeight: 700, color: 'var(--ink)' }}>
                 {att.title}
               </h1>
             </div>
-            <div className="exam-sub-meta" style={{ fontSize: 11, color: 'var(--ink-3)', marginTop: 2 }}>
+            <div className="exam-sub-meta" style={{ fontSize: 11.5, color: 'var(--ink-3)', marginTop: 2 }}>
               <span className="tabular-nums" style={{ fontWeight: 600, color: 'var(--ink-2)' }}>Câu {it.no} / {att.items.length}</span>
               <span className="academic-sep" aria-hidden="true">·</span>
               <span className="tabular-nums">Đã làm: <strong>{answered}</strong>/{att.items.length}</span>
@@ -446,71 +448,78 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
           </div>
         </div>
 
-        {/* Center: Prominent Digital Timer (IELTS Focus) */}
+        {/* Center: Prominent Digital Timer */}
         <div className="exam-top-center" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
           {remaining !== null && !isPractice ? (
             <div
               className={`exam-countdown-timer ${remaining < 5 * 60000 ? 'is-urgent' : ''}`}
               title="Thời gian làm bài còn lại"
               style={{
-                fontSize: 16,
+                fontSize: 15.5,
                 fontWeight: 800,
                 padding: '5px 14px',
                 borderRadius: 8,
                 letterSpacing: '0.04em',
-                background: remaining < 5 * 60000 ? '#fef2f2' : 'var(--surface-subtle)',
-                color: remaining < 5 * 60000 ? '#b91c1c' : 'var(--ink)',
-                border: remaining < 5 * 60000 ? '1px solid #fca5a5' : '1px solid var(--line)',
+                background: remaining < 5 * 60000 ? 'var(--bad-soft)' : 'var(--surface-2)',
+                color: remaining < 5 * 60000 ? 'var(--bad)' : 'var(--ink)',
+                border: remaining < 5 * 60000 ? '1px solid color-mix(in srgb, var(--bad) 40%, transparent)' : '1px solid var(--line)',
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: 6,
               }}
             >
-              <Icon name="clock" />
+              <Clock size={15} aria-hidden="true" />
               <span className="timer-digits tabular-nums">{fmtClock(remaining)}</span>
             </div>
           ) : (
             <div
               className="exam-countdown-timer"
               style={{
-                fontSize: 13,
+                fontSize: 12.5,
                 fontWeight: 600,
                 padding: '5px 12px',
                 borderRadius: 8,
                 color: 'var(--ink-2)',
-                background: 'var(--surface-subtle)',
+                background: 'var(--surface-2)',
                 border: '1px solid var(--line)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
               }}
             >
-              <span>⏱ Luyện tập tự do</span>
+              <Clock size={14} aria-hidden="true" />
+              <span>Luyện tập tự do</span>
             </div>
           )}
         </div>
 
         {/* Right: Actions & Tools */}
         <div className="exam-top-right" style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8 }}>
-          {/* Cloud Auto-save Status Chip */}
-          <span className={`exam-save-status ${saveState === 'offline' ? 'is-offline' : saveState === 'saving' ? 'is-saving' : 'is-saved'}`} role="status" style={{ fontSize: 11, padding: '3px 7px' }}>
+          {/* Cloud Auto-save Status */}
+          <span className={`exam-save-status ${saveState === 'offline' ? 'is-offline' : saveState === 'saving' ? 'is-saving' : 'is-saved'}`} role="status" style={{ fontSize: 11.5, padding: '3px 7px' }}>
             <span className="save-dot" aria-hidden="true" />
             <span>{saveState === 'offline' ? 'Mất mạng' : saveState === 'saving' ? 'Đang lưu…' : 'Đã lưu'}</span>
           </span>
 
-          {/* Anti-Cheat Proctoring Status if active */}
+          {/* Proctoring Tab-Switch Alert */}
           {tabSwitchCount > 0 && (
             <span
               className="tabular-nums"
               style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
                 padding: '3px 8px',
-                borderRadius: 4,
-                fontSize: 11,
+                borderRadius: 6,
+                fontSize: 11.5,
                 fontWeight: 700,
-                background: '#fef2f2',
-                color: '#b91c1c',
-                border: '1px solid #fecaca',
+                background: 'var(--bad-soft)',
+                color: 'var(--bad)',
+                border: '1px solid color-mix(in srgb, var(--bad) 35%, transparent)',
               }}
               title="Cảnh báo: Bạn đã rời khỏi cửa sổ thi"
             >
-              🛡 {tabSwitchCount} rời tab
+              <ShieldAlert size={13} aria-hidden="true" /> {tabSwitchCount} rời tab
             </span>
           )}
 
@@ -520,9 +529,9 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
             className={`exam-tool-chip-btn ${scratchpadOpen ? 'is-active' : ''}`}
             onClick={() => setScratchpadOpen(!scratchpadOpen)}
             title="Mở bảng nháp điện tử (Phím N)"
-            style={{ fontSize: 12, padding: '4px 10px', minHeight: 32 }}
+            style={{ fontSize: 12, padding: '4px 10px', minHeight: 32, display: 'inline-flex', alignItems: 'center', gap: 5 }}
           >
-            <span aria-hidden="true">✏️</span>
+            <PenTool size={13} aria-hidden="true" />
             <span className="chip-label">Nháp</span>
           </button>
 
@@ -532,9 +541,10 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
             className="exam-tool-chip-btn"
             onClick={() => setShortcutsOpen(true)}
             title="Phím tắt làm bài (?)"
-            style={{ fontSize: 12, padding: '4px 8px', minHeight: 32 }}
+            aria-label="Phím tắt làm bài"
+            style={{ fontSize: 12, padding: '4px 8px', minHeight: 32, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
           >
-            <span>?</span>
+            <Keyboard size={14} aria-hidden="true" />
           </button>
 
           {/* Palette toggle button */}
@@ -543,21 +553,26 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
             className={`exam-palette-toggle-btn ${paletteOpen ? 'active' : ''}`}
             onClick={() => setPaletteOpen(!paletteOpen)}
             title="Bật/Tắt bảng câu hỏi"
-            style={{ fontSize: 12, padding: '4px 10px', minHeight: 32 }}
+            style={{ fontSize: 12, padding: '4px 10px', minHeight: 32, display: 'inline-flex', alignItems: 'center', gap: 5 }}
           >
-            <span aria-hidden="true">📋</span>
+            <LayoutGrid size={13} aria-hidden="true" />
             <span className="toggle-label tabular-nums">{answered}/{att.items.length}</span>
           </button>
 
           {/* Submit Action Button */}
           <button
             type="button"
-            className="exam-submit-primary-btn"
+            className="btn primary sm"
             onClick={() => setConfirm(true)}
-            style={{ fontWeight: 700, padding: '6px 16px', minHeight: 32, fontSize: 12.5 }}
+            style={{ fontWeight: 700, padding: '0 16px', minHeight: 32, fontSize: 12.5 }}
           >
             {isPractice ? 'Kết thúc' : 'Nộp bài'}
           </button>
+        </div>
+
+        {/* Seamless 3px progress hairline along bottom of header */}
+        <div className="exam-top-progress" aria-hidden="true">
+          <span style={{ width: `${Math.round((answered / Math.max(1, att.items.length)) * 100)}%` }} />
         </div>
       </header>
 
@@ -582,16 +597,16 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
                 )}
               </div>
 
-              {(
-                <button
-                  type="button"
-                  title="Câu đánh dấu sẽ được đưa vào Sổ tay lỗi sai khi nộp bài"
-                  className={`exam-flag-btn ${flags[it.qid] ? 'is-flagged' : ''}`}
-                  onClick={() => toggleFlag(it.qid)}
-                >
-                  <span>{flags[it.qid] ? '★ Đã đánh dấu' : '☆ Đánh dấu xem lại'}</span>
-                </button>
-              )}
+              <button
+                type="button"
+                title="Đánh dấu câu cần xem lại (Phím F)"
+                className={`exam-flag-btn ${flags[it.qid] ? 'is-flagged' : ''}`}
+                onClick={() => toggleFlag(it.qid)}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+              >
+                <Flag size={13} aria-hidden="true" />
+                <span>{flags[it.qid] ? 'Đã đánh dấu' : 'Xem lại'}</span>
+              </button>
             </div>
 
             {/* Question Body Rendering */}
