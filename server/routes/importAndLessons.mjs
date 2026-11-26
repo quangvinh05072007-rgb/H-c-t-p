@@ -1,0 +1,545 @@
+import crypto from 'node:crypto';
+import JSZip from 'jszip';
+import { ImportJobs } from '../import-jobs.mjs';
+import { importFile, importText, answerFileToText, answerEntriesFromText, tagDrafts } from '../importers.mjs';
+import { applyAnswerEntries } from '../../shared/parse.mjs';
+import { imageOptions, makeVariants } from '../../shared/generate.mjs';
+import { sniffImage, readDocx } from '../../shared/docx.mjs';
+import { mapDocxImages } from '../../shared/docxImageMap.mjs';
+import { buildAiPrompt } from '../../shared/aiPrompt.mjs';
+import { repairPackageText } from '../../shared/packageRepair.mjs';
+import { TOPICS, TOPIC_BY_CODE } from '../../shared/topics.mjs';
+import { cleanCategory } from '../../shared/examCategory.mjs';
+import { CSV_TEMPLATE } from '../../shared/sheet.mjs';
+import { parsePackage, bindImages, samplePackage } from '../../shared/package.mjs';
+
+export function registerImportAndLessonRoutes(ctx) {
+  const {
+    route,
+    db,
+    now,
+    fail,
+    audit,
+    config,
+    STAFF,
+    ADMIN,
+    curriculum,
+    reviewPolicy,
+    VISIBLE_Q_SQL,
+    saveDocument,
+    questionsMap,
+    writeExamMeta,
+  } = ctx;
+
+  function saveImage(user, im) {
+    const buf = Buffer.from(im.data);
+    const sha = crypto.createHash('sha256').update(buf).digest('hex');
+    const hit = db.get('SELECT id FROM images WHERE school_id = ? AND sha = ?', user.school_id, sha);
+    if (hit) return hit.id;
+    return Number(db.run('INSERT INTO images (school_id, sha, mime, data, cx, cy, created_by, created_at) VALUES (?,?,?,?,?,?,?,?)', user.school_id, sha, im.mime, buf, im.cx ?? 0, im.cy ?? 0, user.id, now()).lastInsertRowid);
+  }
+
+  function imageResolver(schoolId) {
+    return (id) => {
+      const r = db.get('SELECT mime, data, cx, cy FROM images WHERE id = ? AND school_id = ?', id, schoolId);
+      return r ? { mime: r.mime, data: Buffer.from(r.data), cx: r.cx || 3000000, cy: r.cy || 2000000 } : null;
+    };
+  }
+
+  function storeImportedImages(user, res) {
+    const idMap = {};
+    for (const im of res.images ?? []) idMap[im.key] = saveImage(user, im);
+    const fix = (t) => (typeof t === 'string' ? t.replace(/\[\[img:(\w+)\]\]/g, (m, k) => (idMap[k] !== undefined ? `[[img:${idMap[k]}]]` : m)) : t);
+    for (const q of res.questions) {
+      q.stem = fix(q.stem);
+      q.options = (q.options ?? []).map(fix);
+      q.explanation = fix(q.explanation);
+      q.sourceStem = fix(q.sourceStem ?? (q.ocrText ? q.stem : ''));
+    }
+    delete res.images;
+    return res;
+  }
+
+  const importJobs = new ImportJobs(db, async (job, options) => {
+    const owner = db.get('SELECT * FROM users WHERE id=? AND school_id=? AND active=1', job.owner_id, job.school_id);
+    if (!owner || owner.role !== 'admin') fail(403, 'Tài khoản tạo tác vụ không còn quyền nhập đề.');
+    const result = await (config.importRunner ?? importFile)(job.name, Buffer.from(job.input), options);
+    options.signal.throwIfAborted();
+    audit(owner, 'import_parse', `${job.name}: ${result.questions.length} câu (tác vụ #${job.id})`);
+    return storeImportedImages(owner, result);
+  });
+
+  function lessonObjectives(schoolId) {
+    return Object.fromEntries(db.all('SELECT topic, data_json FROM lessons WHERE school_id = ?', schoolId).map((r) => [r.topic, r.data?.objectives ?? []]));
+  }
+
+  ctx.imageResolver = imageResolver;
+  ctx.lessonObjectives = lessonObjectives;
+  ctx.importJobs = importJobs;
+
+  route('POST', '/api/import/jobs', ADMIN, ({ user, raw, query }) => { if (!query.filename) fail(400, 'Thiếu tên file.'); return { id: importJobs.add(user, query.filename, raw) }; });
+  route('GET', '/api/import/jobs', ADMIN, ({ user }) => ({ jobs: importJobs.list(user) }));
+  route('GET', '/api/import/jobs/:id', ADMIN, ({ user, params }) => ({ job: importJobs.get(user, params.id) }));
+  route('PUT', '/api/import/jobs/:id/draft', ADMIN, ({ user, params, body }) => ({ job: importJobs.saveDraft(user, params.id, body?.questions) }));
+  route('DELETE', '/api/import/jobs/:id/draft', ADMIN, ({ user, params }) => ({ job: importJobs.clearDraft(user, params.id) }));
+  route('POST', '/api/import/jobs/:id/cancel', ADMIN, ({ user, params }) => ({ job: importJobs.cancel(user, params.id) }));
+  route('POST', '/api/import/jobs/:id/retry', ADMIN, ({ user, params }) => ({ job: importJobs.retry(user, params.id) }));
+
+  route('POST', '/api/import', ADMIN, async ({ user, raw, query, body, ip }) => {
+    let res;
+    if (query.filename) res = await importFile(String(query.filename), raw);
+    else if (typeof body?.text === 'string') res = importText(body.text);
+    else fail(400, 'Gửi file hoặc dán văn bản đề.');
+    audit(user, 'import_parse', `${query.filename ?? 'văn bản dán'}: ${res.questions.length} câu, ${(res.images ?? []).length} hình`, ip);
+    return storeImportedImages(user, res);
+  });
+
+  route('GET', '/api/images/:id', ['admin', 'teacher', 'student'], ({ user, params }) => {
+    const r = db.get('SELECT mime, data FROM images WHERE id = ? AND school_id = ?', params.id, user.school_id);
+    if (!r) fail(404, 'Không tìm thấy hình.');
+    return { __file: { name: `hinh-${params.id}`, type: r.mime, data: Buffer.from(r.data), inline: true } };
+  });
+
+  route('POST', '/api/images', STAFF, ({ user, raw, ip }) => {
+    if (!raw?.length || raw.length > 5 * 1024 * 1024) fail(400, 'Hình cần nhỏ hơn 5 MB.');
+    const mime = raw.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) ? 'image/png' : raw[0] === 255 && raw[1] === 216 && raw[2] === 255 ? 'image/jpeg' : null;
+    if (!mime) fail(400, 'Chỉ nhận hình PNG hoặc JPG. Hình WebP/GIF/HEIC hãy lưu lại dạng PNG hoặc JPG rồi tải lên.');
+    const id = saveImage(user, { data: raw, mime });
+    audit(user, 'image_upload', `#${id}`, ip);
+    return { id };
+  });
+
+  route('POST', '/api/import/answers', ADMIN, async ({ user, raw, query, body, ip }) => {
+    let text;
+    if (query.filename) text = await answerFileToText(String(query.filename), raw);
+    else if (typeof body?.text === 'string') text = body.text;
+    else fail(400, 'Gửi file đáp án hoặc dán bảng đáp án.');
+    const entries = answerEntriesFromText(text);
+    if (!entries.length) fail(400, 'Không đọc được đáp án nào. Mỗi dòng cần dạng "1. A", "Câu 2: C" hoặc bảng Câu | Đáp án.');
+    audit(user, 'import_answers', `${query.filename ?? 'văn bản dán'}: ${entries.length} đáp án`, ip);
+    return { entries, count: entries.length };
+  });
+
+  route('POST', '/api/import/apply-key', ADMIN, ({ user, body, ip }) => {
+    const qs = Array.isArray(body.questions) ? body.questions : [];
+    const entries = Array.isArray(body.entries) ? body.entries : [];
+    if (!qs.length || !entries.length) fail(400, 'Cần có câu hỏi và bảng đáp án.');
+    const { applied, unmatched } = applyAnswerEntries(qs, entries, 'file');
+    const out = tagDrafts(qs.map(({ suspicion, ...q }) => q), body.kind ?? null);
+    audit(user, 'import_apply_key', `${applied}/${entries.length} đáp án khớp, ${out.filter((q) => q.answerConflict).length} câu mâu thuẫn`, ip);
+    return { questions: out, applied, unmatched, conflicts: out.filter((q) => q.answerConflict).length };
+  });
+
+  route('POST', '/api/import/save', ADMIN, ({ user, body, ip }) => {
+    const job = body.jobId ? importJobs.row(user, body.jobId) : null;
+    if (job && job.state !== 'completed') fail(409, 'Tác vụ chưa hoàn tất.');
+    if (job?.saved_ids) return { ids: job.saved_ids };
+    const qs = Array.isArray(body.questions) ? body.questions : [];
+    if (!qs.length) fail(400, 'Không có câu nào để lưu.');
+    const autoApprove = body.autoApprove === true;
+    const ids = db.tx(() => {
+      const saved = qs.map((q) => {
+        const st = autoApprove && ctx.validateQuestion(q).length === 0 ? 'approved' : 'draft';
+        return ctx.insertQuestion(user, q, q.fromAi ? 'ai_modified' : 'imported', st, { origin: String(body.origin ?? '').slice(0, 200) });
+      });
+      if (job) db.run('UPDATE import_jobs SET saved_ids_json=? WHERE id=?', JSON.stringify(saved), job.id);
+      return saved;
+    });
+    audit(user, 'import_save', `${ids.length} câu từ ${body.origin ?? 'văn bản'}`, ip);
+    return { ids };
+  });
+
+  // ---- NHẬP 1 BƯỚC: Lưu vào Ngân hàng + (tùy chọn) Tạo đề thi ngay ----
+  route('POST', '/api/import/commit', ADMIN, ({ user, body, ip }) => {
+    const job = body.jobId ? importJobs.row(user, body.jobId) : null;
+    if (job && job.state !== 'completed') fail(409, 'Tác vụ chưa hoàn tất.');
+    const qs = Array.isArray(body.questions) ? body.questions : [];
+    if (!qs.length) fail(400, 'Không có câu hỏi nào để lưu.');
+    const autoApprove = body.autoApprove !== false;
+    const origin = String(body.origin ?? '').slice(0, 200);
+    const ce = body.createExam && typeof body.createExam === 'object' ? body.createExam : null;
+
+    const out = db.tx(() => {
+      let approved = 0;
+      let drafts = 0;
+      const ids = qs.map((q) => {
+        const canApprove = autoApprove && ctx.validateQuestion(q).length === 0;
+        const st = canApprove ? 'approved' : 'draft';
+        if (canApprove) approved++;
+        else drafts++;
+        return ctx.insertQuestion(user, q, q.fromAi ? 'ai_modified' : 'imported', st, { origin });
+      });
+      if (job) db.run('UPDATE import_jobs SET saved_ids_json=? WHERE id=?', JSON.stringify(ids), job.id);
+
+      let exam = null;
+      if (ce) {
+        const title = String(ce.title ?? '').trim() || `Đề nhập (${origin || 'mới'})`;
+        const qmap = questionsMap(user.school_id, ids);
+        const readyIds = ids.filter((id) => qmap[id]?.status === 'approved');
+        if (!readyIds.length) fail(400, 'Chưa có câu hợp lệ nào đã duyệt để tạo đề ngay.');
+        const norm = readyIds.map((qid) => ({
+          qid,
+          type: qmap[qid].type,
+          topic: qmap[qid].topic,
+          form: qmap[qid].form ?? null,
+          level: qmap[qid].level,
+          group: qmap[qid].group_id ?? null,
+          fixedOptions: imageOptions(qmap[qid]),
+        }));
+        const durationMin = Math.max(5, Number(ce.durationMin) || 45);
+        const variants = makeVariants(norm, Math.min(24, Math.max(1, Number(ce.variants) || 4)), `${user.id}-${now()}-${title}`);
+        const counts = norm.reduce((acc, x) => ((acc[x.type] = (acc[x.type] ?? 0) + 1), acc), { mcq: 0, tf: 0, short: 0 });
+        const publicPractice = Boolean(ce.publicPractice || ce.official);
+        const snap = Object.fromEntries(readyIds.map((id) => [id, qmap[id]]));
+        const r = db.run(
+          'INSERT INTO exams (school_id, title, blueprint_json, items_json, duration_min, variants_json, snapshot_json, created_by, created_at, visibility, dept, category, official) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+          user.school_id,
+          title,
+          JSON.stringify({ counts, durationMin, origin }),
+          JSON.stringify(norm),
+          durationMin,
+          JSON.stringify(variants),
+          JSON.stringify(snap),
+          user.id,
+          now(),
+          publicPractice ? 'school' : 'private',
+          'Toán',
+          cleanCategory(ce.category),
+          publicPractice ? 1 : 0,
+        );
+        exam = { id: Number(r.lastInsertRowid), title, count: readyIds.length, official: publicPractice };
+      }
+      return { ids, approved, drafts, exam };
+    });
+    audit(user, 'import_commit', `${out.ids.length} câu (${out.approved} duyệt)${out.exam ? ` + đề #${out.exam.id}` : ''}`, ip);
+    return out;
+  });
+
+  // ---- GÓI NHẬP CHUẨN (.json / .zip) ----
+  const IMAGE_EXT = /\.(png|jpe?g|webp|gif|bmp|heic|heif|svg|tiff?)$/i;
+  async function readPackage(name, raw) {
+    const ext = String(name).toLowerCase().split('.').pop();
+    if (!raw?.length) fail(400, 'File gói trống.');
+    if (raw.length > 50 * 1024 * 1024) fail(400, 'Gói tối đa 50 MB.');
+    if (ext === 'json') return { json: raw.toString('utf8'), images: {}, rejected: {}, docx: null, original: null };
+    if (ext !== 'zip') fail(400, 'Gói nhập phải là file .json hoặc .zip.');
+    let zip;
+    try {
+      zip = await JSZip.loadAsync(raw);
+    } catch {
+      fail(400, 'File .zip bị hỏng hoặc không đọc được.');
+    }
+    const files = Object.values(zip.files).filter((f) => !f.dir && !/(^|\/)(__MACOSX|\.)/.test(f.name));
+    const jsonFile = files.find((f) => /(^|\/)(goi|package)\.json$/i.test(f.name)) ?? files.find((f) => /\.json$/i.test(f.name));
+    if (!jsonFile) fail(400, 'Trong .zip cần có một file .json (nên đặt tên goi.json).');
+    const base = jsonFile.name.includes('/') ? jsonFile.name.slice(0, jsonFile.name.lastIndexOf('/') + 1) : '';
+    const images = {};
+    const rejected = {};
+    for (const f of files) {
+      if (!IMAGE_EXT.test(f.name)) continue;
+      const rel = f.name.startsWith(base) ? f.name.slice(base.length) : f.name;
+      const bare = rel.split('/').pop();
+      const data = await f.async('nodebuffer');
+      const sniffed = sniffImage(data);
+      let reason = null;
+      if (data.length > 5 * 1024 * 1024) reason = 'lớn hơn 5 MB';
+      else if (sniffed !== 'image/png' && sniffed !== 'image/jpeg') reason = 'không phải PNG/JPG (hãy lưu lại dạng PNG hoặc JPG)';
+      if (reason) {
+        rejected[rel] = reason;
+        if (!rejected[bare]) rejected[bare] = reason;
+        continue;
+      }
+      images[rel] = { data, mime: sniffed };
+      if (!images[bare]) images[bare] = images[rel];
+    }
+    let original = null;
+    const origFile = files.find((f) => /(^|\/)_?goc\/[^/]+\.(docx|pdf)$/i.test(f.name)) ?? files.find((f) => /\.docx$/i.test(f.name));
+    if (origFile) {
+      const data = await origFile.async('nodebuffer');
+      if (data.length > 30 * 1024 * 1024) fail(400, 'File đề gốc tối đa 30 MB.');
+      const isPdf = /\.pdf$/i.test(origFile.name);
+      original = { name: origFile.name.split('/').pop().slice(0, 150), data, mime: isPdf ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
+    }
+    let docx = null;
+    const docxFile = files.find((f) => /\.docx$/i.test(f.name));
+    if (docxFile) {
+      try {
+        docx = await readDocx(await docxFile.async('nodebuffer'));
+      } catch {
+        fail(400, 'File Word gốc đi kèm không đọc được. Hãy mở bằng Word và lưu lại dạng .docx.');
+      }
+    }
+    return { json: await jsonFile.async('string'), images, rejected, docx, original };
+  }
+
+  function packageSummary(p) {
+    return {
+      source: p.source,
+      questions: p.questions.length,
+      byType: p.questions.reduce((acc, q) => ((acc[q.type] = (acc[q.type] ?? 0) + 1), acc), {}),
+      exams: p.exams.map((e) => ({ title: e.title, count: e.keys.length, durationMin: e.durationMin })),
+      lessons: p.lessons.map((l) => ({ topic: l.topic, name: TOPIC_BY_CODE[l.topic]?.name ?? l.topic })),
+      curriculum: p.curriculum
+        ? { name: p.curriculum.name, sourceDoc: p.curriculum.sourceDoc, outcomes: p.curriculum.outcomes.length, byGrade: p.curriculum.outcomes.reduce((acc, o) => ((acc[o.grade] = (acc[o.grade] ?? 0) + 1), acc), {}) }
+        : null,
+      errors: p.errors,
+      warnings: p.warnings,
+    };
+  }
+
+  route('GET', '/api/import/ai-prompt', ADMIN, ({ user, query }) => {
+    const rows = db.all(
+      "SELECT topic, form, COUNT(*) n FROM questions WHERE school_id = ? AND form IS NOT NULL AND form != '' AND status != 'archived' GROUP BY topic, form ORDER BY topic, n DESC",
+      user.school_id,
+    );
+    const forms = {};
+    for (const r of rows) if ((forms[r.topic] ??= []).length < 15) forms[r.topic].push(r.form);
+    return { text: buildAiPrompt({ mode: query.mode === 'code' ? 'code' : 'text', forms, outcomes: curriculum.promptOutcomes(user.school_id) }) };
+  });
+
+  route('GET', '/api/import/package-sample.json', ADMIN, () => ({
+    __file: { name: 'goi-nhap-mau.json', type: 'application/json; charset=utf-8', data: Buffer.from(JSON.stringify(samplePackage(), null, 2), 'utf8') },
+  }));
+
+  route('POST', '/api/import/package', ADMIN, async ({ user, raw, query, ip }) => {
+    const filename = String(query.filename ?? 'goi.json');
+    const { json, images, rejected, docx, original } = await readPackage(filename, raw);
+    const notes = [];
+    if (docx) {
+      let rawQs = [];
+      try {
+        rawQs = JSON.parse(repairPackageText(json).text)?.questions ?? [];
+      } catch {
+        rawQs = [];
+      }
+      const m = mapDocxImages(rawQs, docx.text, new Set(Object.keys(images)));
+      const byKey = Object.fromEntries(docx.images.map((im) => [im.key, im]));
+      let got = 0;
+      for (const [name, key] of Object.entries(m.assign)) {
+        const im = byKey[key];
+        if (!im) continue;
+        if (im.mime !== 'image/png' && im.mime !== 'image/jpeg') {
+          rejected[name] = 'lấy từ file Word nhưng là dạng không in được (GIF/WebP): hãy thay bằng PNG/JPG';
+          continue;
+        }
+        images[name] = { data: Buffer.from(im.data), mime: im.mime };
+        got++;
+      }
+      notes.push(got ? `Đã lấy ${got} hình từ file Word gốc.` : 'File Word gốc không có hình nào khớp với các câu cần hình.', ...m.warnings);
+      if (docx.stats?.skippedImages || docx.stats?.unreadableImages) {
+        notes.push(`File Word có ${(docx.stats.skippedImages ?? 0) + (docx.stats.unreadableImages ?? 0)} hình không lấy được (hình vẽ bằng công cụ Word, EMF/WMF): các câu đó cần dán hình chụp.`);
+      }
+    }
+    const p = parsePackage(json, new Set(Object.keys(images)), rejected);
+    p.curriculum ??= null;
+    p.warnings.push(...curriculum.filterPackageOutcomes(user.school_id, p.questions, p.curriculum?.outcomes.map((o) => o.code) ?? []));
+    p.warnings.unshift(...notes);
+    const dryRun = query.dryRun === '1' || query.dryRun === 'true';
+    if (dryRun) {
+      const idx = ctx.getQuestionIndex(user.school_id);
+      const duplicates = [];
+      for (const q of p.questions) {
+        const hit = idx.findDuplicates(q.stem, { threshold: 0.75, limit: 1 })[0];
+        if (hit) duplicates.push({ key: q.key, id: hit.id, score: Math.round(hit.score * 100), exact: hit.score >= 0.99 });
+      }
+      const imageData = {};
+      let bytes = 0;
+      for (const q of p.questions.slice(0, 300)) {
+        for (const f of [q.stem, ...q.options, q.explanation]) {
+          for (const mm of String(f ?? '').matchAll(/\[\[image:([^\]\n]+)\]\]/g)) {
+            const name = mm[1].trim();
+            const im = images[name];
+            if (!im || imageData[name] || bytes > 12 * 1024 * 1024) continue;
+            bytes += im.data.length;
+            imageData[name] = `data:${im.mime};base64,${Buffer.from(im.data).toString('base64')}`;
+          }
+        }
+      }
+      const missingImages = [...new Set(p.errors.flatMap((e) => [...String(e.message).matchAll(/thiếu hình ([^;]+?) trong gói/g)].map((x) => x[1].trim())))];
+      const preview = p.questions.slice(0, 300).map((q) => ({
+        key: q.key, type: q.type, stem: q.stem, options: q.options, answer: q.answer, explanation: q.explanation,
+        topic: q.topic, topicName: TOPIC_BY_CODE[q.topic]?.name ?? q.topic, level: q.level, form: q.form, needsReview: q.needsReview,
+      }));
+      return { dryRun: true, ...packageSummary(p), duplicates, preview, imageData, missingImages, original: original ? { name: original.name, size: original.data.length } : null };
+    }
+    if (!p.questions.length && !p.lessons.length && !p.curriculum) {
+      fail(400, p.errors[0]?.message ?? 'Gói không có mục hợp lệ để nhập.');
+    }
+
+    const wantApprove = query.approve === '1' || query.approve === 'true';
+    const canApprove = wantApprove;
+    const origin = `Gói nhập: ${p.source || filename}`.slice(0, 200);
+    const warnings = [...p.warnings];
+
+    const result = db.tx(() => {
+      const documentId = original ? saveDocument(user, original) : null;
+      const curriculumId = p.curriculum ? curriculum.importCurriculum(user, p.curriculum, origin) : null;
+      const used = new Set();
+      const collect = (s) => { for (const m of String(s ?? '').matchAll(/\[\[image:([^\]\n]+)\]\]/g)) used.add(m[1].trim()); };
+      for (const q of p.questions) [q.stem, q.explanation, ...q.options].forEach(collect);
+      for (const l of p.lessons) JSON.stringify(l.entry).replace(/\[\[image:([^\]\n]+)\]\]/g, (m, n) => (used.add(n.trim()), m));
+      const idByName = {};
+      for (const name of used) if (images[name]) idByName[name] = saveImage(user, images[name]);
+
+      const idByKey = {};
+      let skipped = 0, approved = 0, drafts = 0;
+      for (const q of p.questions) {
+        const stem = bindImages(q.stem, idByName);
+        const dup = db.get(`SELECT id, status FROM questions WHERE school_id = ? AND type = ? AND stem = ? AND status != 'archived' AND ${VISIBLE_Q_SQL} LIMIT 1`, user.school_id, q.type, stem, user.id);
+        if (dup) {
+          idByKey[q.key] = dup.id;
+          skipped++;
+          continue;
+        }
+        const status = canApprove && !q.needsReview ? 'approved' : 'draft';
+        const id = ctx.insertQuestion(user, {
+          type: q.type,
+          stem,
+          options: q.options.map((o) => bindImages(o, idByName)),
+          answer: q.answer,
+          explanation: bindImages(q.explanation, idByName),
+          topic: q.topic,
+          level: q.level,
+          group_id: q.group_id,
+          form: q.form,
+        }, 'imported', status, { origin });
+        idByKey[q.key] = id;
+        if (q.sourceNo) db.run('UPDATE questions SET source_no = ? WHERE id = ?', q.sourceNo, id);
+        if (documentId) db.run('UPDATE questions SET document_id = ? WHERE id = ?', documentId, id);
+        if (q.outcomes?.length) curriculum.setQuestionOutcomes(id, q.outcomes);
+        if (status === 'approved') approved++; else drafts++;
+      }
+
+      const exams = [];
+      for (const e of p.exams) {
+        const qids = e.keys.map((k) => idByKey[k]);
+        const qmap = questionsMap(user.school_id, qids);
+        const notReady = qids.filter((id) => qmap[id]?.status !== 'approved');
+        if (notReady.length) {
+          warnings.push(`Đề "${e.title}" chưa tạo vì còn ${notReady.length} câu chưa duyệt. Duyệt câu trong Ngân hàng rồi ghép đề.`);
+          continue;
+        }
+        const norm = qids.map((qid) => ({ qid, type: qmap[qid].type, topic: qmap[qid].topic, form: qmap[qid].form ?? null, level: qmap[qid].level, group: qmap[qid].group_id ?? null, fixedOptions: imageOptions(qmap[qid]) }));
+        const variants = makeVariants(norm, e.variants, `${user.id}-${now()}-${e.title}`);
+        const counts = norm.reduce((acc, x) => ((acc[x.type] = (acc[x.type] ?? 0) + 1), acc), { mcq: 0, tf: 0, short: 0 });
+        const r = db.run(
+          'INSERT INTO exams (school_id, title, blueprint_json, items_json, duration_min, variants_json, snapshot_json, created_by, created_at, visibility, dept, category, official) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+          user.school_id, e.title, JSON.stringify({ counts, durationMin: e.durationMin, origin }), JSON.stringify(norm), e.durationMin,
+          JSON.stringify(variants), JSON.stringify(qmap), user.id, now(), e.shareWithSchool ? 'school' : 'private', 'Toán', e.category ?? null, e.shareWithSchool ? 1 : 0,
+        );
+        writeExamMeta(Number(r.lastInsertRowid), e.meta ?? {});
+        if (documentId) db.run('UPDATE exams SET document_id = ? WHERE id = ?', documentId, r.lastInsertRowid);
+        exams.push({ id: Number(r.lastInsertRowid), title: e.title });
+      }
+
+      for (const l of p.lessons) {
+        const entry = JSON.parse(bindImages(JSON.stringify(l.entry), idByName));
+        archiveLesson(user.school_id, l.topic);
+        db.run(
+          `INSERT INTO lessons (school_id, topic, data_json, source, updated_by, updated_at) VALUES (?,?,?,?,?,?)
+           ON CONFLICT(school_id, topic) DO UPDATE SET data_json = excluded.data_json, source = excluded.source, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+          user.school_id, l.topic, JSON.stringify(entry), origin, user.id, now(),
+        );
+      }
+      return { approved, drafts, skipped, exams, lessons: p.lessons.length, images: Object.keys(idByName).length, curriculum: curriculumId ? { id: curriculumId, outcomes: p.curriculum.outcomes.length } : null };
+    });
+    ctx.invalidateQuestionIndex(user.school_id);
+    audit(user, 'import_package', `${origin}: ${result.approved + result.drafts} câu mới, ${result.skipped} trùng, ${result.exams.length} đề, ${result.lessons} bài học${result.curriculum ? `, chương trình ${result.curriculum.outcomes} YCCĐ (nháp)` : ''}`, ip);
+    return { ...result, errors: p.errors, warnings };
+  });
+
+  route('GET', '/api/lessons', ['admin', 'teacher', 'student'], ({ user }) => ({
+    lessons: Object.fromEntries(db.all('SELECT topic, data_json FROM lessons WHERE school_id = ?', user.school_id).map((r) => [r.topic, r.data])),
+  }));
+
+  function archiveLesson(schoolId, topic) {
+    const cur = db.raw.prepare('SELECT * FROM lessons WHERE school_id = ? AND topic = ?').get(schoolId, topic);
+    if (!cur) return;
+    db.run('INSERT INTO lesson_versions (school_id, topic, data_json, source, updated_by, updated_at, replaced_at) VALUES (?,?,?,?,?,?,?)',
+      schoolId, topic, cur.data_json, cur.source, cur.updated_by, cur.updated_at, now());
+  }
+  const userName = (id) => (id ? db.get('SELECT display_name FROM users WHERE id = ?', id)?.display_name ?? null : null);
+  const lessonTitle = (data) => {
+    try {
+      const d = typeof data === 'string' ? JSON.parse(data) : data;
+      return String(d?.title ?? d?.summary ?? '').slice(0, 120) || null;
+    } catch {
+      return null;
+    }
+  };
+
+  const listLessonsHandler = ({ user }) => {
+    const cur = Object.fromEntries(db.raw.prepare('SELECT topic, source, updated_by, updated_at FROM lessons WHERE school_id = ?').all(user.school_id).map((r) => [r.topic, r]));
+    const counts = Object.fromEntries(db.raw.prepare('SELECT topic, COUNT(*) n FROM lesson_versions WHERE school_id = ? GROUP BY topic').all(user.school_id).map((r) => [r.topic, r.n]));
+    return {
+      topics: TOPICS.map((t) => {
+        const c = cur[t.code];
+        return {
+          code: t.code, grade: t.grade, strand: t.strand, name: t.name,
+          imported: c ? { source: c.source, updatedAt: c.updated_at, updatedBy: userName(c.updated_by) } : null,
+          versions: counts[t.code] ?? 0,
+        };
+      }),
+    };
+  };
+  const lessonVersionsHandler = ({ user, params }) => {
+    if (!TOPIC_BY_CODE[params.topic]) fail(404, 'Không có chuyên đề này.');
+    const rows = db.raw.prepare('SELECT id, data_json, source, updated_by, updated_at, replaced_at FROM lesson_versions WHERE school_id = ? AND topic = ? ORDER BY replaced_at DESC, id DESC').all(user.school_id, params.topic);
+    return {
+      versions: rows.map((r) => ({ id: r.id, source: r.source, title: lessonTitle(r.data_json), updatedAt: r.updated_at, updatedBy: userName(r.updated_by), replacedAt: r.replaced_at })),
+    };
+  };
+  const lessonRestoreHandler = ({ user, params, body, ip }) => {
+    const v = db.raw.prepare('SELECT * FROM lesson_versions WHERE id = ? AND school_id = ? AND topic = ?').get(Number(body?.versionId), user.school_id, params.topic);
+    if (!v) fail(404, 'Không tìm thấy bản cũ này.');
+    db.tx(() => {
+      archiveLesson(user.school_id, params.topic);
+      db.run(
+        `INSERT INTO lessons (school_id, topic, data_json, source, updated_by, updated_at) VALUES (?,?,?,?,?,?)
+         ON CONFLICT(school_id, topic) DO UPDATE SET data_json = excluded.data_json, source = excluded.source, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+        user.school_id, params.topic, v.data_json, v.source, user.id, now(),
+      );
+    });
+    audit(user, 'lesson_restore', `${params.topic}: khôi phục bản ${new Date(v.updated_at).toLocaleDateString('vi-VN')}`, ip);
+    return { ok: true };
+  };
+  const lessonDeleteHandler = ({ user, params, ip }) => {
+    if (!TOPIC_BY_CODE[params.topic]) fail(404, 'Không có chuyên đề này.');
+    db.tx(() => {
+      archiveLesson(user.school_id, params.topic);
+      db.run('DELETE FROM lessons WHERE school_id = ? AND topic = ?', user.school_id, params.topic);
+    });
+    audit(user, 'lesson_reset', `${params.topic}: về bài mặc định`, ip);
+    return { ok: true };
+  };
+
+  route('PUT', '/api/lessons/:topic', ADMIN, ({ user, params, body, ip }) => {
+    if (!TOPIC_BY_CODE[params.topic]) fail(404, 'Không có chuyên đề này.');
+    const entry = body?.data && typeof body.data === 'object' ? body.data : null;
+    if (!entry) fail(400, 'Thiếu nội dung bài tự học.');
+    const source = String(body.source ?? `Quản trị biên soạn: ${user.display_name}`).slice(0, 200);
+    db.tx(() => {
+      archiveLesson(user.school_id, params.topic);
+      db.run(
+        `INSERT INTO lessons (school_id, topic, data_json, source, updated_by, updated_at) VALUES (?,?,?,?,?,?)
+         ON CONFLICT(school_id, topic) DO UPDATE SET data_json = excluded.data_json, source = excluded.source, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+        user.school_id, params.topic, JSON.stringify(entry), source, user.id, now(),
+      );
+    });
+    audit(user, 'lesson_update', `${params.topic}`, ip);
+    return { ok: true };
+  });
+
+  route('GET', '/api/lessons/manage', ADMIN, listLessonsHandler);
+  route('GET', '/api/lessons/:topic/versions', ADMIN, lessonVersionsHandler);
+  route('POST', '/api/lessons/:topic/restore', ADMIN, lessonRestoreHandler);
+  route('DELETE', '/api/lessons/:topic', ADMIN, lessonDeleteHandler);
+  route('GET', '/api/admin/lessons', ADMIN, listLessonsHandler);
+  route('GET', '/api/admin/lessons/:topic/versions', ADMIN, lessonVersionsHandler);
+  route('POST', '/api/admin/lessons/:topic/restore', ADMIN, lessonRestoreHandler);
+  route('DELETE', '/api/admin/lessons/:topic', ADMIN, lessonDeleteHandler);
+
+  route('GET', '/api/import/template.csv', ADMIN, () => ({ __file: { name: 'mau-nhap-cau-hoi.csv', type: 'text/csv; charset=utf-8', data: Buffer.from(CSV_TEMPLATE, 'utf8') } }));
+
+  return { importJobs };
+}

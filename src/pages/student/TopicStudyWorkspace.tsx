@@ -1,35 +1,41 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
   BookOpen,
-  Dumbbell,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
+  Dumbbell,
   Eye,
   EyeOff,
-  FileText,
-  Layers,
-  Play,
-  Plus,
-  RefreshCw,
-  ShieldAlert,
+  Lightbulb,
   Target,
-  Zap,
 } from 'lucide-react';
 import { get, post } from '../../api';
 import { TOPIC_CURRICULUM, TopicCurriculumEntry } from '../../data/topicCurriculum';
-import { fmtDateTime, go, Loading, useApp, useAsync } from '../../ui/kit';
+import { fmtDateTime, useApp, useAsync } from '../../ui/kit';
 import { MathText } from '../../ui/MathText';
 import { useCurriculum } from '../../ui/OutcomePicker';
-import { isAnswered, Item, QuestionView, Review } from '../../ui/Question';
+import { Item, Review } from '../../ui/Question';
 import {
   getStudyStatusMeta,
   splitFormulaParts,
   StudyStatusIcon,
 } from '../../ui/selfstudy/TopicStudyHelpers';
+import { TopicFormSummary, TopicPracticeView } from '../../ui/selfstudy/TopicPracticeView';
+import { InteractiveMathLab } from '../../ui/selfstudy/InteractiveMathLab';
+import { getLabsForTopic } from '../../utils/mathLabEngine';
+import {
+  buildLessonSections,
+  computeRememberedStats,
+  readRememberedFormulas,
+  saveRememberedFormulas,
+  toggleRememberedIndex,
+} from '../../utils/lessonStudyHelpers';
 
 export type StudyTopic = {
   code: string;
@@ -41,10 +47,12 @@ type KnowledgeNode = {
   code: string;
   name: string;
   grade: number;
+  strand?: string;
   questionCount: number;
   mastery: number | null;
   status: string;
   lastAt: number | null;
+  forms?: TopicFormSummary[];
 };
 
 type KnowledgeEdge = {
@@ -78,8 +86,6 @@ interface TopicStudyWorkspaceProps {
   onEvidenceUpdated?: () => void;
 }
 
-type StageTab = 'theory' | 'examples' | 'quick_practice' | 'tips';
-
 export function TopicStudyWorkspace({
   topic,
   subjectId,
@@ -100,20 +106,26 @@ export function TopicStudyWorkspace({
   onStartPickedPractice,
   onEvidenceUpdated,
 }: TopicStudyWorkspaceProps) {
-  const { toast } = useApp();
-  const [stageTab, setStageTab] = useState<StageTab>('theory');
-  // Vào chuyên đề: chọn Lý thuyết hay Luyện tập trước, bên trong vẫn chuyển qua lại được
-  const [view, setView] = useState<'choose' | 'theory' | 'practice'>('choose');
+  const { user, toast } = useApp();
+  // Lý thuyết là chế độ mặc định; Luyện tập mở bằng nút bấm rõ ràng
+  const [view, setView] = useState<'theory' | 'practice'>('theory');
   const [customCount, setCustomCount] = useState<number>(10);
+  const [showQuickRef, setShowQuickRef] = useState(false);
 
-  // Tự nhẩm công thức (Active Recall)
+  // Tự nhẩm công thức (Active Recall), đánh dấu Đã nhớ, mở/đóng lời giải ví dụ
   const [recallMode, setRecallMode] = useState(false);
   const [revealedFormulas, setRevealedFormulas] = useState<Record<number, boolean>>({});
+  const [remembered, setRemembered] = useState<number[]>(() =>
+    readRememberedFormulas(user.id, topic.code),
+  );
+  const [openSolutions, setOpenSolutions] = useState<Record<number, boolean>>({ 0: true });
 
   // Bản đồ tri thức & số câu hỏi ngân hàng
   const [kMap, setKMap] = useState<{ nodes: KnowledgeNode[]; edges: KnowledgeEdge[] } | null>(null);
 
-  // Thử nhanh 1 câu
+  // Luyện tức thì 1 câu (hỗ trợ lọc theo Dạng bài Tầng 4)
+  const [selectedForm, setSelectedForm] = useState<string>('');
+  const [activeFormName, setActiveFormName] = useState<string | null>(null);
   const [quickItem, setQuickItem] = useState<Item | null>(null);
   const [quickLoading, setQuickLoading] = useState(false);
   const [quickError, setQuickError] = useState<string | null>(null);
@@ -124,26 +136,36 @@ export function TopicStudyWorkspace({
   const [sessionStats, setSessionStats] = useState({ tried: 0, correct: 0 });
 
   const isBankTopic = subjectId === 'math';
-  // Bài học đã nhập qua gói (theo trường) ưu tiên hơn nội dung mặc định trong app
-  const { data: lessonData } = useAsync(() => get<{ lessons: Record<string, CurriculumWithExamples> }>('/api/lessons').catch(() => ({ lessons: {} as Record<string, CurriculumWithExamples> })), []);
-  const curriculum = (lessonData?.lessons?.[topic.code] ?? TOPIC_CURRICULUM[topic.code]) as CurriculumWithExamples | undefined;
+  const { data: lessonData } = useAsync(
+    () =>
+      get<{ lessons: Record<string, CurriculumWithExamples> }>('/api/lessons').catch(() => ({
+        lessons: {} as Record<string, CurriculumWithExamples>,
+      })),
+    [],
+  );
+  const curriculum = (lessonData?.lessons?.[topic.code] ?? TOPIC_CURRICULUM[topic.code]) as
+    | CurriculumWithExamples
+    | undefined;
   const hasExamples = Boolean(curriculum?.examples && curriculum.examples.length > 0);
-  // Yêu cầu cần đạt của chương trình chuẩn đã công bố (chủ web nhập)
   const { data: standard } = useCurriculum(isBankTopic ? topic.code : null);
   const standardOutcomes = standard?.curriculum ? standard.outcomes : [];
 
   useEffect(() => {
-    setStageTab('theory');
-    setView('choose');
+    setView('theory');
+    setShowQuickRef(false);
     setRevealedFormulas({});
+    setOpenSolutions({ 0: true });
     setRecallMode(false);
+    setRemembered(readRememberedFormulas(user.id, topic.code));
+    setSelectedForm('');
+    setActiveFormName(null);
     setQuickItem(null);
     setQuickResp(null);
     setQuickReview(null);
     setQuickError(null);
     setSeenQids([]);
     setSessionStats({ tried: 0, correct: 0 });
-  }, [topic.code]);
+  }, [topic.code, user.id]);
 
   useEffect(() => {
     if (!isBankTopic) {
@@ -161,21 +183,32 @@ export function TopicStudyWorkspace({
     };
   }, [isBankTopic]);
 
+  const handleToggleRemembered = (idx: number) => {
+    setRemembered((prev) => {
+      const next = toggleRememberedIndex(prev, idx);
+      saveRememberedFormulas(user.id, topic.code, next);
+      return next;
+    });
+  };
+
   const loadQuickQuestion = useCallback(
-    async (nextExclude: number[]) => {
+    async (nextExclude: number[], formOverride?: string) => {
       if (!isBankTopic) return;
+      const targetForm = formOverride !== undefined ? formOverride : selectedForm;
       setQuickLoading(true);
       setQuickError(null);
       setQuickResp(null);
       setQuickReview(null);
       try {
-        const res = await post<{ question: any }>('/api/student/infinite-stream/next', {
+        const res = await post<{ question: any }>('/api/practice/instant/next', {
           mode: 'topic',
           topic: topic.code,
+          form: targetForm || null,
           grade: topic.grade,
           excludeIds: nextExclude,
         });
         const q = res.question;
+        setActiveFormName(q.formName || null);
         setQuickItem({
           qid: q.id,
           type: q.type,
@@ -192,21 +225,14 @@ export function TopicStudyWorkspace({
         setQuickLoading(false);
       }
     },
-    [isBankTopic, topic.code, topic.grade, topic.name],
+    [isBankTopic, selectedForm, topic.code, topic.grade, topic.name],
   );
-
-  const handleTabChange = (next: StageTab) => {
-    setStageTab(next);
-    if (next === 'quick_practice' && isBankTopic && !quickItem && !quickLoading) {
-      loadQuickQuestion(seenQids);
-    }
-  };
 
   const handleCheckQuick = async () => {
     if (!quickItem) return;
     setCheckingQuick(true);
     try {
-      const res = await post<any>('/api/student/infinite-stream/check', {
+      const res = await post<any>('/api/practice/instant/check', {
         qid: quickItem.qid,
         response: quickResp,
         seconds: 20,
@@ -235,12 +261,21 @@ export function TopicStudyWorkspace({
   };
 
   const currentNode = kMap?.nodes.find((n) => n.code === topic.code);
+  const topicForms: TopicFormSummary[] = currentNode?.forms ?? [];
   const pctVal = masteryEntry
     ? Math.round(masteryEntry.value * 100)
     : currentNode?.mastery ?? null;
   const lastAt = masteryEntry?.lastAt ?? masteryEntry?.last ?? currentNode?.lastAt ?? null;
   const questionCount = currentNode?.questionCount ?? 0;
   const statusMeta = getStudyStatusMeta(pctVal);
+
+  const openPracticeForForm = (formCode: string) => {
+    setSelectedForm(formCode);
+    setSeenQids([]);
+    setView('practice');
+    loadQuickQuestion([], formCode);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const prerequisites =
     kMap?.edges
@@ -254,20 +289,54 @@ export function TopicStudyWorkspace({
       .map((e) => kMap.nodes.find((n) => n.code === e.to))
       .filter((n): n is KnowledgeNode => Boolean(n)) ?? [];
 
+  const formulaCount = curriculum?.formulas?.length ?? 0;
+  const exampleCount = curriculum?.examples?.length ?? 0;
+  const trapCount = curriculum?.commonTraps?.length ?? 0;
+  const hasGoals = Boolean(standardOutcomes.length || curriculum?.objectives?.length);
+  const hasTipsOrTraps = Boolean(curriculum?.keyExamTips || trapCount > 0);
+  const hasRelations = prerequisites.length > 0 || nextTopics.length > 0;
+
+  const rememberedStats = useMemo(
+    () => computeRememberedStats(remembered, formulaCount),
+    [remembered, formulaCount],
+  );
+
+  const hasLab = isBankTopic && getLabsForTopic(topic.code).length > 0;
+
+  const sections = useMemo(
+    () =>
+      buildLessonSections({
+        hasGoals,
+        formulaCount,
+        formCount: isBankTopic ? topicForms.length : 0,
+        hasLab,
+        exampleCount,
+        hasTipsOrTraps,
+        trapCount,
+        hasRelations,
+      }),
+    [hasGoals, formulaCount, isBankTopic, topicForms.length, hasLab, exampleCount, hasTipsOrTraps, trapCount, hasRelations],
+  );
+
+  const scrollToSection = (id: string) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
   return (
-    <div className="selfstudy-shell">
-      {/* 1. Breadcrumb & Top Navigation */}
+    <div className="selfstudy-shell tl-shell">
+      {/* 1. Thanh điều hướng trên cùng siêu gọn */}
       <div className="ss-lesson-topbar">
         <nav className="ss-breadcrumb" aria-label="Đường dẫn bài học">
           <button type="button" className="ss-breadcrumb-btn" onClick={onBack}>
-            <ArrowLeft size={16} aria-hidden="true" />
-            <span>Không gian tự học</span>
+            <ArrowLeft size={15} aria-hidden="true" />
+            <span>Tự học</span>
           </button>
           <span aria-hidden="true">/</span>
-          <span>{subjectName}</span>
-          <span aria-hidden="true">/</span>
           <span>Lớp {topic.grade}</span>
-          <span aria-hidden="true">/</span>
+          <span aria-hidden="true">·</span>
           <span>{domainLabel}</span>
           <span aria-hidden="true">·</span>
           <span className="tabular-nums">
@@ -275,10 +344,10 @@ export function TopicStudyWorkspace({
           </span>
         </nav>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div className="tw-top-nav">
           <button
             type="button"
-            className="ss-btn ss-btn-sm"
+            className="ex-adv-btn"
             disabled={!onPrevTopic}
             onClick={onPrevTopic}
             aria-label="Chủ đề trước"
@@ -288,7 +357,7 @@ export function TopicStudyWorkspace({
           </button>
           <button
             type="button"
-            className="ss-btn ss-btn-sm"
+            className="ex-adv-btn"
             disabled={!onNextTopic}
             onClick={onNextTopic}
             aria-label="Chủ đề tiếp theo"
@@ -299,174 +368,187 @@ export function TopicStudyWorkspace({
         </div>
       </div>
 
-      {/* 2. Header Bài Học */}
-      <section className="ss-lesson-header-card" aria-label="Thông tin bài học">
-        <div>
-          <h1 className="ss-lesson-title">{topic.name}</h1>
-          <p className="ss-lesson-summary">
+      {/* 2. Đầu bài phẳng gọn: Tiêu đề + Tóm tắt + Nút Luyện tập rõ ràng */}
+      <header className="tl-hero">
+        <div className="tl-hero-main">
+          <h1 className="tl-title">{topic.name}</h1>
+          <p className="tl-summary">
             <MathText
               text={
                 curriculum?.summary ??
-                'Hệ thống kiến thức trọng tâm, công thức cần nhớ và luyện tập theo chuyên đề chương trình GDPT 2018.'
+                'Hệ thống kiến thức trọng tâm, công thức cần nhớ và ví dụ minh họa theo chương trình GDPT 2018.'
               }
             />
           </p>
+          <div className="tl-meta-line tabular-nums">
+            <span className={`ss-status-tag ${statusMeta.className}`}>
+              <StudyStatusIcon status={statusMeta.key} size={12} />
+              <span>{pctVal !== null ? `${pctVal}% thành thạo` : statusMeta.label}</span>
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>{formulaCount} mục kiến thức</span>
+            {exampleCount > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>{exampleCount} ví dụ</span>
+              </>
+            )}
+            {trapCount > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>{trapCount} bẫy sai</span>
+              </>
+            )}
+            {lastAt && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>Ôn {fmtDateTime(lastAt)}</span>
+              </>
+            )}
+          </div>
+        </div>
 
-          <div className="ss-lesson-goal">
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-              <Target size={17} color="var(--ss-primary)" style={{ marginTop: 2, flexShrink: 0 }} aria-hidden="true" />
-              <div>
-                <strong>{standardOutcomes.length ? 'Yêu cầu cần đạt:' : 'Mục tiêu học tập:'}</strong>{' '}
+        <div className="tl-hero-actions">
+          {view === 'theory' ? (
+            <button
+              type="button"
+              className="btn primary tl-practice-btn"
+              onClick={() => {
+                setView('practice');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+            >
+              <Dumbbell size={16} aria-hidden="true" />
+              <span>
+                Luyện tập{isBankTopic && questionCount > 0 ? ` (${questionCount} câu)` : ''}
+              </span>
+              <ArrowRight size={15} aria-hidden="true" />
+            </button>
+          ) : (
+            <div className="tl-practice-head-actions">
+              {formulaCount > 0 && (
+                <button
+                  type="button"
+                  className={`ex-adv-btn ${showQuickRef ? 'on' : ''}`}
+                  aria-expanded={showQuickRef}
+                  onClick={() => setShowQuickRef((v) => !v)}
+                >
+                  <BookOpen size={14} aria-hidden="true" />
+                  <span>{showQuickRef ? 'Ẩn công thức' : 'Tra công thức'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn sm"
+                onClick={() => {
+                  setView('theory');
+                  setShowQuickRef(false);
+                }}
+              >
+                <ArrowLeft size={14} aria-hidden="true" />
+                <span>Quay lại lý thuyết</span>
+              </button>
+            </div>
+          )}
+        </div>
+      </header>
+
+      {/* 3A. CHẾ ĐỘ CHÍNH: LÝ THUYẾT (Cột đọc rộng rãi + Mục lục dính gọn bên phải) */}
+      {view === 'theory' && (
+        <div className="tl-layout">
+          <article className="tl-reader" aria-label="Nội dung lý thuyết chuyên đề">
+            {/* Mục tiêu học tập / Yêu cầu cần đạt */}
+            {hasGoals && (
+              <section id="sec-goals" className="tl-section tl-goals-box">
+                <div className="tl-goals-head">
+                  <Target size={15} aria-hidden="true" />
+                  <h2>{standardOutcomes.length ? 'Yêu cầu cần đạt' : 'Mục tiêu bài học'}</h2>
+                </div>
                 {standardOutcomes.length ? (
-                  <ul className="ss-outcomes">
+                  <ul className="tl-goals-list">
                     {standardOutcomes.map((o) => (
                       <li key={o.code}>
                         <MathText text={o.text} />
                       </li>
                     ))}
                   </ul>
-                ) : curriculum?.objectives?.length ? (
-                  <span>{curriculum.objectives.join(' · ')}</span>
                 ) : (
-                  <span>
-                    Nắm vững {curriculum?.formulas?.length ?? 0} nhóm kiến thức cốt lõi
-                    {curriculum?.commonTraps?.length
-                      ? `, nhận diện ${curriculum.commonTraps.length} bẫy sai thường gặp`
-                      : ''}
-                    {isBankTopic && questionCount > 0 ? ` và thực hành trên ${questionCount} câu hỏi chuyên đề.` : '.'}
-                  </span>
+                  <ul className="tl-goals-list">
+                    {curriculum!.objectives!.map((obj, i) => (
+                      <li key={i}>
+                        <MathText text={obj} />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            )}
+
+            {/* 1. Kiến thức & công thức (dạng sổ tay 1 lớp sạch, không khung lồng khung) */}
+            <section id="sec-formulas" className="tl-section">
+              <div className="tl-sec-head">
+                <div className="tw-sec-title">
+                  <h2>Kiến thức &amp; công thức</h2>
+                  {formulaCount > 0 && (
+                    <span className="ex-count-inline tabular-nums">
+                      Đã nhớ {rememberedStats.count}/{rememberedStats.total}
+                    </span>
+                  )}
+                </div>
+
+                {formulaCount > 0 && (
+                  <button
+                    type="button"
+                    className={`ex-adv-btn ${recallMode ? 'on' : ''}`}
+                    onClick={() => {
+                      setRecallMode((v) => !v);
+                      setRevealedFormulas({});
+                    }}
+                    aria-pressed={recallMode}
+                  >
+                    {recallMode ? (
+                      <Eye size={14} aria-hidden="true" />
+                    ) : (
+                      <EyeOff size={14} aria-hidden="true" />
+                    )}
+                    <span>{recallMode ? 'Hiện công thức' : 'Tự nhẩm'}</span>
+                  </button>
                 )}
               </div>
-            </div>
-          </div>
 
-          <div className="ss-lesson-meta-line">
-            <span className={`ss-status-tag ${statusMeta.className}`}>
-              <StudyStatusIcon status={statusMeta.key} size={14} />
-              <span>{statusMeta.label}</span>
-            </span>
-            <span aria-hidden="true">·</span>
-            <span className="tabular-nums">
-              {pctVal !== null
-                ? `Mức độ thành thạo: ${pctVal}%${masteryEntry?.n ? ` (${masteryEntry.n} lượt)` : ''}`
-                : 'Chưa có lượt đánh giá'}
-            </span>
-            {isBankTopic && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="tabular-nums">{questionCount} câu hỏi có sẵn</span>
-              </>
-            )}
-            {lastAt && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span>Ôn gần nhất {fmtDateTime(lastAt)}</span>
-              </>
-            )}
-          </div>
-        </div>
+              {recallMode && (
+                <div className="ss-recall-notice" style={{ marginBottom: 12 }}>
+                  Đang bật chế độ tự nhẩm — hãy tự nhớ lại nội dung rồi nhấn vào từng mục để kiểm tra.
+                </div>
+              )}
 
-        <div className="ss-lesson-cta-box">
-          <div>
-            <div className="ss-progress-summary-head">
-              <span>Tiến độ chuyên đề</span>
-              <strong className="tabular-nums">{pctVal !== null ? `${pctVal}%` : 'Chưa làm'}</strong>
-            </div>
-            <div className="ss-progress-track" style={{ marginTop: 8 }}>
-              <div
-                className={`ss-progress-fill ${
-                  statusMeta.key === 'weak'
-                    ? 'is-warn'
-                    : statusMeta.key === 'learning'
-                    ? 'is-accent'
-                    : ''
-                }`}
-                style={{ width: `${pctVal ?? 0}%` }}
-              />
-            </div>
-          </div>
+              {formulaCount > 0 ? (
+                <ol className="tl-formula-list">
+                  {curriculum!.formulas.map((formula, idx) => {
+                    const split = splitFormulaParts(formula);
+                    const isHidden = recallMode && !revealedFormulas[idx];
+                    const isKnown = remembered.includes(idx);
 
-        </div>
-      </section>
+                    return (
+                      <li
+                        key={idx}
+                        className={`tl-formula-row ${isKnown ? 'is-known' : ''} ${
+                          recallMode ? 'is-recall' : ''
+                        }`}
+                      >
+                        <span className="tl-formula-num tabular-nums">
+                          {String(idx + 1).padStart(2, '0')}
+                        </span>
 
-      {/* 3. Khung nội dung học tập 2 cột (66% Chính / 34% Điều khiển) */}
-      {/* 3. Chọn hướng học: Lý thuyết hay Luyện tập */}
-      <div className="tw-switch" role="tablist" aria-label="Chọn cách học">
-        <button type="button" role="tab" aria-selected={view === 'theory'} className={`tw-choice is-theory ${view === 'theory' ? 'on' : ''}`} onClick={() => setView('theory')}>
-          <span className="tw-choice-icon"><BookOpen size={22} aria-hidden="true" /></span>
-          <span className="tw-choice-text">
-            <strong>Lý thuyết</strong>
-            <small>
-              {curriculum?.formulas?.length ?? 0} mục kiến thức · {curriculum?.examples?.length ?? 0} ví dụ · {curriculum?.commonTraps?.length ?? 0} bẫy sai
-            </small>
-          </span>
-          {view === 'choose' && <span className="tw-choice-go">Đọc bài →</span>}
-        </button>
-        <button type="button" role="tab" aria-selected={view === 'practice'} className={`tw-choice is-practice ${view === 'practice' ? 'on' : ''}`} onClick={() => setView('practice')}>
-          <span className="tw-choice-icon"><Dumbbell size={22} aria-hidden="true" /></span>
-          <span className="tw-choice-text">
-            <strong>Luyện tập</strong>
-            <small>
-              {isBankTopic ? `${questionCount} câu có sẵn` : 'Câu hỏi theo chuyên đề'}
-              {pctVal !== null ? ` · đang đúng ${pctVal}%` : ' · chưa làm câu nào'}
-            </small>
-          </span>
-          {view === 'choose' && <span className="tw-choice-go">Bắt đầu →</span>}
-        </button>
-      </div>
-      {view === 'choose' && (
-        <p className="tw-hint">
-          {pctVal === null
-            ? 'Gợi ý: chuyên đề mới, nên đọc lý thuyết trước rồi mới luyện.'
-            : pctVal < 50
-            ? 'Gợi ý: em đang đúng dưới 50%, nên xem lại lý thuyết và bẫy sai trước khi luyện tiếp.'
-            : 'Gợi ý: em đã nắm khá, vào luyện tập để giữ và tăng độ thành thạo.'}
-        </p>
-      )}
-
-
-      {view !== 'choose' && (<div className="su-topic-body">
-        {/* CỘT CHÍNH: Nội dung học tập */}
-        <section className="ss-content-stage" aria-label="Nội dung bài học">
-          <div className="ss-stage-body">
-            {view === 'theory' && (<>
-            <div className="su-section-head">
-              <h2>Kiến thức &amp; công thức</h2>
-              {curriculum?.formulas?.length ? (
-                <button
-                  type="button"
-                  className={`btn sm ${recallMode ? 'primary' : ''}`}
-                  onClick={() => {
-                    setRecallMode((v) => !v);
-                    setRevealedFormulas({});
-                  }}
-                  aria-pressed={recallMode}
-                >
-                  {recallMode ? <Eye size={14} aria-hidden="true" /> : <EyeOff size={14} aria-hidden="true" />}
-                  {recallMode ? 'Hiện công thức' : 'Tự nhẩm'}
-                </button>
-              ) : null}
-            </div>
-            {true && (
-              <div>
-                {curriculum?.formulas?.length ? (
-                  <div className="ss-formula-list">
-                    {recallMode && (
-                      <div className="ss-recall-notice">
-                        Chế độ tự nhẩm đang bật: hãy tự nhớ biểu thức, định nghĩa hoặc điều kiện áp dụng rồi nhấn vào từng mục để kiểm tra.
-                      </div>
-                    )}
-
-                    {curriculum.formulas.map((formula, idx) => {
-                      const split = splitFormulaParts(formula);
-                      const isHidden = recallMode && !revealedFormulas[idx];
-                      return (
                         <div
-                          key={idx}
-                          className={`ss-formula-card ${recallMode ? 'is-interactive' : ''}`}
+                          className="tl-formula-content"
                           onClick={
                             recallMode
-                              ? () => setRevealedFormulas((prev) => ({ ...prev, [idx]: !prev[idx] }))
+                              ? () =>
+                                  setRevealedFormulas((prev) => ({
+                                    ...prev,
+                                    [idx]: !prev[idx],
+                                  }))
                               : undefined
                           }
                           role={recallMode ? 'button' : undefined}
@@ -476,336 +558,414 @@ export function TopicStudyWorkspace({
                               ? (e) => {
                                   if (e.key === 'Enter' || e.key === ' ') {
                                     e.preventDefault();
-                                    setRevealedFormulas((prev) => ({ ...prev, [idx]: !prev[idx] }));
+                                    setRevealedFormulas((prev) => ({
+                                      ...prev,
+                                      [idx]: !prev[idx],
+                                    }));
                                   }
                                 }
                               : undefined
                           }
                         >
-                          <span className="ss-formula-index tabular-nums">
-                            {String(idx + 1).padStart(2, '0')}
-                          </span>
-                          <div className="ss-formula-body">
-                            {split ? (
-                              <>
-                                <span className="ss-formula-lead">{split.lead}</span>
-                                {isHidden ? (
-                                  <div className="ss-recall-masked">
-                                    <span>Đang ẩn công thức để tự nhẩm nhớ</span>
-                                    <strong style={{ color: 'var(--ss-accent)' }}>Nhấn để kiểm tra</strong>
-                                  </div>
-                                ) : (
-                                  <div className="ss-formula-expression">
-                                    <MathText text={split.body} />
-                                  </div>
-                                )}
-                              </>
-                            ) : isHidden ? (
-                              <div className="ss-recall-masked">
-                                <span>Kiến thức mục #{idx + 1} đang được che</span>
-                                <strong style={{ color: 'var(--ss-accent)' }}>Nhấn để kiểm tra</strong>
-                              </div>
-                            ) : (
-                              <div className="ss-formula-expression">
-                                <MathText text={formula} />
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="ss-callout-box">
-                    Nội dung tóm tắt kiến thức &amp; công thức cho chuyên đề này đang được hoàn thiện.
-                  </div>
-                )}
-
-                {(prerequisites.length > 0 || nextTopics.length > 0) && (
-                  <div className="ss-relations-section">
-                    {prerequisites.length > 0 && (
-                      <div>
-                        <div className="ss-relation-heading">Kiến thức nền tảng liên quan</div>
-                        <div className="ss-relation-list">
-                          {prerequisites.map((node) => (
-                            <button
-                              key={node.code}
-                              type="button"
-                              className="ss-btn ss-btn-sm"
-                              onClick={() => onSelectTopicCode(node.code)}
-                            >
-                              <ArrowLeft size={14} aria-hidden="true" />
-                              <span>{node.name}</span>
-                              {node.mastery !== null && (
-                                <span className="tabular-nums" style={{ color: 'var(--ss-muted)' }}>
-                                  ({node.mastery}%)
-                                </span>
+                          {split ? (
+                            <>
+                              <div className="tl-formula-lead">{split.lead}</div>
+                              {isHidden ? (
+                                <div className="ss-recall-masked">
+                                  <span>Đang che để tự nhẩm</span>
+                                  <strong style={{ color: 'var(--primary)' }}>Nhấn để mở</strong>
+                                </div>
+                              ) : (
+                                <div className="ss-formula-expression tl-formula-math">
+                                  <MathText text={split.body} />
+                                </div>
                               )}
-                            </button>
-                          ))}
+                            </>
+                          ) : isHidden ? (
+                            <div className="ss-recall-masked">
+                              <span>Nội dung mục #{idx + 1} đang che</span>
+                              <strong style={{ color: 'var(--primary)' }}>Nhấn để mở</strong>
+                            </div>
+                          ) : (
+                            <div className="ss-formula-expression tl-formula-math">
+                              <MathText text={formula} />
+                            </div>
+                          )}
                         </div>
-                      </div>
-                    )}
 
-                    {nextTopics.length > 0 && (
-                      <div>
-                        <div className="ss-relation-heading">Chuyên đề mở rộng tiếp theo</div>
-                        <div className="ss-relation-list">
-                          {nextTopics.map((node) => (
-                            <button
-                              key={node.code}
-                              type="button"
-                              className="ss-btn ss-btn-sm"
-                              onClick={() => onSelectTopicCode(node.code)}
-                            >
-                              <span>{node.name}</span>
-                              {node.mastery !== null && (
-                                <span className="tabular-nums" style={{ color: 'var(--ss-muted)' }}>
-                                  ({node.mastery}%)
-                                </span>
-                              )}
-                              <ArrowRight size={14} aria-hidden="true" />
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {hasExamples && <div className="su-section-head"><h2>Ví dụ minh họa</h2></div>}
-            {hasExamples && (
-              <div className="ss-formula-list">
-                {curriculum!.examples!.map((ex, i) => (
-                  <div key={i} className="ss-formula-card">
-                    <span className="ss-formula-index tabular-nums">{String(i + 1).padStart(2, '0')}</span>
-                    <div className="ss-formula-body">
-                      <span className="ss-formula-lead">{ex.title}</span>
-                      <div className="ss-formula-expression" style={{ marginBottom: 10 }}>
-                        <MathText text={ex.problem} />
-                      </div>
-                      <div className="ss-callout-box" style={{ padding: '12px 14px' }}>
-                        <strong>Hướng dẫn giải:</strong>{' '}
-                        <MathText text={ex.solution} />
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <div className="su-section-head"><h2>Mẹo &amp; bẫy sai thường gặp</h2></div>
-            {true && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                {curriculum?.keyExamTips && (
-                  <div className="ss-callout-box">
-                    <div className="ss-callout-title">
-                      <BookOpen size={16} color="var(--ss-accent)" aria-hidden="true" />
-                      <span>Kinh nghiệm giải nhanh &amp; điều kiện cần chú ý</span>
-                    </div>
-                    <div className="ss-formula-expression" style={{ fontSize: 15 }}>
-                      <MathText text={curriculum.keyExamTips} />
-                    </div>
-                  </div>
-                )}
-
-                {curriculum?.commonTraps && curriculum.commonTraps.length > 0 && (
-                  <div className="ss-formula-list">
-                    <div style={{ fontWeight: 700, fontSize: 15, color: 'var(--ss-ink)' }}>
-                      Bẫy sai thường gặp cần tránh
-                    </div>
-                    {curriculum.commonTraps.map((trap, idx) => (
-                      <div key={idx} className="ss-callout-box is-warn" style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-                        <AlertTriangle size={18} color="var(--ss-warn)" style={{ marginTop: 3, flexShrink: 0 }} aria-hidden="true" />
-                        <div className="ss-formula-expression" style={{ fontSize: 15 }}>
-                          <MathText text={trap} />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                <div
-                  className="ss-callout-box"
-                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14, flexWrap: 'wrap' }}
-                >
-                  <div>
-                    <div style={{ fontWeight: 700, fontSize: 15 }}>Ôn lại các câu bạn từng làm sai</div>
-                    <div style={{ fontSize: 13.5, color: 'var(--ss-muted)', marginTop: 2 }}>
-                      Hệ thống tự lưu các câu sai vào Sổ tay lỗi sai để nhắc ôn đúng thời điểm.
-                    </div>
-                  </div>
-                  <button type="button" className="ss-btn ss-btn-sm" onClick={() => go('/so-tay-loi-sai')}>
-                    <span>Mở Sổ tay lỗi sai</span>
-                    <ArrowRight size={14} aria-hidden="true" />
-                  </button>
+                        <button
+                          type="button"
+                          className={`tl-known-btn ${isKnown ? 'on' : ''}`}
+                          aria-pressed={isKnown}
+                          aria-label={
+                            isKnown
+                              ? `Bỏ đánh dấu đã nhớ mục ${idx + 1}`
+                              : `Đánh dấu đã nhớ mục ${idx + 1}`
+                          }
+                          title={isKnown ? 'Đã nhớ' : 'Đánh dấu đã nhớ'}
+                          onClick={() => handleToggleRemembered(idx)}
+                        >
+                          <Check size={13} aria-hidden="true" />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ol>
+              ) : (
+                <div className="ss-callout-box">
+                  Nội dung kiến thức &amp; công thức cho chuyên đề này đang được hoàn thiện.
                 </div>
-              </div>
-            )}
-            </>)}
-            {view === 'practice' && (<>
-            <div className="su-section-head"><h2>Luyện theo chuyên đề</h2></div>
-            <div className="tw-practice-box">
-            <div className="su-pills" role="group" aria-label="Số câu luyện" style={{ flexWrap: 'nowrap' }}>
-              {[5, 10, 15, 20].map((n) => (
-                <button key={n} type="button" className={`su-pill ${customCount === n ? 'on' : ''}`} onClick={() => setCustomCount(n)} style={{ flex: 1 }}>
-                  {n} câu
-                </button>
-              ))}
-            </div>
-            <button type="button" className="btn primary" disabled={busy} onClick={() => onStartPractice([topic.code], customCount)} style={{ width: '100%', justifyContent: 'center' }}>
-              <Play size={15} aria-hidden="true" />
-              {busy ? 'Đang tạo đề…' : `Luyện ${customCount} câu chuyên đề này`}
-            </button>
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-              <button type="button" className="su-link" onClick={() => onTogglePick(topic.code)}>
-                {isPicked ? 'Đã thêm vào luyện kết hợp' : '+ Luyện kết hợp nhiều chủ đề'}
-              </button>
-              {pickedCount > 0 && onStartPickedPractice && (
-                <button type="button" className="su-link" disabled={busy} onClick={() => onStartPickedPractice(customCount)}>
-                  Luyện {pickedCount} chủ đề đã chọn
-                </button>
               )}
-            </div>
-              <button type="button" className="btn" onClick={() => go('/so-tay-loi-sai')} style={{ width: '100%', justifyContent: 'center' }}>
-                Ôn lại các câu đã sai
-              </button>
-            </div>
-            <div className="su-section-head"><h2>Thử nhanh từng câu</h2>{sessionStats.tried > 0 && <span className="su-row-meta" style={{ margin: 0 }}>Đúng {sessionStats.correct}/{sessionStats.tried} câu</span>}</div>
-            {true && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                {!isBankTopic ? (
-                  <div className="ss-callout-box">
-                    <div className="ss-callout-title">
-                      <Zap size={17} color="var(--ss-accent)" aria-hidden="true" />
-                      <span>Thử nhanh từng câu đang áp dụng cho ngân hàng Toán THPT</span>
-                    </div>
-                    <p style={{ margin: '0 0 14px', fontSize: 14.5, color: 'var(--ss-muted)' }}>
-                      Với môn {subjectName}, em hãy ôn kỹ bảng công thức trọng tâm hoặc mở Kho Đề Thi để làm các đề khảo sát có chấm điểm.
-                    </p>
-                    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                      <button type="button" className="ss-btn ss-btn-sm" onClick={() => setStageTab('theory')}>
-                        Xem lại công thức
-                      </button>
-                      <button type="button" className="ss-btn ss-btn-primary ss-btn-sm" onClick={() => go('/luyen-tap')}>
-                        <span>Mở Kho Đề Thi</span>
-                        <ArrowRight size={14} aria-hidden="true" />
-                      </button>
-                    </div>
+            </section>
+
+            {/* 1.5. Các dạng bài chuẩn (Tầng 4) — nối thẳng từ Lý thuyết sang Luyện đúng dạng */}
+            {isBankTopic && topicForms.length > 0 && (
+              <section id="sec-forms" className="tl-section">
+                <div className="tl-sec-head">
+                  <div className="tw-sec-title">
+                    <h2>Các dạng bài trọng tâm</h2>
+                    <span className="ex-count-inline tabular-nums">{topicForms.length} dạng chuẩn</span>
                   </div>
-                ) : quickLoading ? (
-                  <Loading text="Đang tải câu hỏi phù hợp trong ngân hàng…" />
-                ) : quickError ? (
-                  <div className="ss-callout-box">
-                    <p style={{ margin: '0 0 12px', color: 'var(--ss-muted)' }}>{quickError}</p>
-                    <button type="button" className="ss-btn ss-btn-sm" onClick={() => loadQuickQuestion(seenQids)}>
-                      <RefreshCw size={14} aria-hidden="true" />
-                      <span>Thử tải lại</span>
-                    </button>
-                  </div>
-                ) : quickItem ? (
-                  <>
-                    <QuestionView
-                      item={quickItem}
-                      response={quickResp}
-                      onChange={quickReview ? undefined : setQuickResp}
-                      review={quickReview}
-                    />
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 12,
-                        flexWrap: 'wrap',
-                        paddingTop: 14,
-                        borderTop: '1px solid var(--ss-border)',
-                      }}
-                    >
+                </div>
+                <div className="t4-form-grid">
+                  {topicForms.map((f) => (
+                    <div key={f.code} className="t4-form-row">
+                      <div className="t4-form-info">
+                        <div className="t4-form-name">{f.name}</div>
+                        <div className="t4-form-meta">
+                          <span className="t4-form-code">{f.code}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{f.questionCount} câu</span>
+                          {f.mastery !== null && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <strong style={{ color: f.mastery >= 75 ? 'var(--good)' : f.mastery < 50 ? 'var(--bad)' : 'var(--warn)' }}>
+                                {f.mastery}%
+                              </strong>
+                            </>
+                          )}
+                        </div>
+                      </div>
                       <button
                         type="button"
-                        className="ss-btn ss-btn-sm"
-                        onClick={() => loadQuickQuestion(seenQids)}
-                        disabled={quickLoading || checkingQuick}
+                        className="btn sm"
+                        disabled={f.questionCount === 0}
+                        onClick={() => openPracticeForForm(f.code)}
                       >
-                        <RefreshCw size={14} aria-hidden="true" />
-                        <span>Đổi câu khác</span>
+                        Luyện →
                       </button>
-
-                      {!quickReview ? (
-                        <button
-                          type="button"
-                          className="ss-btn ss-btn-primary"
-                          disabled={!isAnswered(quickItem.type, quickResp) || checkingQuick}
-                          onClick={handleCheckQuick}
-                        >
-                          {checkingQuick ? 'Đang chấm…' : 'Kiểm tra đáp án'}
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="ss-btn ss-btn-primary"
-                          onClick={() => loadQuickQuestion(seenQids)}
-                        >
-                          <span>Câu tiếp theo</span>
-                          <ArrowRight size={15} aria-hidden="true" />
-                        </button>
-                      )}
                     </div>
-                  </>
-                ) : (
-                  <div className="su-row" style={{ padding: 0 }}>
-                    <div className="su-row-main su-row-meta" style={{ margin: 0 }}>Làm thử một câu của chuyên đề này, chấm ngay, không tính vào bài kiểm tra.</div>
-                    <button type="button" className="btn sm primary" onClick={() => loadQuickQuestion(seenQids)}>
-                      <Zap size={14} aria-hidden="true" /> Lấy một câu
-                    </button>
-                  </div>
-                )}
-              </div>
+                  ))}
+                </div>
+              </section>
             )}
 
-            </>)}
-          </div>
-        </section>
+            {/* 1.8. Phòng thí nghiệm đồ thị tương tác (Interactive Math Lab) */}
+            {hasLab && (
+              <section id="sec-lab" className="tl-section">
+                <InteractiveMathLab topicCode={topic.code} />
+              </section>
+            )}
 
-      </div>)}
+            {/* 2. Ví dụ minh họa */}
+            {hasExamples && (
+              <section id="sec-examples" className="tl-section">
+                <div className="tl-sec-head">
+                  <div className="tw-sec-title">
+                    <h2>Ví dụ minh họa</h2>
+                    <span className="ex-count-inline tabular-nums">{exampleCount} ví dụ</span>
+                  </div>
+                </div>
 
-      {/* 4. Thanh điều hướng bài học cuối trang */}
-      <nav className="ss-lesson-footer-nav" aria-label="Điều hướng giữa các bài học">
+                <div className="tl-example-list">
+                  {curriculum!.examples!.map((ex, i) => {
+                    const isOpen = Boolean(openSolutions[i]);
+                    return (
+                      <div key={i} className="tl-example-item">
+                        <div className="tl-example-head">
+                          <span className="tl-example-badge tabular-nums">Ví dụ {i + 1}</span>
+                          <strong>{ex.title}</strong>
+                        </div>
+                        <div className="ss-formula-expression tl-example-problem">
+                          <MathText text={ex.problem} />
+                        </div>
+                        <button
+                          type="button"
+                          className="tw-sol-toggle"
+                          aria-expanded={isOpen}
+                          onClick={() =>
+                            setOpenSolutions((prev) => ({ ...prev, [i]: !prev[i] }))
+                          }
+                        >
+                          {isOpen ? (
+                            <ChevronUp size={14} aria-hidden="true" />
+                          ) : (
+                            <ChevronDown size={14} aria-hidden="true" />
+                          )}
+                          <span>{isOpen ? 'Ẩn hướng dẫn giải' : 'Xem hướng dẫn giải'}</span>
+                        </button>
+                        {isOpen && (
+                          <div className="tl-example-solution ss-formula-expression">
+                            <MathText text={ex.solution} />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            {/* 3. Kinh nghiệm & Bẫy sai */}
+            {hasTipsOrTraps && (
+              <section id="sec-tips" className="tl-section">
+                <div className="tl-sec-head">
+                  <div className="tw-sec-title">
+                    <h2>Mẹo giải &amp; bẫy sai thường gặp</h2>
+                    {trapCount > 0 && (
+                      <span className="ex-count-inline tabular-nums">{trapCount} bẫy sai</span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="tw-tips-stack">
+                  {curriculum?.keyExamTips && (
+                    <div className="tl-tip-block">
+                      <div className="tl-tip-title">
+                        <Lightbulb size={15} aria-hidden="true" />
+                        <span>Kinh nghiệm giải nhanh</span>
+                      </div>
+                      <div className="ss-formula-expression tl-tip-body">
+                        <MathText text={curriculum.keyExamTips} />
+                      </div>
+                    </div>
+                  )}
+
+                  {trapCount > 0 && (
+                    <ul className="tl-trap-list">
+                      {curriculum!.commonTraps!.map((trap, idx) => (
+                        <li key={idx} className="tl-trap-item">
+                          <AlertTriangle size={15} aria-hidden="true" />
+                          <div className="ss-formula-expression">
+                            <MathText text={trap} />
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </section>
+            )}
+
+            {/* 4. Chuyên đề liên quan */}
+            {hasRelations && (
+              <section id="sec-relations" className="tl-section">
+                <div className="tl-sec-head">
+                  <h2>Chuyên đề liên quan</h2>
+                </div>
+                <div className="tl-relations-grid">
+                  {prerequisites.length > 0 && (
+                    <div>
+                      <div className="ss-relation-heading">Kiến thức nền tảng</div>
+                      <div className="ss-relation-list">
+                        {prerequisites.map((node) => (
+                          <button
+                            key={node.code}
+                            type="button"
+                            className="ex-adv-btn"
+                            onClick={() => onSelectTopicCode(node.code)}
+                          >
+                            <ArrowLeft size={13} aria-hidden="true" />
+                            <span>{node.name}</span>
+                            {node.mastery !== null && (
+                              <span className="ex-count-inline tabular-nums">{node.mastery}%</span>
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {nextTopics.length > 0 && (
+                    <div>
+                      <div className="ss-relation-heading">Mở rộng tiếp theo</div>
+                      <div className="ss-relation-list">
+                        {nextTopics.map((node) => (
+                          <button
+                            key={node.code}
+                            type="button"
+                            className="ex-adv-btn"
+                            onClick={() => onSelectTopicCode(node.code)}
+                          >
+                            <span>{node.name}</span>
+                            {node.mastery !== null && (
+                              <span className="ex-count-inline tabular-nums">{node.mastery}%</span>
+                            )}
+                            <ArrowRight size={13} aria-hidden="true" />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </section>
+            )}
+
+            {/* Lời kết chuyển sang luyện tập */}
+            <div className="tw-theory-cta">
+              <span>Đã nắm xong lý thuyết? Bắt đầu áp dụng ngay vào bài tập.</span>
+              <button
+                type="button"
+                className="btn sm primary"
+                onClick={() => {
+                  setView('practice');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+              >
+                <Dumbbell size={14} aria-hidden="true" />
+                <span>Vào Luyện tập</span>
+                <ArrowRight size={14} aria-hidden="true" />
+              </button>
+            </div>
+          </article>
+
+          {/* Cột phụ dính bên phải: Mục lục nhảy nhanh + Tiến độ + Lối tắt Luyện tập */}
+          <aside className="tl-aside" aria-label="Mục lục và tiến độ bài học">
+            <div className="tl-aside-card">
+              <div className="tl-aside-heading">Trong bài học này</div>
+              <nav className="tl-toc" aria-label="Mục lục chuyên đề">
+                {sections.map((sec) => (
+                  <button
+                    key={sec.id}
+                    type="button"
+                    className="tl-toc-link"
+                    onClick={() => scrollToSection(sec.id)}
+                  >
+                    <span>{sec.label}</span>
+                    {sec.count !== undefined && (
+                      <em className="tabular-nums">{sec.count}</em>
+                    )}
+                  </button>
+                ))}
+              </nav>
+
+              <div className="tl-aside-divider" />
+
+              <div className="tl-aside-meter">
+                <div className="tl-meter-row">
+                  <span>Đã nhớ lý thuyết</span>
+                  <strong className="tabular-nums">
+                    {rememberedStats.count}/{rememberedStats.total}
+                  </strong>
+                </div>
+                <div className="ss-progress-track">
+                  <div
+                    className="ss-progress-fill"
+                    style={{ width: `${rememberedStats.pct}%` }}
+                  />
+                </div>
+              </div>
+
+              <div className="tl-aside-meter">
+                <div className="tl-meter-row">
+                  <span>Độ thành thạo</span>
+                  <strong className="tabular-nums">
+                    {pctVal !== null ? `${pctVal}%` : 'Chưa làm'}
+                  </strong>
+                </div>
+                <div className="ss-progress-track">
+                  <div
+                    className={`ss-progress-fill ${
+                      statusMeta.key === 'weak'
+                        ? 'is-warn'
+                        : statusMeta.key === 'learning'
+                        ? 'is-accent'
+                        : ''
+                    }`}
+                    style={{ width: `${pctVal ?? 0}%` }}
+                  />
+                </div>
+              </div>
+
+              <button
+                type="button"
+                className="btn sm primary"
+                style={{ width: '100%', justifyContent: 'center', marginTop: 4 }}
+                onClick={() => {
+                  setView('practice');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+              >
+                <Dumbbell size={14} aria-hidden="true" />
+                <span>
+                  Luyện tập{isBankTopic && questionCount > 0 ? ` (${questionCount} câu)` : ''}
+                </span>
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* 3B. CHẾ ĐỘ LUYỆN TẬP */}
+      {view === 'practice' && (
+        <TopicPracticeView
+          topicCode={topic.code}
+          topicName={topic.name}
+          subjectName={subjectName}
+          isBankTopic={isBankTopic}
+          questionCount={questionCount}
+          forms={topicForms}
+          selectedForm={selectedForm}
+          onSelectForm={setSelectedForm}
+          activeFormName={activeFormName}
+          formulas={curriculum?.formulas ?? []}
+          showQuickRef={showQuickRef}
+          onCloseQuickRef={() => setShowQuickRef(false)}
+          customCount={customCount}
+          onChangeCount={setCustomCount}
+          busy={busy}
+          isPicked={isPicked}
+          pickedCount={pickedCount}
+          onTogglePick={onTogglePick}
+          onStartPractice={onStartPractice}
+          onStartPickedPractice={onStartPickedPractice}
+          quickItem={quickItem}
+          quickLoading={quickLoading}
+          quickError={quickError}
+          quickResp={quickResp}
+          onChangeQuickResp={setQuickResp}
+          quickReview={quickReview}
+          checkingQuick={checkingQuick}
+          seenQids={seenQids}
+          sessionStats={sessionStats}
+          onLoadQuickQuestion={loadQuickQuestion}
+          onCheckQuick={handleCheckQuick}
+        />
+      )}
+
+      {/* 4. Thanh điều hướng cuối trang gọn */}
+      <nav className="tw-footer-bar" aria-label="Điều hướng giữa các bài học">
         <button
           type="button"
-          className="ss-footer-nav-link"
+          className="tw-foot-link"
           disabled={!onPrevTopic}
           onClick={onPrevTopic}
         >
-          <ChevronLeft size={18} aria-hidden="true" />
-          <div style={{ minWidth: 0 }}>
-            <div className="ss-footer-nav-label">Bài trước</div>
-            <div className="ss-footer-nav-title">
-              {onPrevTopic ? 'Chuyển về chủ đề trước' : 'Đang ở bài đầu tiên'}
-            </div>
-          </div>
+          <ChevronLeft size={15} aria-hidden="true" />
+          <span>Bài trước</span>
         </button>
 
-        <button type="button" className="ss-btn ss-btn-sm" onClick={onBack}>
-          <span>Quay về danh sách</span>
+        <button type="button" className="tw-foot-link" onClick={onBack}>
+          Danh sách chủ đề
         </button>
 
         <button
           type="button"
-          className="ss-footer-nav-link is-next"
+          className="tw-foot-link"
           disabled={!onNextTopic}
           onClick={onNextTopic}
         >
-          <div style={{ minWidth: 0 }}>
-            <div className="ss-footer-nav-label">Bài tiếp theo</div>
-            <div className="ss-footer-nav-title">
-              {onNextTopic ? 'Chuyển sang chủ đề kế tiếp' : 'Đã hết danh sách lọc'}
-            </div>
-          </div>
-          <ChevronRight size={18} aria-hidden="true" />
+          <span>Bài tiếp theo</span>
+          <ChevronRight size={15} aria-hidden="true" />
         </button>
       </nav>
     </div>

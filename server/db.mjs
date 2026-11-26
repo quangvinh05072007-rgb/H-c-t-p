@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { vnDay } from '../shared/spaced.mjs';
+import { classifyForm } from '../shared/classify.mjs';
 
 const SCHEMA = `
 PRAGMA journal_mode = WAL;
@@ -204,6 +205,8 @@ const ADDED_COLUMNS = [
   // File đề gốc (Word/PDF) mà đề / câu được nhập từ đó
   ['exams', 'document_id', 'INTEGER'],
   ['questions', 'document_id', 'INTEGER'],
+  // Dạng bài (tầng 4) trên bảng bằng chứng học tập
+  ['evidence', 'form', 'TEXT'],
 ];
 
 export function migrate(db) {
@@ -280,6 +283,30 @@ export function migrate(db) {
   for (const c of missingCode) {
     const prefix = String(c.name || 'LOP').replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase() || 'LOP';
     updCode.run(`${prefix}-${1000 + (c.id * 137) % 9000}`, c.id);
+  }
+  // Học sinh tham gia nhiều lớp học (N-N): tách khỏi ràng buộc 1 lớp duy nhất trên users.class_id
+  db.exec(`CREATE TABLE IF NOT EXISTS class_members (
+      class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+      student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      joined_at INTEGER NOT NULL,
+      PRIMARY KEY (class_id, student_id));
+    CREATE INDEX IF NOT EXISTS cm_student ON class_members(student_id, joined_at);`);
+  db.exec(`INSERT OR IGNORE INTO class_members (class_id, student_id, joined_at)
+    SELECT class_id, id, created_at FROM users
+    WHERE role = 'student' AND class_id IS NOT NULL AND class_id IN (SELECT id FROM classes)`);
+  // Giữ phân quyền 3 vai trò (admin / teacher / student), dùng cơ chế duyệt 1 bước.
+  db.exec("UPDATE schools SET review_policy = 'single' WHERE review_policy != 'single'");
+  // Tự động điền dạng bài (Tầng 4) cho các câu hỏi cũ đã có chuyên đề nhưng chưa gán dạng.
+  const needForm = db.prepare("SELECT id, stem, options_json, topic FROM questions WHERE (form IS NULL OR form = '') AND topic IS NOT NULL").all();
+  if (needForm.length) {
+    const updForm = db.prepare('UPDATE questions SET form = ? WHERE id = ?');
+    for (const q of needForm) {
+      let opts = [];
+      try { opts = JSON.parse(q.options_json || '[]'); } catch {}
+      const text = [q.stem, ...(Array.isArray(opts) ? opts : [])].join(' ');
+      const res = classifyForm(text, q.topic);
+      if (res?.form) updForm.run(res.form, q.id);
+    }
   }
 }
 

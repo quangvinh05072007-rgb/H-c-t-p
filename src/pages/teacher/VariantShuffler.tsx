@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { download, get, post } from '../../api';
 import { MathText } from '../../ui/MathText';
 import { ErrorBox, Loading, useApp, useRoute, go, Icon } from '../../ui/kit';
-import { CreateExamActionBar } from '../../ui/TeacherNavBars';
 import { AssignExamDrawer } from '../../ui/AssignExamDrawer';
 
 interface ExamSummary {
@@ -193,106 +192,74 @@ export function VariantShuffler({
   const keyMatrix = preview?.keyMatrix;
 
   return (
-    <div className="stack" style={{ gap: 14 }}>
+    <div className="su-page" style={{ gap: 14 }}>
       {!embedded && (
-        <div className="no-print">
-          <CreateExamActionBar active="shuffle" classSuffix={classSuffix} />
-        </div>
-      )}
-      {/* 1. Header 1 dòng tối giản (chỉ khi mở độc lập) */}
-      {!embedded && (
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: 12,
-            padding: '6px 0 10px',
-            borderBottom: '1px solid var(--line)',
-          }}
-        >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <button
-            type="button"
-            className="btn ghost sm"
-            onClick={() => go(`/thu-vien${classSuffix}`)}
-            title="Quay lại Kho đề"
-          >
-            ← Kho đề
-          </button>
-          <div>
-            <h1 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: 'var(--ink)' }}>
-              Đảo mã đề
-            </h1>
-            <div style={{ fontSize: 13, color: 'var(--ink-3)', marginTop: 2 }}>
-              Hoán vị câu hỏi và phương án A/B/C/D, xuất bảng đáp án chéo
+        <header className="nx-header no-print">
+          <div className="nx-header-main">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={() => go(`/thu-vien${classSuffix}`)}
+                title="Quay lại Kho đề"
+              >
+                ← Kho đề
+              </button>
+              <div>
+                <h1>Đảo mã đề &amp; In A4</h1>
+                <p className="nx-header-sub">
+                  Hoán vị câu hỏi và phương án A/B/C/D, xuất gói in và bảng đáp án chéo.
+                </p>
+              </div>
             </div>
           </div>
-        </div>
 
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {selectedExamId > 0 && (
-            <a className="btn sm ghost" href={`#/ra-de?examId=${selectedExamId}${editSuffix}`}>
-              Sửa đề gốc
-            </a>
-          )}
-          <button
-            type="button"
-            className="btn sm"
-            disabled={!selectedExamId || zipDownloading}
-            onClick={handleExportZip}
-            title="Gói in: từng mã đề Word + PDF, đáp án và lời giải, bảng đáp án chéo, ma trận và bản đặc tả, phiếu trả lời"
-          >
-            {zipDownloading ? 'Đang đóng gói…' : 'Tải gói in (.zip)'}
-          </button>
-          <button
-            type="button"
-            className="btn sm"
-            disabled={!selectedExamId}
-            onClick={() => download(`/api/exams/${selectedExamId}/matrix.docx`, `ma-tran-dac-ta-${selectedExamId}.docx`).catch((e) => toast(e.message))}
-            title="Ma trận đề kiểm tra và bản đặc tả (Word)"
-          >
-            Ma trận & đặc tả
-          </button>
-          <button
-            type="button"
-            className="btn sm"
-            onClick={() => handleExportDocx(false)}
-          >
-            Tải Word (.docx)
-          </button>
-          <button
-            type="button"
-            className="btn sm"
-            onClick={() => handleExportPdf(false)}
-          >
-            Tải PDF (Mã {activeCode})
-          </button>
-          <button
-            type="button"
-            className="btn sm"
-            onClick={() => handleExportDocx(true)}
-          >
-            Kèm lời giải
-          </button>
-          <button
-            type="button"
-            className="btn sm"
-            onClick={() => window.print()}
-          >
-            In trình duyệt
-          </button>
-          <button
-            type="button"
-            className="btn sm primary"
-            disabled={!selectedExamId}
-            onClick={() => setAssignOpen(true)}
-          >
-            <Icon name="plane" /> Giao lớp
-          </button>
-        </div>
-      </div>
+          <div className="nx-header-actions">
+            {selectedExamId > 0 && (
+              <a className="btn sm ghost" href={`#/ra-de?examId=${selectedExamId}${editSuffix}`}>
+                Sửa đề gốc
+              </a>
+            )}
+            <button
+              type="button"
+              className="btn sm"
+              disabled={!selectedExamId || zipDownloading}
+              onClick={handleExportZip}
+              title="Gói in: từng mã đề Word + PDF, đáp án và lời giải, bảng đáp án chéo, ma trận và bản đặc tả, phiếu trả lời"
+            >
+              {zipDownloading ? 'Đang đóng gói…' : 'Gói in (.zip)'}
+            </button>
+            <button
+              type="button"
+              className="btn sm"
+              disabled={!selectedExamId}
+              onClick={() => download(`/api/exams/${selectedExamId}/matrix.docx`, `ma-tran-dac-ta-${selectedExamId}.docx`).catch((e) => toast(e.message))}
+              title="Ma trận đề kiểm tra và bản đặc tả (Word)"
+            >
+              Ma trận
+            </button>
+            <button type="button" className="btn sm" onClick={() => handleExportDocx(false)}>
+              Word
+            </button>
+            <button type="button" className="btn sm" onClick={() => handleExportPdf(false)}>
+              PDF ({activeCode})
+            </button>
+            <button type="button" className="btn sm" onClick={() => handleExportDocx(true)}>
+              Lời giải
+            </button>
+            <button type="button" className="btn sm" onClick={() => window.print()}>
+              In
+            </button>
+            <button
+              type="button"
+              className="btn primary"
+              disabled={!selectedExamId}
+              onClick={() => setAssignOpen(true)}
+            >
+              <Icon name="plane" /> Giao lớp
+            </button>
+          </div>
+        </header>
       )}
 
       {/* 2. Thanh điều khiển trộn đề tinh gọn */}
@@ -372,7 +339,7 @@ export function VariantShuffler({
           <div>
             <button
               type="button"
-              className="btn sm primary"
+              className="btn sm"
               onClick={handleRegenerateVariants}
               disabled={shuffling || !selectedExamId}
               style={{ width: '100%', minHeight: 34 }}

@@ -71,8 +71,9 @@ const STATUS_META: Record<QuestionStatus, { label: string; badgeClass: string }>
   blank: { label: 'Bỏ trống', badgeClass: '' },
 };
 
-export function AnswerReviewRoom({ attemptId }: { attemptId: number }) {
+export function AnswerReviewRoom({ attemptId, onBack }: { attemptId: number; onBack?: () => void }) {
   const { toast, meta } = useApp();
+  const handleBack = () => (onBack ? onBack() : go(`/ket-qua/${attemptId}`));
   const { data, error, loading, reload } = useAsync(
     () => get<any>(`/api/attempts/${attemptId}/result`),
     [attemptId],
@@ -220,7 +221,7 @@ export function AnswerReviewRoom({ attemptId }: { attemptId: number }) {
       <div className="exam-zen-mode">
         <header className="exam-top-bar">
           <div className="exam-top-left">
-            <button type="button" className="exam-exit-btn" onClick={() => go(`/ket-qua/${attemptId}`)}>
+            <button type="button" className="exam-exit-btn" onClick={handleBack}>
               <ArrowLeft size={15} />
               <span>Quay lại kết quả</span>
             </button>
@@ -255,8 +256,8 @@ export function AnswerReviewRoom({ attemptId }: { attemptId: number }) {
               <button type="button" className="btn primary" onClick={reload}>
                 Kiểm tra lại
               </button>
-              <button type="button" className="btn" onClick={() => go(`/ket-qua/${attemptId}`)}>
-                Về trang kết quả
+              <button type="button" className="btn" onClick={handleBack}>
+                Về tổng kết bài làm
               </button>
             </div>
           </div>
@@ -319,11 +320,11 @@ export function AnswerReviewRoom({ attemptId }: { attemptId: number }) {
           <button
             type="button"
             className="exam-exit-btn"
-            onClick={() => go(`/ket-qua/${attemptId}`)}
-            title="Quay lại trang tổng kết điểm"
+            onClick={handleBack}
+            title="Quay lại tổng kết điểm"
           >
             <ArrowLeft size={15} />
-            <span>Quay lại kết quả</span>
+            <span>Quay lại tổng kết</span>
           </button>
 
           <div className="exam-info-block">
@@ -615,9 +616,9 @@ export function AnswerReviewRoom({ attemptId }: { attemptId: number }) {
                   <button
                     type="button"
                     className="btn good"
-                    onClick={() => go(`/ket-qua/${attemptId}`)}
+                    onClick={handleBack}
                   >
-                    Về trang kết quả
+                    Về tổng kết bài làm
                   </button>
                 )}
               </div>
@@ -746,9 +747,9 @@ export function AnswerReviewRoom({ attemptId }: { attemptId: number }) {
             <button
               type="button"
               className="btn primary palette-submit-btn"
-              onClick={() => go(`/ket-qua/${attemptId}`)}
+              onClick={handleBack}
             >
-              Về tổng kết kết quả
+              Về tổng kết bài làm
             </button>
             <a
               className="btn sm"

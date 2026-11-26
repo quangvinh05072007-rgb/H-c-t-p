@@ -1,21 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
-import {
-  ArrowRight,
-  Check,
-  Clock,
-  Layers,
-  Search,
-  Sparkles,
-} from 'lucide-react';
+import { Check, Layers, Search, SlidersHorizontal, X } from 'lucide-react';
 import { get, post } from '../../api';
 import { ErrorBox, go, Loading, useApp, useAsync, useRoute } from '../../ui/kit';
 import {
   getStudyStatusMeta,
-  readLastStudiedTopic,
   saveLastStudiedTopic,
   StudyStatusIcon,
 } from '../../ui/selfstudy/TopicStudyHelpers';
 import { StudyTopic, TopicStudyWorkspace } from './TopicStudyWorkspace';
+import { StudentLearnHubTabs } from '../../ui/HubSwitchers';
 
 // App chỉ dạy Toán THPT.
 const SUBJECTS = [{ id: 'math', name: 'Toán học' }];
@@ -57,6 +50,7 @@ export function SelfStudy() {
 
   const [selectedSubject, setSelectedSubject] = useState('math');
   const [selectedGrade, setSelectedGrade] = useState<number>(user.class?.grade ?? 12);
+  const [selectedStrand, setSelectedStrand] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'weak' | 'learning' | 'mastered' | 'unattempted'>('all');
   const [multiPickMode, setMultiPickMode] = useState(false);
@@ -64,7 +58,23 @@ export function SelfStudy() {
   const [count, setCount] = useState<number>(10);
   const [busy, setBusy] = useState(false);
   const [activeTopicCode, setActiveTopicCode] = useState<string | null>(null);
-  const [lastStudied, setLastStudied] = useState(() => readLastStudiedTopic(user.id));
+  const [filterOpen, setFilterOpen] = useState(false);
+
+  useEffect(() => {
+    if (!filterOpen) return;
+    const onDown = (ev: MouseEvent) => {
+      if (!(ev.target as HTMLElement | null)?.closest('.nx-filter-anchor')) setFilterOpen(false);
+    };
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setFilterOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [filterOpen]);
 
   const otherTopicsBySubject: Record<string, StudyTopic[]> = useMemo(() => ({}), []);
 
@@ -88,14 +98,6 @@ export function SelfStudy() {
       : otherTopicsBySubject[selectedSubject] || [];
   }, [selectedSubject, meta, otherTopicsBySubject]);
 
-  const recommendedCodes = useMemo(() => {
-    const recs: string[] = [];
-    for (const r of data?.recommendations ?? []) {
-      if (typeof r?.topic === 'string') recs.push(r.topic);
-    }
-    return recs;
-  }, [data]);
-
   const stats = useMemo(() => {
     let mastered = 0;
     let learning = 0;
@@ -113,10 +115,13 @@ export function SelfStudy() {
     return { total: rawTopics.length, mastered, learning, weak, unattempted, completionRatio };
   }, [rawTopics, mastery]);
 
-  // Sắp xếp ưu tiên: Đang học / Cần củng cố & chủ đề được đề xuất lên trước, giữ thứ tự chương trình trong cùng nhóm
   const filteredTopics = useMemo(() => {
-    const orderIdx = new Map(rawTopics.map((t, i) => [t.code, i]));
-    const filtered = rawTopics.filter((t) => {
+    return rawTopics.filter((t) => {
+      if (selectedStrand !== 'all') {
+        const metaTopic = (meta?.topics ?? []).find((x) => x.code === t.code);
+        const strand = metaTopic?.strand ?? (getTopicDomain(t.code) === 'geometry' ? 'HH' : getTopicDomain(t.code) === 'statistics' ? 'TK' : 'DS');
+        if (strand !== selectedStrand) return false;
+      }
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         if (!t.name.toLowerCase().includes(q) && !t.code.toLowerCase().includes(q)) return false;
@@ -132,38 +137,7 @@ export function SelfStudy() {
       }
       return true;
     });
-
-    return [...filtered].sort((a, b) => {
-      const ma = mastery[a.code]?.value ?? null;
-      const mb = mastery[b.code]?.value ?? null;
-      const pa = getStudyStatusMeta(ma === null ? null : Math.round(ma * 100)).priority;
-      const pb = getStudyStatusMeta(mb === null ? null : Math.round(mb * 100)).priority;
-      if (pa !== pb) return pa - pb;
-      const ra = recommendedCodes.includes(a.code) ? 0 : 1;
-      const rb = recommendedCodes.includes(b.code) ? 0 : 1;
-      if (ra !== rb) return ra - rb;
-      return (orderIdx.get(a.code) ?? 0) - (orderIdx.get(b.code) ?? 0);
-    });
-  }, [rawTopics, searchQuery, statusFilter, mastery, recommendedCodes]);
-
-  const suggestedSpotlight = useMemo(() => {
-    if (lastStudied && allSubjectTopics.some((t) => t.code === lastStudied.code)) {
-      const t = allSubjectTopics.find((x) => x.code === lastStudied.code)!;
-      return { kind: 'recent' as const, topic: t, meta: lastStudied };
-    }
-    const recTopic = rawTopics.find((t) => recommendedCodes.includes(t.code));
-    if (recTopic) {
-      return { kind: 'recommended' as const, topic: recTopic };
-    }
-    const priorityTopic = filteredTopics.find((t) => {
-      const val = mastery[t.code]?.value ?? null;
-      return val !== null && val < 0.75;
-    });
-    if (priorityTopic) {
-      return { kind: 'priority' as const, topic: priorityTopic };
-    }
-    return null;
-  }, [lastStudied, allSubjectTopics, rawTopics, recommendedCodes, filteredTopics, mastery]);
+  }, [rawTopics, selectedStrand, meta?.topics, searchQuery, statusFilter, mastery]);
 
   useEffect(() => {
     if (picked.length > 0 && selectedSubject === 'math') {
@@ -225,7 +199,6 @@ export function SelfStudy() {
         openedAt: Date.now(),
       };
       saveLastStudiedTopic(user.id, record);
-      setLastStudied(record);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
@@ -266,58 +239,18 @@ export function SelfStudy() {
 
   return (
     <div className="selfstudy-shell su-page">
-      {/* Đầu trang gọn: tiêu đề, tiến độ, một nút học tiếp */}
-      <header className="su-head">
-        <div style={{ minWidth: 0 }}>
-          <h1>Tự học</h1>
-          <p className="su-sub">
-            Toán · Lớp {selectedGrade} · {stats.mastered}/{stats.total} chủ đề thành thạo
+      <header className="nx-header">
+        <div className="nx-header-main">
+          <h1>Tự học theo chuyên đề</h1>
+          <p className="nx-header-sub tabular-nums">
+            Lớp {selectedGrade} · {stats.mastered}/{stats.total} chuyên đề thành thạo
           </p>
         </div>
-        {suggestedSpotlight && (
-          <button type="button" className="btn primary" onClick={() => openTopicByCode(suggestedSpotlight.topic.code)}>
-            {suggestedSpotlight.kind === 'recent' ? <Clock size={15} aria-hidden="true" /> : <Sparkles size={15} aria-hidden="true" />}
-            <span>
-              {suggestedSpotlight.kind === 'recent' ? 'Học tiếp' : 'Nên học'}: {suggestedSpotlight.topic.name}
-            </span>
-            <ArrowRight size={15} aria-hidden="true" />
-          </button>
-        )}
-      </header>
-
-      {/* Một hàng: khối, trạng thái (ô chọn nhỏ) + ghép chủ đề */}
-      <div className="su-filterbar">
-        <span className="su-grow" />
-        <div className="su-filter-tools">
-          <select
-            className="su-select"
-            value={selectedGrade}
-            onChange={(e) => {
-              setSelectedGrade(Number(e.target.value));
-              setPicked([]);
-            }}
-            aria-label="Chọn khối lớp"
-          >
-            {[12, 11, 10].map((g) => (
-              <option key={g} value={g}>Lớp {g}</option>
-            ))}
-          </select>
-          <select
-            className="su-select"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as any)}
-            aria-label="Lọc theo trạng thái học tập"
-          >
-            <option value="all">Mọi trạng thái</option>
-            <option value="weak">Cần củng cố ({stats.weak})</option>
-            <option value="learning">Đang học ({stats.learning})</option>
-            <option value="mastered">Thành thạo ({stats.mastered})</option>
-            <option value="unattempted">Chưa học ({stats.unattempted})</option>
-          </select>
+        <div className="nx-header-actions">
           {selectedSubject === 'math' && (
             <button
               type="button"
-              className={`btn sm ${multiPickMode ? 'primary' : ''}`}
+              className={`btn ${multiPickMode ? 'primary' : ''}`}
               aria-pressed={multiPickMode}
               title="Chọn nhiều chủ đề để luyện chung một đề"
               onClick={() => {
@@ -329,10 +262,116 @@ export function SelfStudy() {
                 }
               }}
             >
-              <Layers size={14} aria-hidden="true" />
-              {multiPickMode ? `Đang ghép (${picked.length})` : 'Ghép chủ đề'}
+              <Layers size={15} aria-hidden="true" />
+              {multiPickMode ? `Đang ghép (${picked.length})` : 'Ghép chủ đề luyện'}
             </button>
           )}
+        </div>
+      </header>
+
+      <StudentLearnHubTabs active="study" />
+
+      <div className="nx-toolbar" role="search" aria-label="Lọc chuyên đề tự học">
+        <label className="nx-search-wrap">
+          <Search size={14} aria-hidden="true" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Tìm chuyên đề…"
+            aria-label="Tìm chuyên đề"
+          />
+          {searchQuery && (
+            <button type="button" className="nx-search-clear" onClick={() => setSearchQuery('')} aria-label="Xóa tìm kiếm">
+              <X size={13} aria-hidden="true" />
+            </button>
+          )}
+        </label>
+
+        <div className="nx-seg" role="group" aria-label="Chọn khối lớp">
+          {[12, 11, 10].map((g) => (
+            <button
+              key={g}
+              type="button"
+              className={selectedGrade === g ? 'is-active' : ''}
+              onClick={() => {
+                setSelectedGrade(g);
+                setPicked([]);
+              }}
+            >
+              Lớp {g}
+            </button>
+          ))}
+        </div>
+
+        <div className="nx-filter-anchor">
+          {(() => {
+            const extraCount = (selectedStrand !== 'all' ? 1 : 0) + (statusFilter !== 'all' ? 1 : 0);
+            return (
+              <>
+                <button
+                  type="button"
+                  className={`nx-filter-btn ${extraCount > 0 ? 'has-active' : ''}`}
+                  aria-expanded={filterOpen}
+                  onClick={() => setFilterOpen((v) => !v)}
+                >
+                  <SlidersHorizontal size={14} aria-hidden="true" />
+                  <span>Lọc thêm</span>
+                  {extraCount > 0 && <span className="nx-filter-badge">{extraCount}</span>}
+                </button>
+                {filterOpen && (
+                  <div className="nx-filter-popover" role="dialog" aria-label="Lọc chuyên đề nâng cao">
+                    <div className="nx-filter-group">
+                      <label htmlFor="ss-strand-sel">Mạch kiến thức</label>
+                      <select
+                        id="ss-strand-sel"
+                        className="nx-select"
+                        value={selectedStrand}
+                        onChange={(e) => setSelectedStrand(e.target.value)}
+                      >
+                        <option value="all">Mọi mạch kiến thức</option>
+                        <option value="DS">Đại số &amp; Giải tích</option>
+                        <option value="HH">Hình học &amp; Đo lường</option>
+                        <option value="TK">Xác suất &amp; Thống kê</option>
+                      </select>
+                    </div>
+                    <div className="nx-filter-group">
+                      <label htmlFor="ss-status-sel">Trạng thái học tập</label>
+                      <select
+                        id="ss-status-sel"
+                        className="nx-select"
+                        value={statusFilter}
+                        onChange={(e) => setStatusFilter(e.target.value as any)}
+                      >
+                        <option value="all">Mọi trạng thái</option>
+                        <option value="weak">Cần củng cố ({stats.weak})</option>
+                        <option value="learning">Đang học ({stats.learning})</option>
+                        <option value="mastered">Thành thạo ({stats.mastered})</option>
+                        <option value="unattempted">Chưa học ({stats.unattempted})</option>
+                      </select>
+                    </div>
+                    <div className="nx-filter-foot">
+                      <button
+                        type="button"
+                        className="btn ghost sm"
+                        disabled={extraCount === 0 && !searchQuery.trim()}
+                        onClick={() => {
+                          setSearchQuery('');
+                          setSelectedStrand('all');
+                          setStatusFilter('all');
+                        }}
+                      >
+                        Đặt lại
+                      </button>
+                      <button type="button" className="btn primary sm" onClick={() => setFilterOpen(false)}>
+                        Xong
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
+            );
+          })()}
         </div>
       </div>
 
@@ -357,8 +396,11 @@ export function SelfStudy() {
             const pctVal = m ? Math.round(m.value * 100) : null;
             const statusMeta = getStudyStatusMeta(pctVal);
             const bankNode = nodeByCode[topic.code];
+            const metaTopic = (meta?.topics ?? []).find((x) => x.code === topic.code);
+            const formCount = metaTopic?.forms?.length ?? 0;
+            const strandCode = metaTopic?.strand ?? (getTopicDomain(topic.code) === 'geometry' ? 'HH' : getTopicDomain(topic.code) === 'statistics' ? 'TK' : 'DS');
+            const strandText = meta?.strands?.[strandCode] ?? DOMAINS[getTopicDomain(topic.code)];
             const isPicked = picked.includes(topic.code);
-            const isRecommended = recommendedCodes.includes(topic.code);
             const picking = multiPickMode && selectedSubject === 'math';
             const barColor =
               statusMeta.key === 'weak' ? 'var(--warn)' : statusMeta.key === 'mastered' ? 'var(--good)' : 'var(--primary)';
@@ -369,11 +411,14 @@ export function SelfStudy() {
                 type="button"
                 role="listitem"
                 aria-pressed={picking ? isPicked : undefined}
-                className={`su-card su-topic ${isPicked ? 'is-picked' : ''} ${isRecommended ? 'is-next' : ''}`}
+                className={`su-card su-topic ${isPicked ? 'is-picked' : ''}`}
                 onClick={() => (picking ? toggle(topic.code) : openTopicByCode(topic.code))}
               >
                 <div className="su-exam-top" style={{ alignItems: 'flex-start' }}>
-                  <span className="su-topic-name">{topic.name}</span>
+                  <div style={{ minWidth: 0, textAlign: 'left' }}>
+                    <div className="tiny muted" style={{ marginBottom: 2 }}>{strandText}</div>
+                    <span className="su-topic-name">{topic.name}</span>
+                  </div>
                   {picking ? (
                     <span className={`su-chip ${isPicked ? 'is-info' : ''}`}>
                       {isPicked ? <Check size={12} aria-hidden="true" /> : null}
@@ -391,12 +436,11 @@ export function SelfStudy() {
                 </div>
                 <div className="su-topic-foot">
                   <span className="tabular-nums">
-                    {pctVal !== null ? `${pctVal}% thành thạo${m?.n ? ` · ${m.n} lượt` : ''}` : 'Chưa học'}
+                    {pctVal !== null ? `${pctVal}% thành thạo` : 'Chưa học'}
+                    {formCount > 0 ? ` · ${formCount} dạng bài` : ''}
                   </span>
-                  {isRecommended ? (
-                    <span className="su-chip is-info">Đề xuất</span>
-                  ) : selectedSubject === 'math' && bankNode ? (
-                    <span className="tabular-nums">{bankNode.questionCount} câu luyện</span>
+                  {selectedSubject === 'math' && bankNode ? (
+                    <span className="tabular-nums">{bankNode.questionCount} câu</span>
                   ) : null}
                 </div>
               </button>

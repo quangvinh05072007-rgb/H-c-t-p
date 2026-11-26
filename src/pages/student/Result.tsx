@@ -321,10 +321,26 @@ function verdict(score: number) {
   return 'Cần cố gắng';
 }
 
-export function ResultPage({ attemptId }: { attemptId: number }) {
+export function ResultPage({
+  attemptId,
+  embedded = false,
+  backLabel,
+  onBack,
+  onViewAnswers,
+}: {
+  attemptId: number;
+  embedded?: boolean;
+  backLabel?: string;
+  onBack?: () => void;
+  onViewAnswers?: () => void;
+}) {
   const { toast, meta } = useApp();
   const { data, error, loading, reload } = useAsync(() => get(`/api/attempts/${attemptId}/result`), [attemptId]);
   const [starting, setStarting] = useState(false);
+  const handleBack = () => (onBack ? onBack() : go('/ho-so'));
+  const resolvedBackLabel = backLabel ?? 'Kết quả';
+  const handleViewAnswers = () => (onViewAnswers ? onViewAnswers() : go(`/ket-qua/${attemptId}/dap-an`));
+
   if (loading) return <Loading />;
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   const total = data.items?.length ?? 0;
@@ -336,7 +352,7 @@ export function ResultPage({ attemptId }: { attemptId: number }) {
   // Bài đã nộp nhưng điểm còn ẩn
   if (!scoreVisible || !data.result) {
     return (
-      <div className="su-page" style={{ maxWidth: 720 }}>
+      <div className="su-page" style={{ maxWidth: 720, ...(embedded ? { margin: '0 auto', padding: '28px 20px 48px' } : {}) }}>
         <section className="su-card" style={{ textAlign: 'center', padding: 28 }}>
           <CheckCircle2 size={36} color="var(--good)" aria-hidden="true" />
           <div className="su-row-meta" style={{ justifyContent: 'center', marginTop: 8 }}>{data.title}</div>
@@ -350,7 +366,7 @@ export function ResultPage({ attemptId }: { attemptId: number }) {
           </div>
           <div className="su-actions" style={{ justifyContent: 'center', maxWidth: 360, margin: '16px auto 0' }}>
             <button type="button" className="btn primary" onClick={reload}>Kiểm tra lại</button>
-            <button type="button" className="btn" onClick={() => go('/ho-so')}>Về Hồ sơ</button>
+            <button type="button" className="btn" onClick={handleBack}>{embedded ? resolvedBackLabel : 'Về Kết quả'}</button>
           </div>
         </section>
       </div>
@@ -383,11 +399,11 @@ export function ResultPage({ attemptId }: { attemptId: number }) {
   const NOTE_ICON = { bad: TriangleAlert, warn: CircleAlert, good: TrendingUp, info: Lightbulb } as const;
 
   return (
-    <div className="su-page" style={{ maxWidth: 980 }}>
+    <div className="su-page" style={{ maxWidth: 980, ...(embedded ? { margin: '0 auto', padding: '24px 20px 56px' } : {}) }}>
       <header className="su-head">
         <div>
-          <button type="button" className="su-link" onClick={() => go('/ho-so')} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginBottom: 4 }}>
-            <ArrowLeft size={14} aria-hidden="true" /> Hồ sơ
+          <button type="button" className="su-link" onClick={handleBack} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginBottom: 4 }}>
+            <ArrowLeft size={14} aria-hidden="true" /> {resolvedBackLabel}
           </button>
           <h1>{data.title}</h1>
           <p className="su-sub">
@@ -440,7 +456,7 @@ export function ResultPage({ attemptId }: { attemptId: number }) {
           </div>
           <div className="rp-actions">
             {answersVisible && (
-              <button type="button" className="btn primary" onClick={() => go(`/ket-qua/${attemptId}/dap-an`)}>
+              <button type="button" className="btn primary" onClick={handleViewAnswers}>
                 <Eye size={15} aria-hidden="true" /> Xem lời giải
               </button>
             )}
@@ -448,7 +464,7 @@ export function ResultPage({ attemptId }: { attemptId: number }) {
               <Dumbbell size={15} aria-hidden="true" /> {starting ? 'Đang chọn câu…' : 'Luyện phần yếu'}
             </button>
             <button type="button" className="btn" onClick={() => go('/ho-so')}>
-              <LineChart size={15} aria-hidden="true" /> Hồ sơ của em
+              <LineChart size={15} aria-hidden="true" /> Xem tất cả kết quả
             </button>
           </div>
         </div>

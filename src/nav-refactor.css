@@ -1,37 +1,64 @@
 /* ==========================================================================
-   SmartExam Navigation Refactor — Minimalist, Clean Light Blue & White System
+   SmartExam Navigation Shell — Obsidian Ink Rail + Royal Cobalt Active States
    ========================================================================== */
 
 :root {
-  --nav-bg: #ffffff;
+  --nav-bg: #0f172a;
   --nav-surface: #ffffff;
-  --nav-soft: #e8f2ec;
-  --nav-hover: #f3f8f5;
-  --nav-primary: #1e4d3b;
-  --nav-ink: #14263d;
-  --nav-muted: #64748b;
-  --nav-border: #e5edf5;
-  --nav-shadow: 0 10px 30px -6px rgba(20, 38, 61, 0.14), 0 2px 8px rgba(20, 38, 61, 0.06);
+  --nav-soft: rgba(59, 130, 246, 0.22);
+  --nav-hover: rgba(255, 255, 255, 0.08);
+  --nav-primary: #ffffff;
+  --nav-accent: #60a5fa;
+  --nav-ink: #f8fafc;
+  --nav-muted: #94a3b8;
+  --nav-border: rgba(255, 255, 255, 0.09);
+  --nav-pop-ink: #0f172a;
+  --nav-pop-muted: #64748b;
+  --nav-pop-hover: #eff6ff;
+  --nav-pop-border: #e2e8f0;
+  --nav-shadow: 0 16px 36px -8px rgba(15, 23, 42, 0.28), 0 4px 12px rgba(15, 23, 42, 0.12);
 }
 
 [data-theme='dark'] {
-  --nav-bg: #111827;
-  --nav-surface: #172133;
-  --nav-soft: rgba(16, 185, 129, 0.16);
-  --nav-hover: rgba(255, 255, 255, 0.05);
-  --nav-primary: #34d399;
-  --nav-ink: #f1f5f9;
+  --nav-bg: #080d18;
+  --nav-surface: #131d31;
+  --nav-soft: rgba(59, 130, 246, 0.24);
+  --nav-hover: rgba(255, 255, 255, 0.07);
+  --nav-primary: #ffffff;
+  --nav-accent: #60a5fa;
+  --nav-ink: #f8fafc;
   --nav-muted: #94a3b8;
-  --nav-border: #24324a;
-  --nav-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  --nav-border: rgba(255, 255, 255, 0.08);
+  --nav-pop-ink: #f1f5f9;
+  --nav-pop-muted: #94a3b8;
+  --nav-pop-hover: rgba(59, 130, 246, 0.16);
+  --nav-pop-border: #24324a;
+  --nav-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
 }
 
-/* Override Sidebar to clean white & soft blue */
+/* High-Contrast Deep Slate-Indigo Sidebar Rail */
 .workspace-app > .sidebar {
-  background: var(--nav-bg);
+  background: linear-gradient(180deg, #0b1120 0%, #0f172a 55%, #111b31 100%);
   border-right: 1px solid var(--nav-border);
+  color: var(--nav-ink);
   overflow: visible;
   z-index: 120;
+}
+
+.workspace-app > .sidebar .brand,
+.workspace-app > .sidebar .brand-title {
+  color: #ffffff;
+  letter-spacing: -0.02em;
+}
+
+.workspace-app > .sidebar .sidebar-collapse-toggle {
+  color: var(--nav-muted);
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+.workspace-app > .sidebar .sidebar-collapse-toggle:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.12);
 }
 
 /* Align mobile/tablet breakpoint with styles.css (900px) so sidebar and tabbar never overlap */
@@ -66,6 +93,18 @@
   gap: 4px;
 }
 
+.sidebar-section-label {
+  padding: 12px 11px 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #64748b;
+  text-transform: uppercase;
+}
+.workspace-app > .sidebar.collapsed .sidebar-section-label {
+  display: none;
+}
+
 .nav-item-group {
   position: relative;
   display: flex;
@@ -74,11 +113,12 @@
 }
 
 .nav-item-row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 2px;
   border-radius: 10px;
-  transition: background-color 0.15s ease;
+  transition: background-color 0.16s ease, box-shadow 0.16s ease;
 }
 
 .nav-item-row:hover {
@@ -86,7 +126,19 @@
 }
 
 .nav-item-row.is-active {
-  background: var(--nav-soft);
+  background: linear-gradient(90deg, rgba(59, 130, 246, 0.24) 0%, rgba(59, 130, 246, 0.1) 100%);
+  box-shadow: inset 0 0 0 1px rgba(96, 165, 250, 0.28);
+}
+
+.nav-item-row.is-active::before {
+  content: '';
+  position: absolute;
+  left: -2px;
+  top: 9px;
+  bottom: 9px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: #60a5fa;
 }
 
 .workspace-app .sidebar a.nav.nav-primary-link,
@@ -131,24 +183,37 @@
 .nav-item-row:hover a.nav.nav-primary-link,
 .nav-item-row:hover button.nav.nav-primary-link {
   background: transparent;
-  color: var(--nav-ink);
+  color: #ffffff;
 }
 
 .nav-item-row:hover a.nav.nav-primary-link svg,
 .nav-item-row:hover button.nav.nav-primary-link svg {
-  color: var(--nav-ink);
+  color: #e2e8f0;
 }
 
 .nav-item-row.is-active a.nav.nav-primary-link,
 .nav-item-row.is-active button.nav.nav-primary-link {
   background: transparent !important;
-  color: var(--nav-primary);
+  color: #ffffff;
   font-weight: 600;
 }
 
 .nav-item-row.is-active a.nav.nav-primary-link svg,
 .nav-item-row.is-active button.nav.nav-primary-link svg {
-  color: var(--nav-primary);
+  color: var(--nav-accent);
+}
+
+.workspace-app > .sidebar .sidebar-footer-account {
+  color: #f8fafc;
+}
+.workspace-app > .sidebar .sidebar-footer-account:hover,
+.workspace-app > .sidebar .sidebar-footer-account.is-active {
+  background: rgba(255, 255, 255, 0.08);
+}
+.workspace-app > .sidebar .workspace-avatar {
+  background: rgba(59, 130, 246, 0.25);
+  color: #93c5fd;
+  border: 1px solid rgba(96, 165, 250, 0.35);
 }
 
 .nav-inline-chevron {
@@ -179,8 +244,8 @@
 }
 
 .nav-chevron-btn:hover {
-  background: rgba(30, 77, 59, 0.09);
-  color: var(--nav-primary);
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
 }
 
 .nav-chevron-btn svg {
@@ -191,7 +256,62 @@
 
 .nav-chevron-btn[aria-expanded='true'] svg {
   transform: rotate(90deg);
-  color: var(--nav-primary);
+  color: var(--nav-accent);
+}
+
+/* Inline nested sidebar sub-tree (Linear / Notion style — Single Source of Navigation) */
+.nav-sub-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 4px 19px;
+  padding-left: 11px;
+  border-left: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.nav-sub-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--nav-muted);
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.nav-sub-link svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  opacity: 0.8;
+}
+
+.nav-sub-link:hover {
+  background: var(--nav-hover);
+  color: #f8fafc;
+}
+
+.nav-sub-link.is-active {
+  background: rgba(59, 130, 246, 0.18);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.nav-sub-link.is-active svg {
+  color: var(--nav-accent);
+  opacity: 1;
+}
+
+.workspace-app > .sidebar .teacher-notif-trigger,
+.workspace-app > .sidebar [class*='notif'] button {
+  color: var(--nav-ink);
 }
 
 .sidebar-footer-account {
@@ -245,9 +365,9 @@
   position: absolute;
   left: calc(100% + 10px);
   top: 0;
-  min-width: 232px;
+  min-width: 236px;
   background: var(--nav-surface);
-  border: 1px solid var(--nav-border);
+  border: 1px solid var(--nav-pop-border);
   border-radius: 12px;
   box-shadow: var(--nav-shadow);
   padding: 6px;
@@ -264,7 +384,7 @@
 
 .nav-popover-header {
   padding: 6px 10px 8px;
-  border-bottom: 1px solid var(--nav-border);
+  border-bottom: 1px solid var(--nav-pop-border);
   margin-bottom: 4px;
 }
 
@@ -272,7 +392,7 @@
   display: block;
   font-size: 13px;
   font-weight: 600;
-  color: var(--nav-ink);
+  color: var(--nav-pop-ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -281,7 +401,7 @@
 .nav-popover-header small {
   display: block;
   font-size: 11.5px;
-  color: var(--nav-muted);
+  color: var(--nav-pop-muted);
 }
 
 .nav-popover-item {
@@ -293,7 +413,7 @@
   border: none;
   border-radius: 8px;
   background: transparent;
-  color: var(--nav-ink);
+  color: var(--nav-pop-ink);
   font-size: 13.5px;
   font-weight: 500;
   font-family: inherit;
@@ -307,30 +427,30 @@
 .nav-popover-item svg {
   width: 16px;
   height: 16px;
-  color: var(--nav-muted);
+  color: var(--nav-pop-muted);
   flex-shrink: 0;
 }
 
 .nav-popover-item:hover,
 .nav-popover-item:focus-visible {
-  background: var(--nav-hover);
-  color: var(--nav-primary);
+  background: var(--nav-pop-hover);
+  color: var(--primary);
   outline: none;
 }
 
 .nav-popover-item:hover svg,
 .nav-popover-item:focus-visible svg {
-  color: var(--nav-primary);
+  color: var(--primary);
 }
 
 .nav-popover-item.is-active {
-  background: var(--nav-soft);
-  color: var(--nav-primary);
+  background: var(--primary-soft);
+  color: var(--primary);
   font-weight: 600;
 }
 
 .nav-popover-item.is-active svg {
-  color: var(--nav-primary);
+  color: var(--primary);
 }
 
 .nav-popover-item.is-danger {
@@ -348,7 +468,7 @@
 
 .nav-popover-divider {
   height: 1px;
-  background: var(--nav-border);
+  background: var(--nav-pop-border);
   margin: 4px 2px;
 }
 

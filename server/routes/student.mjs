@@ -1,0 +1,1378 @@
+import { toQuestion } from '../db.mjs';
+import { posInt } from '../security.mjs';
+import { gradeQuestion } from '../../shared/grading.mjs';
+import { overdueDays } from '../../shared/spaced.mjs';
+import { buildProgress } from '../../shared/progress.mjs';
+import { hashSeed } from '../../shared/rng.mjs';
+import { generateExam, imageOptions, makeVariant, variantLayout, toOriginalResponse, OFFICIAL_BLUEPRINT } from '../../shared/generate.mjs';
+import { diagnoseItem, recommend, selectPractice } from '../../shared/diagnose.mjs';
+import { examCategory, CATEGORY_LABEL } from '../../shared/examCategory.mjs';
+import { buildInsights } from '../../shared/insights.mjs';
+import { TOPICS, TOPIC_BY_CODE, FORM_BY_CODE, formName, STRANDS, ERROR_TYPES } from '../../shared/topics.mjs';
+import {
+  generateParametricQuestion,
+  storeGeneratedQuestion,
+  getGeneratedQuestion,
+  buildBankQuestionHints,
+  gradeShortEquivalent,
+  assessPace,
+} from '../parametric-gen.mjs';
+
+export function registerStudentRoutes(ctx) {
+  const {
+    route,
+    db,
+    now,
+    fail,
+    audit,
+    DAY_GOAL,
+    SAVE_GRACE_MS,
+    LATE_WINDOW_MS,
+    dayKey,
+    publicUser,
+    studentClassIds,
+    classStudents,
+    questionsMap,
+    attemptQuestions,
+    visibilityFor,
+    attemptView,
+    bumpActivity,
+    recordEvidence,
+    finalize,
+    getAttempt,
+    finalizeIfExpired,
+    sweepExpired,
+    ownAttempt,
+    mergeEvents,
+    studentMastery,
+    studentFormMastery,
+    shuffleArray,
+    studentProfile,
+  } = ctx;
+
+  // ---- học sinh ----
+  route('GET', '/api/student/home', ['student'], ({ user }) => {
+    sweepExpired('AND student_id = ?', user.id);
+    const t = now();
+    const enrolledIds = studentClassIds(user.id);
+    const asg = enrolledIds.length
+      ? db.all(
+          `SELECT a.id, a.class_id, c.name class_name, a.title, a.mode, a.open_at, a.close_at, a.duration_min, a.show_result, t.id attempt_id, t.status, t.score10, t.deadline_at
+           FROM assignments a
+           JOIN classes c ON c.id = a.class_id
+           LEFT JOIN attempts t ON t.assignment_id = a.id AND t.student_id = ?
+           WHERE a.class_id IN (${enrolledIds.map(() => '?').join(',')})
+             AND (a.target_json IS NULL OR EXISTS (SELECT 1 FROM json_each(a.target_json) j WHERE j.value = ?))
+           ORDER BY a.close_at ASC`,
+          user.id,
+          ...enrolledIds,
+          user.id,
+        )
+      : [];
+    const items = asg.map((a) => {
+      const done = !!(a.status && a.status !== 'in_progress');
+      const scoreVisible = done && (a.show_result === 'after_submit' || a.show_result === 'score_only_until_close' || t > a.close_at);
+      const answersVisible = done && (a.show_result === 'after_submit' || t > a.close_at);
+      return {
+        ...a,
+        scoreVisible,
+        answersVisible,
+        score10: scoreVisible ? a.score10 : null,
+        state: done ? 'done' : a.status === 'in_progress' ? 'doing' : t < a.open_at ? 'upcoming' : t > a.close_at ? 'missed' : 'open',
+      };
+    });
+    const profile = studentProfile(user.id);
+    const today = db.get('SELECT questions, correct FROM activity WHERE student_id = ? AND day = ?', user.id, dayKey(t)) ?? { questions: 0, correct: 0 };
+    const fresh = db.get('SELECT * FROM users WHERE id = ?', user.id);
+    const streakAlive = fresh.last_active_day === dayKey(t) || fresh.last_active_day === dayKey(t - 86400000);
+    const completedAttempts = (profile.attempts || []).filter((a) => a.status && a.status !== 'in_progress');
+    const recentAttempt = completedAttempts[0] || null;
+    return {
+      assignments: items,
+      classes: publicUser(fresh)?.classes ?? [],
+      practiceInProgress: db.get("SELECT id, title FROM attempts WHERE student_id = ? AND kind = 'practice' AND status = 'in_progress' ORDER BY started_at DESC LIMIT 1", user.id) ?? null,
+      today: { ...today, goal: DAY_GOAL },
+      xp: fresh.xp,
+      streak: streakAlive ? fresh.streak : 0,
+      mastery: profile.mastery,
+      formMastery: profile.formMastery,
+      recommendations: profile.recommendations,
+      errorCount: profile.errorCount,
+      review: profile.review,
+      days: profile.days,
+      recentAttempt,
+      recentAttempts: completedAttempts.slice(0, 3),
+      teacherFeedback: profile.teacherFeedback,
+      radar: profile.radar,
+      prediction: profile.prediction,
+    };
+  });
+
+  // ---- lớp học sinh & tham gia bằng mã (hỗ trợ nhiều lớp) ----
+  route('GET', '/api/student/class', ['student'], ({ user, query }) => {
+    sweepExpired('AND student_id = ?', user.id);
+    const t = now();
+    const freshUser = db.get('SELECT class_id FROM users WHERE id = ?', user.id);
+    const enrolledIds = studentClassIds(user.id);
+    const hasQueryClassId = query?.classId !== undefined && query?.classId !== '';
+    const requestedClassId = hasQueryClassId ? posInt(query.classId) : null;
+    if (hasQueryClassId && !requestedClassId) fail(400, 'Mã lớp không hợp lệ.');
+    if (requestedClassId && !enrolledIds.includes(requestedClassId)) {
+      fail(403, 'Em chưa tham gia lớp học này. Hãy nhập mã lớp do giáo viên cung cấp.');
+    }
+    const classId = requestedClassId || (enrolledIds.includes(freshUser?.class_id) ? freshUser.class_id : enrolledIds[0] ?? null);
+
+    const rawClasses = enrolledIds.length
+      ? db.all(
+          `SELECT c.id, c.name, c.grade, c.code, u.display_name teacher,
+                  (SELECT COUNT(DISTINCT s.id) FROM users s WHERE s.role = 'student' AND s.active = 1 AND (s.id IN (SELECT student_id FROM class_members WHERE class_id = c.id) OR s.class_id = c.id)) students,
+                  (SELECT COUNT(*) FROM class_modules cm WHERE cm.class_id = c.id) module_count,
+                  (SELECT COUNT(*) FROM assignments a WHERE a.class_id = c.id AND (a.target_json IS NULL OR EXISTS (SELECT 1 FROM json_each(a.target_json) j WHERE j.value = ?))) assignment_count,
+                  (SELECT COUNT(*) FROM assignments a JOIN attempts t2 ON t2.assignment_id = a.id AND t2.student_id = ? AND t2.status != 'in_progress' WHERE a.class_id = c.id AND (a.target_json IS NULL OR EXISTS (SELECT 1 FROM json_each(a.target_json) j WHERE j.value = ?))) done_count,
+                  (SELECT COUNT(*) FROM assignments a LEFT JOIN attempts t2 ON t2.assignment_id = a.id AND t2.student_id = ? WHERE a.class_id = c.id AND a.open_at <= ? AND a.close_at >= ? AND (a.target_json IS NULL OR EXISTS (SELECT 1 FROM json_each(a.target_json) j WHERE j.value = ?)) AND (t2.id IS NULL OR t2.status = 'in_progress')) pending_count,
+                  (SELECT COUNT(*) FROM class_materials mat WHERE mat.class_id = c.id) material_count,
+                  (SELECT COUNT(*) FROM student_material_views smv JOIN class_materials mat ON mat.id = smv.material_id WHERE mat.class_id = c.id AND smv.student_id = ?) viewed_count,
+                  (SELECT MIN(a.close_at) FROM assignments a LEFT JOIN attempts t2 ON t2.assignment_id = a.id AND t2.student_id = ? WHERE a.class_id = c.id AND a.close_at >= ? AND (a.target_json IS NULL OR EXISTS (SELECT 1 FROM json_each(a.target_json) j WHERE j.value = ?)) AND (t2.id IS NULL OR t2.status = 'in_progress')) next_deadline,
+                  (SELECT COUNT(*) FROM assignments a WHERE a.class_id = c.id AND a.open_at <= ? AND a.close_at >= ?) active_assignments,
+                  (SELECT COUNT(*) FROM assignments a WHERE a.class_id = c.id AND a.open_at > ?) upcoming_assignments
+           FROM classes c
+           LEFT JOIN users u ON u.id = c.teacher_id
+           WHERE c.id IN (${enrolledIds.map(() => '?').join(',')})
+           ORDER BY c.grade DESC, c.name ASC`,
+          user.id, user.id, user.id, user.id, t, t, user.id, user.id, user.id, t, user.id, t, t, t, ...enrolledIds,
+        )
+      : [];
+
+    const allClasses = rawClasses.map((c) => {
+      const totalTasks = Number(c.assignment_count || 0) + Number(c.material_count || 0);
+      const doneTasks = Number(c.done_count || 0) + Number(c.viewed_count || 0);
+      const progressPct = totalTasks > 0 ? Math.round((doneTasks / totalTasks) * 100) : 0;
+      return {
+        ...c,
+        pending_count: Number(c.pending_count || 0),
+        done_count: Number(c.done_count || 0),
+        viewed_count: Number(c.viewed_count || 0),
+        totalTasks,
+        doneTasks,
+        progressPct,
+        enrolled: true,
+        active: c.id === classId,
+        status: c.assignment_count > 0 && c.active_assignments === 0 && c.upcoming_assignments === 0 ? 'ended' : 'active',
+        academicYear: '2026–2027',
+        subject: 'Toán học',
+      };
+    });
+
+    if (!classId) {
+      return {
+        class: null,
+        assignments: [],
+        allClasses,
+        classmates: [],
+        modules: [],
+        announcements: [],
+        activeClassId: null,
+        lastStudyAt: null,
+        appealsCount: 0,
+      };
+    }
+
+    const cls = db.get(
+      `SELECT c.id, c.name, c.grade, c.code, u.display_name teacher,
+              (SELECT COUNT(DISTINCT s.id) FROM users s WHERE s.role = 'student' AND s.active = 1 AND (s.id IN (SELECT student_id FROM class_members WHERE class_id = c.id) OR s.class_id = c.id)) students
+       FROM classes c
+       LEFT JOIN users u ON u.id = c.teacher_id
+       WHERE c.id = ?`,
+      classId,
+    );
+    if (!cls) {
+      return {
+        class: null,
+        assignments: [],
+        allClasses,
+        classmates: [],
+        modules: [],
+        announcements: [],
+        activeClassId: null,
+        lastStudyAt: null,
+        appealsCount: 0,
+      };
+    }
+
+    const asg = db.all(
+      `SELECT a.id, a.title, a.mode, a.open_at, a.close_at, a.duration_min, a.show_result, a.module_id, a.exam_id,
+              (SELECT json_array_length(e.items_json) FROM exams e WHERE e.id = a.exam_id) question_count,
+              t.id attempt_id, t.status, t.score10, t.deadline_at, t.started_at, t.submitted_at,
+              t.teacher_feedback, t.teacher_stamp, t.feedback_at
+       FROM assignments a
+       LEFT JOIN attempts t ON t.assignment_id = a.id AND t.student_id = ?
+       WHERE a.class_id = ? AND (a.target_json IS NULL OR EXISTS (SELECT 1 FROM json_each(a.target_json) j WHERE j.value = ?))
+       ORDER BY a.open_at DESC`,
+      user.id,
+      classId,
+      user.id,
+    );
+    const items = asg.map((a) => {
+      const done = !!(a.status && a.status !== 'in_progress');
+      const scoreVisible = done && (a.show_result === 'after_submit' || a.show_result === 'score_only_until_close' || t > a.close_at);
+      const answersVisible = done && (a.show_result === 'after_submit' || t > a.close_at);
+      return {
+        ...a,
+        resultVisible: scoreVisible,
+        scoreVisible,
+        answersVisible,
+        score10: scoreVisible ? a.score10 : null,
+        state: done ? 'done' : a.status === 'in_progress' ? 'doing' : t < a.open_at ? 'upcoming' : t > a.close_at ? 'missed' : 'open',
+      };
+    });
+
+    const rawModules = db.all('SELECT id, week_no, title, description, sort_order, locked, created_at FROM class_modules WHERE class_id = ? ORDER BY sort_order ASC, week_no ASC, id ASC', classId);
+    const rawMaterials = db.all('SELECT id, module_id, kind, title, summary, content, topic_code, sort_order, created_at FROM class_materials WHERE class_id = ? ORDER BY sort_order ASC, id ASC', classId);
+    const viewedRows = db.all('SELECT material_id, viewed_at FROM student_material_views WHERE student_id = ?', user.id);
+    const viewedMap = Object.fromEntries(viewedRows.map((v) => [v.material_id, v.viewed_at]));
+    const matByMod = {};
+    for (const mat of rawMaterials) {
+      (matByMod[mat.module_id] ??= []).push({ ...mat, viewed: !!viewedMap[mat.id], viewed_at: viewedMap[mat.id] ?? null });
+    }
+    const modules = rawModules.map((m) => ({ ...m, locked: !!m.locked, materials: matByMod[m.id] ?? [] }));
+
+    const announcements = db.all(
+      `SELECT ca.id, ca.title, ca.body, ca.pinned, ca.created_at, u.display_name author_name
+       FROM class_announcements ca LEFT JOIN users u ON u.id = ca.created_by
+       WHERE ca.class_id = ? ORDER BY ca.pinned DESC, ca.created_at DESC`,
+      classId,
+    );
+
+    const lastAttemptAt = items.reduce((mx, a) => Math.max(mx, Number(a.submitted_at || a.started_at || 0)), 0);
+    const lastViewAt = rawMaterials.reduce((mx, mat) => Math.max(mx, Number(viewedMap[mat.id] || 0)), 0);
+    const lastStudyAt = Math.max(lastAttemptAt, lastViewAt) || null;
+
+    const appealsCount = Number(
+      db.get(
+        `SELECT COUNT(*) c FROM score_appeals ap JOIN attempts t2 ON t2.id = ap.attempt_id JOIN assignments a ON a.id = t2.assignment_id WHERE a.class_id = ? AND t2.student_id = ? AND ap.status = 'open'`,
+        classId,
+        user.id,
+      )?.c || 0,
+    );
+
+    const classmates = classStudents(classId).map((s) => ({
+      id: s.id,
+      display_name: s.display_name,
+      username: s.username,
+      xp: s.xp,
+      streak: s.streak,
+    }));
+
+    return {
+      class: { ...cls, academicYear: '2026–2027', subject: 'Toán học' },
+      assignments: items,
+      allClasses,
+      classmates,
+      modules,
+      announcements,
+      activeClassId: classId,
+      lastStudyAt,
+      appealsCount,
+    };
+  });
+
+  route('POST', '/api/student/materials/:matId/view', ['student'], ({ user, params }) => {
+    const matId = posInt(params.matId);
+    if (!matId) fail(404, 'Không tìm thấy tài liệu.');
+    const mat = db.get(
+      `SELECT m.id, m.school_id, m.class_id, cm.locked module_locked
+       FROM class_materials m
+       LEFT JOIN class_modules cm ON cm.id = m.module_id
+       WHERE m.id = ?`,
+      matId,
+    );
+    if (!mat) fail(404, 'Không tìm thấy tài liệu.');
+    if (!studentClassIds(user.id).includes(mat.class_id)) fail(403, 'Em chưa tham gia lớp học chứa tài liệu này.');
+    if (mat.module_locked) fail(403, 'Học phần này đang bị giáo viên tạm khóa.');
+    const t = now();
+    db.run(
+      'INSERT INTO student_material_views (student_id, material_id, viewed_at) VALUES (?,?,?) ON CONFLICT(student_id, material_id) DO UPDATE SET viewed_at = excluded.viewed_at',
+      user.id,
+      matId,
+      t,
+    );
+    return { ok: true, viewedAt: t };
+  });
+
+  route('POST', '/api/student/class/switch', ['student'], ({ user, body, ip }) => {
+    const targetId = posInt(body?.classId);
+    if (!targetId) fail(400, 'Thiếu thông tin lớp cần chuyển.');
+    const cls = db.get('SELECT id, name, grade, code FROM classes WHERE id = ?', targetId);
+    if (!cls) fail(404, 'Không tìm thấy lớp học.');
+    const enrolledIds = studentClassIds(user.id);
+    if (!enrolledIds.includes(cls.id)) {
+      const providedCode = String(body?.code ?? '').trim().toUpperCase();
+      if (!providedCode || providedCode !== String(cls.code ?? '').trim().toUpperCase()) {
+        fail(403, 'Vui lòng nhập đúng mã lớp do giáo viên cung cấp để tham gia lớp học này.');
+      }
+      db.run('INSERT OR IGNORE INTO class_members (class_id, student_id, joined_at) VALUES (?,?,?)', cls.id, user.id, now());
+    }
+    db.run('UPDATE users SET class_id = ? WHERE id = ?', cls.id, user.id);
+    audit(user, 'class_switch', `${cls.name} (${cls.code})`, ip);
+    const updated = db.get('SELECT * FROM users WHERE id = ?', user.id);
+    return { ok: true, class: cls, user: publicUser(updated) };
+  });
+
+  route('GET', '/api/student/notifications', ['student'], ({ user }) => {
+    const t = now();
+    const enrolledIds = studentClassIds(user.id);
+    if (!enrolledIds.length) return { notifications: [], unreadCount: 0 };
+
+    const asg = db.all(
+      `SELECT a.id, a.title, a.mode, a.open_at, a.close_at, a.duration_min, c.name class_name, u.display_name teacher_name,
+              t.id attempt_id, t.status, t.score10
+       FROM assignments a
+       JOIN classes c ON c.id = a.class_id
+       LEFT JOIN users u ON u.id = a.created_by
+       LEFT JOIN attempts t ON t.assignment_id = a.id AND t.student_id = ?
+       WHERE a.class_id IN (${enrolledIds.map(() => '?').join(',')})
+         AND (a.target_json IS NULL OR EXISTS (SELECT 1 FROM json_each(a.target_json) j WHERE j.value = ?))
+       ORDER BY a.open_at DESC LIMIT 15`,
+      user.id,
+      ...enrolledIds,
+      user.id,
+    );
+
+    const notifications = asg.map((a) => {
+      const state = a.status && a.status !== 'in_progress' ? 'done' : a.status === 'in_progress' ? 'doing' : t < a.open_at ? 'upcoming' : t > a.close_at ? 'missed' : 'open';
+      const isNew = state === 'open' && (t - a.open_at < 7 * 86400000);
+      return {
+        id: a.id,
+        title: a.title,
+        mode: a.mode,
+        modeLabel: a.mode === 'exam' ? 'Đề kiểm tra' : 'Bài tập về nhà',
+        className: a.class_name,
+        teacherName: a.teacher_name || 'Giáo viên bộ môn',
+        openAt: a.open_at,
+        closeAt: a.close_at,
+        durationMin: a.duration_min,
+        state,
+        isNew,
+        attemptId: a.attempt_id,
+      };
+    });
+
+    const unreadCount = notifications.filter((n) => n.state === 'open' || n.state === 'doing').length;
+    return { notifications, unreadCount };
+  });
+
+  route('POST', '/api/student/class/join', ['student'], ({ user, body, ip }) => {
+    const raw = String(body.code ?? '').trim();
+    if (!raw) fail(400, 'Vui lòng nhập mã lớp học.');
+    const code = raw.toUpperCase();
+    const cls = db.get(
+      `SELECT c.id, c.name, c.grade, c.code, u.display_name teacher
+       FROM classes c
+       LEFT JOIN users u ON u.id = c.teacher_id
+       WHERE UPPER(c.code) = ?`,
+      code,
+    );
+    if (!cls) fail(404, 'Mã lớp không hợp lệ hoặc không tìm thấy lớp.');
+    db.tx(() => {
+      db.run('INSERT OR IGNORE INTO class_members (class_id, student_id, joined_at) VALUES (?,?,?)', cls.id, user.id, now());
+      db.run('UPDATE users SET class_id = ? WHERE id = ?', cls.id, user.id);
+    });
+    audit(user, 'class_join', `${cls.name} (${cls.code})`, ip);
+    const updated = db.get('SELECT * FROM users WHERE id = ?', user.id);
+    return { ok: true, class: cls, user: publicUser(updated) };
+  });
+
+  route('POST', '/api/student/class/leave', ['student'], ({ user, body, ip }) => {
+    const u = db.get('SELECT class_id FROM users WHERE id = ?', user.id);
+    const leaveId = body?.classId ? posInt(body.classId) : u?.class_id;
+    if (leaveId) {
+      const cls = db.get('SELECT name, code FROM classes WHERE id = ?', leaveId);
+      db.tx(() => {
+        db.run('DELETE FROM class_members WHERE class_id = ? AND student_id = ?', leaveId, user.id);
+        const remaining = db.all('SELECT class_id FROM class_members WHERE student_id = ? ORDER BY joined_at ASC, class_id ASC', user.id);
+        const nextActive = u?.class_id === leaveId ? (remaining[0]?.class_id ?? null) : u?.class_id ?? (remaining[0]?.class_id ?? null);
+        db.run('UPDATE users SET class_id = ? WHERE id = ?', nextActive, user.id);
+      });
+      audit(user, 'class_leave', cls ? `${cls.name} (${cls.code})` : 'Rời lớp', ip);
+    }
+    const updated = db.get('SELECT * FROM users WHERE id = ?', user.id);
+    return { ok: true, user: publicUser(updated) };
+  });
+
+  // ---- tự luyện đề ----
+  route('GET', '/api/student/practice-exams', ['student'], ({ user }) => {
+    const rows = db.all(
+      `SELECT e.id, e.title, e.duration_min, e.blueprint_json, e.items_json, e.variants_json, e.dept, e.category, e.created_at, u.display_name author
+       FROM exams e
+       LEFT JOIN users u ON u.id = e.created_by
+       WHERE e.school_id = ? AND e.official = 1 AND e.superseded_by IS NULL
+       ORDER BY e.id DESC`,
+      user.school_id,
+    );
+    const rootOf = Object.fromEntries(db.all('SELECT id, root_id FROM exams WHERE school_id = ?', user.school_id).map((r) => [r.id, r.root_id ?? r.id]));
+    const attempts = db.all(
+      `SELECT id, exam_id, title, mode, score10, status, started_at, submitted_at
+       FROM attempts
+       WHERE student_id = ? AND kind = 'practice' AND (mode IS NULL OR mode != 'mock')
+       ORDER BY started_at DESC`,
+      user.id,
+    );
+    const byExam = {};
+    const titleToId = {};
+    for (const e of rows) if (!(e.title in titleToId)) titleToId[e.title] = e.id;
+    const currentByRoot = Object.fromEntries(rows.map((e) => [rootOf[e.id] ?? e.id, e.id]));
+    for (const att of attempts) {
+      const eid = att.exam_id ? currentByRoot[rootOf[att.exam_id] ?? att.exam_id] : titleToId[att.title];
+      if (!eid) continue;
+      (byExam[eid] ??= []).push(att);
+    }
+    const popularity = Object.fromEntries(
+      db.all(
+        `SELECT exam_id, COUNT(DISTINCT student_id) n FROM attempts WHERE school_id = ? AND exam_id IS NOT NULL AND kind = 'practice' GROUP BY exam_id`,
+        user.school_id,
+      ).map((r) => [r.exam_id, r.n]),
+    );
+    const exams = rows.map((e) => {
+      const items = e.items ?? [];
+      const blueprint = e.blueprint ?? {};
+      const mcq = items.filter((x) => x.type === 'mcq').length;
+      const tf = items.filter((x) => x.type === 'tf').length;
+      const short = items.filter((x) => x.type === 'short').length;
+      const dur = e.duration_min || blueprint.durationMin || 90;
+      const list = byExam[e.id] ?? [];
+      const done = list.filter((a) => a.status !== 'in_progress');
+      const scored = done.filter((a) => a.score10 !== null);
+      const timed = scored.filter((a) => a.mode === 'timed');
+      const inProgress = list.find((a) => a.status === 'in_progress') ?? null;
+      const category = examCategory(e.category, e.title, dur);
+      const topics = [...new Set(items.map((x) => x.topic).filter(Boolean))];
+      return {
+        id: e.id,
+        title: e.title,
+        subject: e.dept || 'Toán',
+        category,
+        categoryLabel: CATEGORY_LABEL[category],
+        grade: topics.length && topics.every((t) => t.startsWith(topics[0].slice(0, 3))) ? Number(topics[0].slice(1, 3)) || null : null,
+        topics,
+        createdAt: e.created_at,
+        durationMin: dur,
+        questionCount: items.length,
+        counts: { mcq, tf, short },
+        author: e.author || 'Tổ Toán',
+        completed: done.length > 0,
+        inProgress: Boolean(inProgress),
+        inProgressId: inProgress?.id ?? null,
+        inProgressMode: inProgress ? (inProgress.mode === 'timed' ? 'timed' : 'practice') : null,
+        attemptCount: done.length,
+        schoolAttemptCount: popularity[e.id] ?? 0,
+        bestScore: scored.length ? Math.max(...scored.map((a) => a.score10)) : null,
+        bestTimedScore: timed.length ? Math.max(...timed.map((a) => a.score10)) : null,
+        score10: scored[0]?.score10 ?? null,
+        attemptId: done[0]?.id ?? null,
+        history: done.slice(0, 6).map((a) => ({ id: a.id, mode: a.mode === 'timed' ? 'timed' : 'practice', score10: a.score10, at: a.submitted_at ?? a.started_at })),
+      };
+    });
+    return { exams, totalCount: exams.length, completedCount: exams.filter((x) => x.completed).length };
+  });
+
+  route('POST', '/api/student/practice-exams/start', ['student'], ({ user, body, ip }) => {
+    const examId = posInt(body.examId);
+    if (!examId) fail(400, 'Thiếu mã đề thi.');
+    const mode = body.mode === 'timed' ? 'timed' : 'practice';
+    const exam = db.get('SELECT * FROM exams WHERE id = ? AND school_id = ? AND official = 1 AND superseded_by IS NULL', examId, user.school_id);
+    if (!exam) fail(404, 'Không tìm thấy đề thi.');
+    const items = exam.items && exam.items.length ? exam.items : [];
+    if (!items.length) fail(400, 'Đề thi chưa có câu hỏi.');
+    const open = db.get("SELECT * FROM attempts WHERE student_id = ? AND exam_id = ? AND kind = 'practice' AND status = 'in_progress' AND COALESCE(mode, 'practice') = ? ORDER BY id DESC LIMIT 1", user.id, exam.id, mode === 'timed' ? 'timed' : 'practice');
+    if (open) {
+      const cur = finalizeIfExpired(open);
+      if (cur.status === 'in_progress') return attemptView(cur);
+    }
+    const t = now();
+    const layout = makeVariant(items, `pe-${user.id}-${exam.id}-${t}`);
+    const dur = exam.duration_min || 90;
+    const r = db.run(
+      'INSERT INTO attempts (school_id, student_id, kind, title, layout_json, started_at, deadline_at, mode, exam_id) VALUES (?,?,?,?,?,?,?,?,?)',
+      user.school_id, user.id, 'practice', exam.title, JSON.stringify(layout), t, mode === 'timed' ? t + dur * 60000 : null, mode === 'timed' ? 'timed' : null, exam.id,
+    );
+    audit(user, 'practice_exam_start', `Đề #${exam.id} (${mode === 'timed' ? 'thi thật' : 'luyện tập'}): ${exam.title}`, ip);
+    return attemptView(getAttempt(Number(r.lastInsertRowid)));
+  });
+
+  route('GET', '/api/student/progress', ['student'], ({ user }) => {
+    const t = now();
+    const evidence = db.all('SELECT topic, level, score, at FROM evidence WHERE student_id = ? AND topic IS NOT NULL AND at > ?', user.id, t - 90 * 86400000);
+    const activity = db.all('SELECT day, questions, correct FROM activity WHERE student_id = ? AND day >= ?', user.id, dayKey(t - 120 * 86400000));
+    const reviewDue = db.get('SELECT COUNT(*) n FROM review_items WHERE student_id = ? AND due_day <= ?', user.id, dayKey(t)).n;
+    return buildProgress({ evidence, activity, reviewDue, nowMs: t, dayGoal: DAY_GOAL });
+  });
+
+  // ---- làm bài ----
+  route('POST', '/api/attempts/start', ['student'], ({ user, body, ip }) => {
+    const assignmentId = posInt(body?.assignmentId);
+    if (!assignmentId) fail(400, 'Thiếu mã bài được giao.');
+    const a = db.get('SELECT * FROM assignments WHERE id = ? AND school_id = ?', assignmentId, user.school_id);
+    if (!a || !studentClassIds(user.id).includes(a.class_id) || (Array.isArray(a.target) && !a.target.includes(user.id))) fail(404, 'Không tìm thấy bài được giao.');
+    const existing = db.get('SELECT * FROM attempts WHERE assignment_id = ? AND student_id = ?', a.id, user.id);
+    if (existing) return attemptView(finalizeIfExpired(existing));
+    const t = now();
+    if (t < a.open_at) fail(400, 'Bài chưa mở. Quay lại đúng giờ mở bài.');
+    if (t > a.close_at) fail(400, 'Bài đã đóng. Hỏi giáo viên nếu cần làm bù.');
+    const exam = db.get('SELECT * FROM exams WHERE id = ?', a.exam_id);
+    const codes = exam.variants.map((v) => v.code);
+    const perStudent = a.variant_mode === 'per_student';
+    let code = perStudent ? null : a.variant_map?.[user.id];
+    if (!perStudent && !codes.includes(code)) code = codes[hashSeed(`${a.id}-${user.id}`) % codes.length];
+    const layout = perStudent ? makeVariant(exam.items, `${a.id}-${user.id}-${exam.id}`) : variantLayout(exam.id, exam.items, exam.variants.find((v) => v.code === code));
+    const deadline = a.mode === 'exam' ? Math.min(t + a.duration_min * 60000, a.close_at) : a.close_at;
+    const r = db.run(
+      'INSERT INTO attempts (school_id, assignment_id, student_id, kind, title, layout_json, started_at, deadline_at, client_id, variant_code) VALUES (?,?,?,?,?,?,?,?,?,?)',
+      user.school_id, a.id, user.id, 'assignment', a.title, JSON.stringify(layout), t, deadline, String(body.clientId ?? '').slice(0, 40) || null, code,
+    );
+    audit(user, 'attempt_start', `bài giao #${a.id}`, ip);
+    return attemptView(getAttempt(Number(r.lastInsertRowid)));
+  });
+
+  route('GET', '/api/attempts/:id', ['student'], ({ user, params }) => attemptView(finalizeIfExpired(ownAttempt(user, params.id))));
+
+  function validateAttemptPayload(body) {
+    const isPlainObj = (v) => v === undefined || (v !== null && typeof v === 'object' && !Array.isArray(v));
+    if (!isPlainObj(body?.responses) || !isPlainObj(body?.times)) fail(400, 'Dữ liệu bài làm không hợp lệ.');
+    if (body?.responses && JSON.stringify(body.responses).length > 262144) fail(400, 'Dữ liệu câu trả lời vượt quá giới hạn.');
+    if (body?.times && JSON.stringify(body.times).length > 131072) fail(400, 'Dữ liệu thời gian vượt quá giới hạn.');
+  }
+
+  route('PUT', '/api/attempts/:id/save', ['student'], ({ user, params, body }) => {
+    const att = ownAttempt(user, params.id);
+    validateAttemptPayload(body);
+    const t = now();
+    if (att.status !== 'in_progress') return { closed: true, status: att.status, serverNow: t, version: att.version };
+    const version = Number(body.version) || 0;
+    const events = mergeEvents(att, body, body.clientId);
+    if (att.deadline_at && t > att.deadline_at + SAVE_GRACE_MS) {
+      if (t <= att.deadline_at + LATE_WINDOW_MS && version > att.version) {
+        db.tx(() => {
+          db.run('UPDATE attempts SET late_json = ?, events_json = ? WHERE id = ?', JSON.stringify({ responses: body.responses ?? {}, times: body.times ?? {}, at: t, version }), JSON.stringify(events), att.id);
+          finalize({ ...att, events }, att.responses, att.times, 'auto_submitted');
+        });
+        return { closed: true, late: true, status: 'auto_submitted', serverNow: t };
+      }
+      finalizeIfExpired(att);
+      return { closed: true, status: 'auto_submitted', serverNow: t };
+    }
+    if (version > att.version) {
+      db.run('UPDATE attempts SET responses_json = ?, times_json = ?, version = ?, saved_at = ?, events_json = ? WHERE id = ?', JSON.stringify(body.responses ?? {}), JSON.stringify(body.times ?? {}), version, t, JSON.stringify(events), att.id);
+    } else {
+      db.run('UPDATE attempts SET events_json = ? WHERE id = ?', JSON.stringify(events), att.id);
+    }
+    return { ok: true, version: Math.max(version, att.version), serverNow: t, deadlineAt: att.deadline_at };
+  });
+
+  function saveFlaggedToNotebook(user, att, flagged) {
+    if (!Array.isArray(flagged) || !flagged.length) return;
+    const inAttempt = new Set((att.layout ?? []).map((it) => Number(it.qid)));
+    const qids = [...new Set(flagged.map(Number))].filter((q) => Number.isInteger(q) && inAttempt.has(q)).slice(0, 60);
+    const t = now();
+    db.run('UPDATE attempts SET flagged_json = ? WHERE id = ?', JSON.stringify(qids), att.id);
+    for (const qid of qids) {
+      db.run(
+        `INSERT INTO student_notes (student_id, qid, school_id, note, tag, updated_at)
+         VALUES (?, ?, ?, ?, 'important', ?)
+         ON CONFLICT(student_id, qid) DO NOTHING`,
+        user.id, qid, user.school_id, 'Đánh dấu xem lại khi làm bài', t,
+      );
+    }
+  }
+
+  route('POST', '/api/attempts/:id/submit', ['student'], ({ user, params, body, ip }) => {
+    const att = ownAttempt(user, params.id);
+    validateAttemptPayload(body);
+    const t = now();
+    if (att.status !== 'in_progress') return attemptView(att);
+    const version = Number(body.version) || 0;
+    const inTime = !att.deadline_at || t <= att.deadline_at + SAVE_GRACE_MS;
+    const useBody = inTime && version >= att.version && body.responses;
+    const events = mergeEvents(att, body, body.clientId);
+    db.run('UPDATE attempts SET events_json = ? WHERE id = ?', JSON.stringify(events), att.id);
+    const done = db.tx(() => {
+      if (!inTime && body.responses && version > att.version && t <= att.deadline_at + LATE_WINDOW_MS) {
+        db.run('UPDATE attempts SET late_json = ? WHERE id = ?', JSON.stringify({ responses: body.responses, times: body.times ?? {}, at: t, version }), att.id);
+      }
+      return finalize({ ...att, events }, useBody ? body.responses : att.responses, useBody ? body.times ?? {} : att.times, inTime ? 'submitted' : 'auto_submitted');
+    });
+    saveFlaggedToNotebook(user, att, body.flagged);
+    audit(user, 'attempt_submit', `bài làm #${att.id}${inTime ? '' : ' (quá giờ, chốt bằng bản lưu)'}`, ip);
+    return attemptView(done);
+  });
+
+  route('GET', '/api/attempts/:id/result', ['student'], ({ user, params }) => {
+    const att = finalizeIfExpired(ownAttempt(user, params.id));
+    if (att.status === 'in_progress') fail(403, 'Em chưa nộp bài này.');
+    const view = attemptView(att);
+    const prev = view.result && view.scoreVisible !== false
+      ? db.get(
+          `SELECT id, score10, submitted_at FROM attempts
+           WHERE student_id = ? AND id != ? AND status != 'in_progress' AND score10 IS NOT NULL AND submitted_at < ?
+             AND ((? IS NOT NULL AND exam_id = ?) OR (? IS NOT NULL AND assignment_id = ?) OR (exam_id IS NULL AND assignment_id IS NULL AND title = ?))
+           ORDER BY submitted_at DESC LIMIT 1`,
+          user.id, att.id, att.submitted_at ?? now(), att.exam_id, att.exam_id, att.assignment_id, att.assignment_id, att.title,
+        )
+      : null;
+    const target = db.get('SELECT target_score FROM users WHERE id = ?', user.id)?.target_score ?? null;
+    return { ...view, previous: prev ? { id: prev.id, score10: prev.score10, at: prev.submitted_at } : null, targetScore: target };
+  });
+
+  route('POST', '/api/attempts/:id/retake', ['student'], ({ user, params, ip }) => {
+    const old = ownAttempt(user, params.id);
+    if (old.kind === 'assignment' && (old.status === 'in_progress' || !visibilityFor(old).answersVisible)) {
+      fail(403, 'Chưa thể làm lại khi bài kiểm tra chưa công bố đáp án.');
+    }
+    const t = now();
+    const rawItems = Array.isArray(old.layout) ? old.layout : (old.layout?.items || []);
+    if (!rawItems.length) fail(400, 'Bài thi không có câu hỏi để làm lại.');
+    const items = rawItems.map((x) => ({ qid: x.qid, type: x.type, fixedOptions: x.fixedOptions }));
+    const layout = makeVariant(items, `retake-${user.id}-${old.id}-${t}`);
+    const dur = old.deadline_at && old.started_at ? Math.max(10, Math.round((old.deadline_at - old.started_at) / 60000)) : 45;
+    const r = db.run(
+      'INSERT INTO attempts (school_id, student_id, kind, title, layout_json, started_at, deadline_at) VALUES (?,?,?,?,?,?,?)',
+      user.school_id, user.id, 'practice', `Làm lại: ${old.title.replace(/^Làm lại:\s*/, '')}`, JSON.stringify(layout), t, t + dur * 60000,
+    );
+    audit(user, 'attempt_retake', `Làm lại bài #${old.id}: ${old.title}`, ip);
+    return attemptView(getAttempt(Number(r.lastInsertRowid)));
+  });
+
+  // ---- khiếu nại điểm (học sinh) ----
+  const APPEAL_DAYS = 14;
+  route('POST', '/api/attempts/:id/appeals', ['student'], ({ user, params, body, ip }) => {
+    const att = ownAttempt(user, params.id);
+    if (att.kind !== 'assignment' || att.status === 'in_progress') fail(400, 'Chỉ khiếu nại được bài đã nộp.');
+    if (!visibilityFor(att).answersVisible) fail(403, 'Em chưa xem được đáp án bài này nên chưa khiếu nại được.');
+    const asg = db.get('SELECT close_at FROM assignments WHERE id = ?', att.assignment_id);
+    if (now() > Math.max(asg.close_at, att.submitted_at ?? 0) + APPEAL_DAYS * 86400000) fail(400, `Đã quá ${APPEAL_DAYS} ngày kể từ khi có kết quả.`);
+    const reason = String(body.reason ?? '').trim();
+    if (reason.length < 10) fail(400, 'Hãy nêu lý do cụ thể (ít nhất 10 ký tự).');
+    const qid = body.qid === undefined || body.qid === null ? null : Number(body.qid);
+    if (qid !== null && !att.layout.some((x) => x.qid === qid)) fail(400, 'Câu này không có trong bài của em.');
+    const open = db.all("SELECT qid FROM score_appeals WHERE attempt_id = ? AND status = 'open'", att.id);
+    if (open.some((x) => x.qid === qid)) fail(409, 'Em đã gửi khiếu nại cho câu này, đang chờ giáo viên.');
+    if (open.length >= 5) fail(429, 'Em đang có quá nhiều khiếu nại chưa được xử lý.');
+    const id = Number(db.run('INSERT INTO score_appeals (school_id, attempt_id, student_id, qid, reason, created_at) VALUES (?,?,?,?,?,?)', user.school_id, att.id, user.id, qid, reason.slice(0, 1000), now()).lastInsertRowid);
+    audit(user, 'appeal_create', `bài làm #${att.id}${qid ? ` câu #${qid}` : ''}`, ip, { target: `appeal:${id}`, reason });
+    return { id };
+  });
+
+  route('GET', '/api/student/appeals', ['student'], ({ user }) => ({
+    appeals: db
+      .all('SELECT a.id, a.attempt_id, a.qid, a.reason, a.status, a.note, a.created_at, a.resolved_at, s.title FROM score_appeals a JOIN attempts s ON s.id = a.attempt_id WHERE a.student_id = ? ORDER BY a.id DESC', user.id)
+      .map((a) => ({ id: a.id, attemptId: a.attempt_id, qid: a.qid, title: a.title, reason: a.reason, status: a.status, note: a.note, createdAt: a.created_at, resolvedAt: a.resolved_at })),
+  }));
+
+  // ---- ôn giãn cách & SỔ TAY LỖI SAI ----
+  route('GET', '/api/student/review/due', ['student'], ({ user }) => {
+    const t = now();
+    const rows = db.all('SELECT r.qid, r.box, r.due_day, r.lapses, q.topic, q.level FROM review_items r JOIN questions q ON q.id = r.qid WHERE r.student_id = ? AND r.due_day <= ? ORDER BY r.due_day, r.qid', user.id, dayKey(t));
+    const total = db.get('SELECT COUNT(*) n FROM review_items WHERE student_id = ?', user.id).n;
+    return {
+      today: dayKey(t),
+      count: rows.length,
+      total,
+      items: rows.map((r) => ({ qid: r.qid, topic: r.topic, level: r.level, box: r.box + 1, boxes: 5, dueDay: r.due_day, overdueDays: overdueDays({ due_day: r.due_day }, t), lapses: r.lapses })),
+    };
+  });
+
+  route('GET', '/api/student/mistakes', ['student'], ({ user }) => {
+    const t = now();
+    const today = dayKey(t);
+    const wrongEv = db.all(
+      `SELECT qid, error_type, COUNT(*) wrong_count, MAX(at) last_wrong_at
+       FROM evidence
+       WHERE student_id = ? AND correct = 0
+       GROUP BY qid
+       ORDER BY last_wrong_at DESC`,
+      user.id,
+    );
+    const revRows = db.all('SELECT qid, box, due_day, lapses FROM review_items WHERE student_id = ?', user.id);
+    const noteRows = db.all('SELECT qid, note, tag, updated_at FROM student_notes WHERE student_id = ?', user.id);
+
+    const revByQ = Object.fromEntries(revRows.map((r) => [r.qid, r]));
+    const noteByQ = Object.fromEntries(noteRows.map((n) => [n.qid, n]));
+    const wrongByQ = Object.fromEntries(wrongEv.map((w) => [w.qid, w]));
+
+    const allQids = [...new Set([...wrongEv.map((w) => w.qid), ...revRows.map((r) => r.qid), ...noteRows.map((n) => n.qid)])];
+    const qmap = questionsMap(user.school_id, allQids);
+
+    const errorBreakdown = {};
+    for (const w of wrongEv) {
+      const et = w.error_type || 'concept';
+      errorBreakdown[et] = (errorBreakdown[et] ?? 0) + Number(w.wrong_count || 1);
+    }
+
+    const mistakes = allQids
+      .map((qid) => {
+        const q = qmap[qid];
+        if (!q) return null;
+        const w = wrongByQ[qid];
+        const r = revByQ[qid];
+        const n = noteByQ[qid];
+        const flaggedOnly = !w && !r;
+        const errCode = flaggedOnly ? 'flagged' : w?.error_type || 'concept';
+        const errInfo = flaggedOnly
+          ? { name: 'Đã đánh dấu', hint: 'Em đã đánh dấu câu này để xem lại.', action: 'Đọc lại lời giải và tự làm lại một lần.' }
+          : ERROR_TYPES[errCode] || {
+              name: 'Nhầm bản chất / Công thức',
+              hint: 'Cần xem lại định nghĩa và điều kiện áp dụng công thức.',
+              action: 'Ghi chú lại công thức trọng tâm và làm 3 câu tương tự.',
+            };
+        const dueDay = r?.due_day || today;
+        const isDueNow = dueDay <= today;
+        return {
+          qid: q.id,
+          type: q.type,
+          stem: q.stem,
+          options: q.options ?? [],
+          answer: q.answer,
+          explanation: q.explanation,
+          topic: q.topic,
+          topicName: TOPIC_BY_CODE[q.topic]?.name || q.topic || 'Chuyên đề Toán',
+          grade: TOPIC_BY_CODE[q.topic]?.grade || 12,
+          level: q.level,
+          wrongCount: flaggedOnly ? 0 : Number(w?.wrong_count || (r ? Math.max(1, r.lapses) : 1)),
+          lastWrongAt: w?.last_wrong_at || t,
+          errorType: errCode,
+          errorName: errInfo.name,
+          errorHint: errInfo.hint,
+          errorAction: errInfo.action,
+          box: r ? r.box + 1 : 1,
+          dueDay,
+          isDue: isDueNow,
+          note: n?.note || '',
+          tag: n?.tag || (isDueNow ? 'important' : 'formula_trap'),
+          noteUpdatedAt: n?.updated_at || null,
+        };
+      })
+      .filter(Boolean);
+
+    const topicMistakeCounts = {};
+    for (const m of mistakes) topicMistakeCounts[m.topic] = (topicMistakeCounts[m.topic] ?? 0) + m.wrongCount;
+    const topWeakTopics = Object.entries(topicMistakeCounts)
+      .map(([code, count]) => ({ topic: code, name: TOPIC_BY_CODE[code]?.name || code, wrongCount: count }))
+      .sort((a, b) => b.wrongCount - a.wrongCount);
+
+    return {
+      mistakes,
+      totalMistakes: mistakes.length,
+      dueCount: mistakes.filter((m) => m.isDue).length,
+      notedCount: mistakes.filter((m) => m.note.trim().length > 0).length,
+      errorBreakdown,
+      topWeakTopics,
+    };
+  });
+
+  route('POST', '/api/student/mistakes/note', ['student'], ({ user, body }) => {
+    const qid = posInt(body.qid);
+    if (!qid) fail(400, 'Thiếu mã câu hỏi.');
+    const q = db.get('SELECT id, status FROM questions WHERE id = ? AND school_id = ?', qid, user.school_id);
+    if (!q) fail(404, 'Không tìm thấy câu hỏi.');
+    if (q.status !== 'approved') {
+      const seen = db.get('SELECT 1 ok FROM evidence WHERE student_id = ? AND qid = ? LIMIT 1', user.id, qid)
+        || db.get('SELECT 1 ok FROM review_items WHERE student_id = ? AND qid = ? LIMIT 1', user.id, qid);
+      if (!seen) fail(404, 'Không tìm thấy câu hỏi.');
+    }
+    const note = String(body.note ?? '').trim().slice(0, 1000);
+    const validTags = ['important', 'formula_trap', 'careless', 'mastered'];
+    const tag = validTags.includes(body.tag) ? body.tag : 'important';
+    const updatedAt = now();
+    db.run(
+      `INSERT INTO student_notes (student_id, qid, school_id, note, tag, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(student_id, qid) DO UPDATE SET note = excluded.note, tag = excluded.tag, updated_at = excluded.updated_at`,
+      user.id, qid, user.school_id, note, tag, updatedAt,
+    );
+    return { ok: true, qid, note, tag, updatedAt };
+  });
+
+  route('POST', '/api/student/mistakes/practice', ['student'], ({ user, body, ip }) => {
+    const requestedIds = Array.isArray(body.qids) ? body.qids.map(Number).filter(Boolean) : [];
+    const topic = body.topic ? String(body.topic) : null;
+    const count = Math.min(20, Math.max(1, Number(body.count) || 10));
+
+    let pool = db.all("SELECT id, type, topic, level, status FROM questions WHERE school_id = ? AND status = 'approved'", user.school_id);
+    let picked = [];
+    if (requestedIds.length > 0) {
+      const idSet = new Set(requestedIds);
+      picked = pool.filter((q) => idSet.has(q.id)).slice(0, count);
+    } else {
+      const wrongQids = new Set(db.all('SELECT DISTINCT qid FROM evidence WHERE student_id = ? AND correct = 0', user.id).map((r) => r.qid));
+      const revQids = new Set(db.all('SELECT qid FROM review_items WHERE student_id = ?', user.id).map((r) => r.qid));
+      let candidates = pool.filter((q) => wrongQids.has(q.id) || revQids.has(q.id));
+      if (topic && topic !== 'all') candidates = candidates.filter((q) => q.topic === topic);
+      if (!candidates.length) candidates = topic && topic !== 'all' ? pool.filter((q) => q.topic === topic) : pool;
+      picked = candidates.slice(0, count);
+    }
+
+    if (!picked.length) fail(400, 'Chưa có câu hỏi phù hợp để tạo đề ôn lỗi sai.');
+    const t = now();
+    const layout = makeVariant(picked.map((q) => ({ qid: q.id, type: q.type, fixedOptions: imageOptions(q) })), `mistake-${user.id}-${t}`);
+    const title = body.title ? String(body.title).slice(0, 120) : `Đề Quét Sạch Lỗi Sai Cá Nhân (${picked.length} câu)`;
+    const r = db.run(
+      'INSERT INTO attempts (school_id, student_id, kind, title, layout_json, started_at, deadline_at) VALUES (?,?,?,?,?,?,?)',
+      user.school_id, user.id, 'practice', title, JSON.stringify(layout), t, t + Math.max(15, picked.length * 3) * 60000,
+    );
+    audit(user, 'mistake_practice_start', `${picked.length} câu`, ip);
+    return attemptView(getAttempt(Number(r.lastInsertRowid)));
+  });
+
+  // ---- luyện tập thích ứng ----
+  route('POST', '/api/practice/start', ['student'], ({ user, body, ip }) => {
+    const mode = body.mode ?? 'weak';
+    const count = Math.min(20, Math.max(3, Number(body.count) || 8));
+    const pool = db.all("SELECT id, type, topic, form, level, status FROM questions WHERE school_id = ? AND status = 'approved'", user.school_id);
+    const mastery = studentMastery(user.id);
+    const hist = {};
+    for (const e of db.all('SELECT qid, correct, at FROM evidence WHERE student_id = ? ORDER BY at', user.id)) hist[e.qid] = { lastCorrect: !!e.correct, lastAt: e.at };
+    const dueRows = db.all('SELECT qid FROM review_items WHERE student_id = ? AND due_day <= ?', user.id, dayKey(now()));
+    const due = new Set(dueRows.map((r) => r.qid));
+    let topics;
+    let forms = (Array.isArray(body.forms) ? body.forms : body.form ? [body.form] : []).filter((f) => FORM_BY_CODE[f]);
+    let title;
+    if (mode === 'speed_drill') {
+      const mcqs = pool.filter((q) => q.type === 'mcq');
+      const candidates = mcqs.length >= count ? mcqs : pool;
+      topics = [...new Set(candidates.map((q) => q.topic))];
+      title = `Luyện phản xạ tốc độ 15 phút (${count} câu)`;
+    } else if (mode === 'review') {
+      if (!due.size) fail(400, 'Chưa có câu nào đến hạn ôn. Quay lại sau nhé.');
+      const dueQs = pool.filter((q) => due.has(q.id));
+      topics = [...new Set(dueQs.map((q) => q.topic))];
+      title = 'Ôn lại câu từng sai';
+    } else if (mode === 'form') {
+      if (!forms.length) fail(400, 'Chọn ít nhất một dạng bài.');
+      topics = [...new Set(forms.map((f) => FORM_BY_CODE[f].topic))];
+      title = forms.length === 1 ? `Luyện dạng: ${formName(forms[0])}` : `Luyện ${forms.length} dạng bài`;
+    } else if (mode === 'topic') {
+      topics = (Array.isArray(body.topics) ? body.topics : []).filter((t) => TOPIC_BY_CODE[t]);
+      if (!topics.length) fail(400, 'Chọn ít nhất một chuyên đề.');
+      title = topics.length === 1 ? `Luyện: ${TOPIC_BY_CODE[topics[0]].name}` : `Luyện ${topics.length} chuyên đề`;
+    } else {
+      const recs = recommend(mastery, {}, 2);
+      topics = recs.map((r) => r.topic);
+      if (!topics.length) {
+        const firstCid = studentClassIds(user.id)[0] ?? user.class_id;
+        const grade = firstCid ? db.get('SELECT grade FROM classes WHERE id = ?', firstCid)?.grade ?? 12 : 12;
+        const cnt = {};
+        for (const q of pool) if (TOPIC_BY_CODE[q.topic]?.grade === grade) cnt[q.topic] = (cnt[q.topic] ?? 0) + 1;
+        topics = Object.entries(cnt).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k]) => k);
+      }
+      title = 'Luyện chuyên đề cần cải thiện';
+    }
+    if (mode === 'mock') {
+      const g = generateExam(pool, { ...OFFICIAL_BLUEPRINT, seed: `mock-${user.id}-${now()}` });
+      const need = OFFICIAL_BLUEPRINT.counts;
+      const got = { mcq: 0, tf: 0, short: 0 };
+      for (const it of g.items) got[it.type]++;
+      if (got.mcq < need.mcq || got.tf < need.tf || got.short < need.short) {
+        fail(400, `Ngân hàng chưa đủ câu đã duyệt để ghép đề thi thử (cần ${need.mcq} trắc nghiệm, ${need.tf} đúng/sai, ${need.short} trả lời ngắn). Báo giáo viên bổ sung.`);
+      }
+      const byId = Object.fromEntries(pool.map((q) => [q.id, q]));
+      const mockLayout = makeVariant(g.items.map((it) => ({ qid: it.qid, type: it.type, fixedOptions: imageOptions(byId[it.qid] ?? it) })), `mock-${user.id}-${now()}`);
+      const mr = db.run(
+        "INSERT INTO attempts (school_id, student_id, kind, title, layout_json, started_at, deadline_at, mode) VALUES (?,?,?,?,?,?,?,'mock')",
+        user.school_id, user.id, 'practice', 'Thi thử tốt nghiệp THPT (mô phỏng)', JSON.stringify(mockLayout), now(), now() + OFFICIAL_BLUEPRINT.durationMin * 60000,
+      );
+      audit(user, 'practice_start', 'mock: thi thử THPT', ip);
+      return attemptView(getAttempt(Number(mr.lastInsertRowid)));
+    }
+    let picked = selectPractice({ pool, topics, forms, mastery, history: hist, due, count, seed: `${user.id}-${now()}`, now: now() });
+    if (mode === 'speed_drill') {
+      const mcqs = pool.filter((q) => q.type === 'mcq');
+      picked = shuffleArray(mcqs.length >= count ? mcqs : pool).slice(0, count);
+    } else if (mode === 'review') {
+      picked = pool.filter((q) => due.has(q.id)).slice(0, count);
+    }
+    if (!picked.length) fail(400, 'Ngân hàng chưa có câu đã duyệt cho chuyên đề này. Báo giáo viên bổ sung.');
+    const layout = makeVariant(picked.map((q) => ({ qid: q.id, type: q.type, fixedOptions: imageOptions(q) })), `p-${user.id}-${now()}`);
+    const deadline = mode === 'speed_drill' ? now() + 15 * 60000 : null;
+    const r = db.run('INSERT INTO attempts (school_id, student_id, kind, title, layout_json, started_at, deadline_at) VALUES (?,?,?,?,?,?,?)', user.school_id, user.id, 'practice', title, JSON.stringify(layout), now(), deadline);
+    audit(user, 'practice_start', `${mode}: ${forms.length ? forms.join(',') : topics.join(',')}`, ip);
+    return attemptView(getAttempt(Number(r.lastInsertRowid)));
+  });
+
+  // ---- MỤC TIÊU ĐIỂM, DỰ BÁO ĐIỂM & HỒ SƠ HỌC TẬP ----
+  function goalPlan(user) {
+    const t = now();
+    const target = db.get('SELECT target_score FROM users WHERE id = ?', user.id)?.target_score ?? null;
+
+    const rows = db.all(
+      "SELECT id FROM attempts WHERE student_id = ? AND status != 'in_progress' AND score10 IS NOT NULL ORDER BY COALESCE(submitted_at, started_at) DESC LIMIT 12",
+      user.id,
+    );
+    const graded = [];
+    for (const { id } of rows) {
+      const att = getAttempt(id);
+      if (!att || !visibilityFor(att).scoreVisible) continue;
+      const n = Array.isArray(att.layout) ? att.layout.length : 0;
+      if (n < 10) continue;
+      const resp = att.responses ?? {};
+      const answered = att.layout.filter((it) => {
+        const v = resp[it.qid];
+        return v !== null && v !== undefined && v !== '' && !(Array.isArray(v) && v.every((x) => x === null || x === undefined));
+      }).length;
+      if (answered < n / 2) continue;
+      graded.push({ score: Number(att.score10), at: att.submitted_at ?? att.started_at, layout: att.layout });
+      if (graded.length >= 6) break;
+    }
+    let forecast = null;
+    if (graded.length >= 2) {
+      let ws = 0, s = 0;
+      graded.forEach((g, i) => { const w = Math.pow(0.8, i); ws += w; s += w * g.score; });
+      const mean = s / ws;
+      const sd = Math.sqrt(graded.reduce((acc, g) => acc + (g.score - mean) ** 2, 0) / graded.length);
+      const spread = Math.max(0.5, Math.min(1.5, sd));
+      const round = (x) => Math.round(Math.max(0, Math.min(10, x)) * 4) / 4;
+      forecast = { score: round(mean), low: round(mean - spread), high: round(mean + spread), basis: graded.length };
+    }
+
+    const share = {};
+    let total = 0;
+    for (const g of graded) for (const it of g.layout) {
+      const q = db.get('SELECT topic FROM questions WHERE id = ?', it.qid);
+      if (q?.topic) { share[q.topic] = (share[q.topic] ?? 0) + 1; total++; }
+    }
+    if (!total) {
+      const g12 = TOPICS.filter((x) => x.grade === 12);
+      for (const x of g12) share[x.code] = 1;
+      total = g12.length;
+    }
+    const mastery = studentMastery(user.id);
+    const gainTopics = Object.values(mastery)
+      .filter((m) => m.value < 0.75 && share[m.topic])
+      .map((m) => {
+        const sh = share[m.topic] / total;
+        return { topic: m.topic, name: m.name, mastery: m.value, share: Math.round(sh * 1000) / 1000, gain: Math.round(sh * 10 * (0.85 - m.value) * 100) / 100 };
+      })
+      .filter((x) => x.gain > 0.05)
+      .sort((x, y) => y.gain - x.gain)
+      .slice(0, 3);
+
+    const dueCount = db.get('SELECT COUNT(*) n FROM review_items WHERE student_id = ? AND due_day <= ?', user.id, dayKey(t)).n;
+    const today = db.get('SELECT questions FROM activity WHERE student_id = ? AND day = ?', user.id, dayKey(t))?.questions ?? 0;
+    const dailyGoal = 10;
+    const week = [];
+    for (let i = 6; i >= 0; i--) {
+      const day = dayKey(t - i * 86400000);
+      week.push({ day, questions: db.get('SELECT questions FROM activity WHERE student_id = ? AND day = ?', user.id, day)?.questions ?? 0 });
+    }
+    const plan = [];
+    if (dueCount > 0) plan.push({ kind: 'review', label: `Ôn ${dueCount} câu sai đến hạn`, count: Math.min(10, dueCount) });
+    if (gainTopics[0]) plan.push({ kind: 'topic', label: `Luyện 8 câu: ${gainTopics[0].name}`, topic: gainTopics[0].topic, count: 8 });
+    plan.push({ kind: 'daily', label: `Làm đủ ${dailyGoal} câu hôm nay`, done: today >= dailyGoal, progress: Math.min(today, dailyGoal), goal: dailyGoal });
+
+    return { target, forecast, gainTopics, plan, week, dailyGoal };
+  }
+  ctx.goalPlan = goalPlan;
+
+  route('GET', '/api/student/goal', ['student'], ({ user }) => goalPlan(user));
+
+  route('GET', '/api/student/profile', ['student'], ({ user }) => {
+    const t = now();
+    const rows = db.all(
+      `SELECT a.id, a.kind, a.mode, a.title, a.status, a.score10, a.started_at, a.submitted_at, a.assignment_id, a.exam_id, a.layout_json, a.result_json,
+              c.name class_name
+       FROM attempts a
+       LEFT JOIN assignments s ON s.id = a.assignment_id
+       LEFT JOIN classes c ON c.id = s.class_id
+       WHERE a.student_id = ? AND a.status != 'in_progress'
+       ORDER BY COALESCE(a.submitted_at, a.started_at) DESC LIMIT 120`,
+      user.id,
+    );
+    const kindOf = (a) => (a.mode === 'mock' ? 'mock' : a.mode === 'timed' ? 'timed' : a.kind === 'assignment' ? 'assignment' : 'practice');
+    const history = rows.map((a) => {
+      const visible = visibilityFor(a).scoreVisible;
+      return {
+        id: a.id,
+        title: a.title || 'Bài luyện',
+        type: kindOf(a),
+        className: a.class_name ?? null,
+        at: a.submitted_at ?? a.started_at,
+        score10: visible ? a.score10 : null,
+        hidden: !visible,
+        questions: (a.layout ?? []).length,
+      };
+    });
+    const scores = history.filter((h) => h.score10 !== null && h.questions >= 5).slice(0, 40).reverse().map((h) => ({ id: h.id, at: h.at, score10: h.score10, type: h.type, title: h.title }));
+    const recentResults = rows
+      .filter((a) => a.result?.items && visibilityFor(a).answersVisible)
+      .slice(0, 5)
+      .map((a) => {
+        const typeOf = Object.fromEntries((a.layout ?? []).map((x) => [x.qid, x.type]));
+        return { items: a.result.items.map((x) => ({ type: typeOf[x.qid] ?? 'mcq', blank: x.diagnosis?.kind === 'blank' })) };
+      });
+    const evidence = db.all('SELECT topic, level, score, correct, error_type, at FROM evidence WHERE student_id = ? AND at > ?', user.id, t - 90 * 86400000);
+    const activity = db.all('SELECT day, questions, correct FROM activity WHERE student_id = ? AND day >= ?', user.id, dayKey(t - 120 * 86400000));
+    const reviewDue = db.get('SELECT COUNT(*) n FROM review_items WHERE student_id = ? AND due_day <= ?', user.id, dayKey(t)).n;
+    const progress = buildProgress({ evidence, activity, reviewDue, nowMs: t, dayGoal: DAY_GOAL });
+    const goal = goalPlan(user);
+    const accByTopic = Object.fromEntries(progress.topics.map((x) => [x.topic, x]));
+    const topics = TOPICS.map(({ code, grade, strand, name }) => ({
+      code,
+      grade,
+      strand,
+      name,
+      n: accByTopic[code]?.n ?? 0,
+      value: accByTopic[code]?.value ?? null,
+      band: accByTopic[code]?.band ?? null,
+    }));
+    const formMastery = Object.values(studentFormMastery(user.id)).sort((a, b) => a.value - b.value);
+    const errCount = {};
+    for (const e of evidence) if (e.error_type && !e.correct && e.at >= t - 30 * 86400000) errCount[e.error_type] = (errCount[e.error_type] ?? 0) + 1;
+    const errors = Object.entries(errCount).sort((a, b) => b[1] - a[1]).map(([type, n]) => ({ type, label: ERROR_TYPES[type]?.label ?? type, n }));
+    const scored = scores.map((x) => x.score10);
+    const last10 = scored.slice(-10);
+    const appealsOpen = db.get("SELECT COUNT(*) n FROM score_appeals p JOIN attempts a ON a.id = p.attempt_id WHERE a.student_id = ? AND p.status = 'open'", user.id)?.n ?? 0;
+    return {
+      summary: {
+        done: history.length,
+        avg10: last10.length ? Math.round((last10.reduce((x, y) => x + y, 0) / last10.length) * 100) / 100 : null,
+        best: scored.length ? Math.max(...scored) : null,
+        streak: progress.streak,
+        weeklyGoal: progress.weeklyGoal,
+        reviewDue,
+        appealsOpen,
+      },
+      target: goal.target,
+      forecast: goal.forecast,
+      scores,
+      history: history.slice(0, 60),
+      topics,
+      formMastery,
+      errors,
+      insights: buildInsights({ scores, evidence, activity, recentResults, target: goal.target, forecast: goal.forecast?.score ?? null, reviewDue, nowMs: t }),
+    };
+  });
+
+  route('PUT', '/api/student/goal', ['student'], ({ user, body }) => {
+    const v = body?.target === null ? null : Number(body?.target);
+    if (v !== null && !(Number.isFinite(v) && v >= 1 && v <= 10)) fail(400, 'Mục tiêu điểm phải từ 1 đến 10.');
+    db.run('UPDATE users SET target_score = ? WHERE id = ?', v === null ? null : Math.round(v * 4) / 4, user.id);
+    return goalPlan(user);
+  });
+
+  // ---- LUYỆN TỨC THÌ (INSTANT PRACTICE) & BẢN ĐỒ TRI THỨC 4 TẦNG ----
+  function handleInstantNext({ user, body }) {
+    const mode = body.mode ?? 'adaptive';
+    const grade = body.grade ? Number(body.grade) : null;
+    const topic = body.topic ? String(body.topic) : null;
+    const form = body.form && FORM_BY_CODE[body.form] ? String(body.form) : null;
+    const level = body.level ? Number(body.level) : null;
+    const forceGenerate = Boolean(body.generate);
+    const excludeIds = new Set((Array.isArray(body.excludeIds) ? body.excludeIds : []).map(Number));
+
+    const buildGeneratedPayload = (opts = {}) => {
+      const genQ = generateParametricQuestion({
+        topic: opts.topic ?? (topic && topic !== 'all' ? topic : null),
+        form: opts.form ?? form,
+        grade: opts.grade ?? grade,
+        level: opts.level ?? level,
+        seed: body.seed ?? `${user.id}-${now()}-${Math.random()}`,
+      });
+      const genId = storeGeneratedQuestion(user.id, genQ);
+      return {
+        question: {
+          id: 0,
+          genId,
+          isGenerated: true,
+          type: genQ.type,
+          stem: genQ.stem,
+          options: genQ.type !== 'short' ? genQ.options : [],
+          topic: genQ.topic,
+          topicName: genQ.topicName,
+          form: genQ.form,
+          formName: genQ.formName,
+          level: genQ.level,
+          grade: genQ.grade,
+          strand: genQ.strand,
+          hints: genQ.hints,
+        },
+      };
+    };
+
+    if (forceGenerate) {
+      return buildGeneratedPayload();
+    }
+
+    const allApproved = db.all(
+      "SELECT id, type, topic, form, level, status, stem, options_json, answer_json, explanation, source FROM questions WHERE school_id = ? AND status = 'approved'",
+      user.school_id,
+    ).map(toQuestion);
+
+    if (!allApproved.length) {
+      return buildGeneratedPayload();
+    }
+
+    let pool = allApproved;
+    if (grade) pool = pool.filter((q) => TOPIC_BY_CODE[q.topic]?.grade === grade);
+    if (topic && topic !== 'all') pool = pool.filter((q) => q.topic === topic);
+    if (form) {
+      const formMatched = pool.filter((q) => q.form === form);
+      if (formMatched.length) pool = formMatched;
+    }
+    if (level && [1, 2, 3].includes(level)) {
+      const lvMatched = pool.filter((q) => q.level === level);
+      if (lvMatched.length) pool = lvMatched;
+    }
+
+    let candidates = pool.filter((q) => !excludeIds.has(q.id));
+    // Nếu ngân hàng cho chuyên đề/dạng bài này đã hết câu chưa làm -> tự động sinh biến thể mới!
+    if (!candidates.length && excludeIds.size > 0 && (topic || form || grade)) {
+      return buildGeneratedPayload();
+    }
+    if (!candidates.length) candidates = pool.length ? pool : allApproved;
+
+    if (mode === 'review') {
+      const dueIds = new Set(db.all('SELECT qid FROM review_items WHERE student_id = ? AND due_day <= ?', user.id, dayKey(now())).map((r) => r.qid));
+      const dueQs = candidates.filter((q) => dueIds.has(q.id));
+      if (dueQs.length) candidates = dueQs;
+    } else if (mode === 'weak') {
+      const fm = studentFormMastery(user.id);
+      const weakForms = new Set(Object.values(fm).filter((m) => m.value < 0.6).map((m) => m.form));
+      const weakFormQs = candidates.filter((q) => q.form && weakForms.has(q.form));
+      if (weakFormQs.length) {
+        candidates = weakFormQs;
+      } else {
+        const mastery = studentMastery(user.id);
+        const weakTopics = new Set(Object.values(mastery).filter((m) => m.value < 0.6).map((m) => m.topic));
+        const weakQs = candidates.filter((q) => weakTopics.has(q.topic));
+        if (weakQs.length) candidates = weakQs;
+      }
+    }
+
+    if (!candidates.length) candidates = allApproved;
+    const chosen = candidates[Math.floor(Math.random() * candidates.length)];
+    if (!chosen) fail(404, 'Không tìm thấy câu hỏi phù hợp với bộ lọc.');
+
+    const topicMeta = TOPIC_BY_CODE[chosen.topic];
+    return {
+      question: {
+        id: chosen.id,
+        genId: null,
+        isGenerated: false,
+        type: chosen.type,
+        stem: chosen.stem,
+        options: chosen.type !== 'short' ? chosen.options : [],
+        topic: chosen.topic,
+        topicName: topicMeta?.name || chosen.topic || 'Toán THPT',
+        form: chosen.form ?? null,
+        formName: chosen.form ? formName(chosen.form) : null,
+        level: chosen.level,
+        grade: topicMeta?.grade || 12,
+        strand: topicMeta?.strand || null,
+        hints: buildBankQuestionHints(chosen),
+      },
+    };
+  }
+
+  function handleInstantCheck({ user, body }) {
+    const resp = body.response;
+    const seconds = Math.max(1, Math.round(Number(body.seconds) || 15));
+    const genId = body.genId ? String(body.genId) : null;
+
+    if (genId) {
+      const genQ = getGeneratedQuestion(genId, user.id);
+      if (!genQ) fail(404, 'Biến thể câu hỏi đã hết hạn, vui lòng nhấn "Câu tiếp theo" hoặc "Sinh biến thể mới".');
+
+      let g;
+      if (genQ.type === 'short') {
+        const eq = gradeShortEquivalent(resp, genQ.answer);
+        const answered = String(resp ?? '').trim() !== '';
+        g = { points: eq.equivalent ? 500 : 0, max: 500, correct: eq.equivalent, answered };
+      } else {
+        g = gradeQuestion(genQ, resp);
+      }
+      const d = diagnoseItem(genQ, resp, seconds);
+      const t = now();
+
+      db.tx(() => {
+        db.run(
+          'INSERT INTO evidence (school_id, student_id, qid, topic, form, level, score, correct, error_type, attempt_id, at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+          user.school_id,
+          user.id,
+          0,
+          genQ.topic,
+          genQ.form ?? null,
+          genQ.level,
+          g.points / g.max,
+          g.correct ? 1 : 0,
+          d?.errors?.[0]?.type ?? (d?.kind === 'blank' ? 'blank' : null),
+          null,
+          t,
+        );
+        bumpActivity(user.id, 1, g.correct ? 1 : 0, g.correct ? 18 : 4);
+      });
+
+      const freshUser = db.get('SELECT xp, streak, last_active_day FROM users WHERE id = ?', user.id);
+      const today = db.get('SELECT questions, correct FROM activity WHERE student_id = ? AND day = ?', user.id, dayKey(t)) ?? { questions: 0, correct: 0 };
+      const topicMastery = studentMastery(user.id)[genQ.topic] ?? null;
+      const fm = genQ.form ? (studentFormMastery(user.id)[genQ.form] ?? null) : null;
+
+      return {
+        correct: g.correct,
+        points: g.points,
+        max: g.max,
+        parts: g.parts ?? null,
+        correctAnswer: genQ.answer,
+        explanation: genQ.explanation,
+        diagnosis: d,
+        pace: assessPace(seconds, genQ.level, genQ.type),
+        mastery: topicMastery,
+        formMastery: fm,
+        isGenerated: true,
+        stats: {
+          xp: freshUser.xp,
+          streak: freshUser.streak,
+          todayQuestions: today.questions,
+          todayCorrect: today.correct,
+        },
+      };
+    }
+
+    const qid = posInt(body.qid ?? body.questionId);
+    const row = qid ? db.get("SELECT * FROM questions WHERE id = ? AND school_id = ? AND status = 'approved'", qid, user.school_id) : null;
+    if (!row) fail(404, 'Không tìm thấy câu hỏi.');
+    const q = toQuestion(row);
+
+    const { g, d } = db.tx(() => {
+      const res = recordEvidence({ id: null, school_id: user.school_id, student_id: user.id }, q, resp, seconds);
+      bumpActivity(user.id, 1, res.g.correct ? 1 : 0, res.g.correct ? 15 : 3);
+      return res;
+    });
+
+    const freshUser = db.get('SELECT xp, streak, last_active_day FROM users WHERE id = ?', user.id);
+    const today = db.get('SELECT questions, correct FROM activity WHERE student_id = ? AND day = ?', user.id, dayKey(now())) ?? { questions: 0, correct: 0 };
+    const topicMastery = studentMastery(user.id)[q.topic] ?? null;
+    const fm = q.form ? (studentFormMastery(user.id)[q.form] ?? null) : null;
+
+    return {
+      correct: g.correct,
+      points: g.points,
+      max: g.max,
+      parts: g.parts ?? null,
+      correctAnswer: q.answer,
+      explanation: q.explanation,
+      diagnosis: d,
+      pace: assessPace(seconds, q.level, q.type),
+      mastery: topicMastery,
+      formMastery: fm,
+      isGenerated: false,
+      stats: {
+        xp: freshUser.xp,
+        streak: freshUser.streak,
+        todayQuestions: today.questions,
+        todayCorrect: today.correct,
+      },
+    };
+  }
+
+  route('POST', '/api/practice/instant/next', ['student'], handleInstantNext);
+  route('POST', '/api/student/infinite-stream/next', ['student'], handleInstantNext);
+  route('POST', '/api/practice/instant/check', ['student'], handleInstantCheck);
+  route('POST', '/api/student/infinite-stream/check', ['student'], handleInstantCheck);
+
+  route('POST', '/api/practice/:id/check', ['student'], ({ user, params, body }) => {
+    const att = ownAttempt(user, params.id);
+    if (att.kind !== 'practice') fail(400, 'Chỉ bài luyện tập mới xem đáp án từng câu.');
+    if (att.status !== 'in_progress') fail(400, 'Bài luyện đã kết thúc.');
+    if (att.mode === 'mock' || att.mode === 'timed') fail(400, 'Bài thi thật không xem đáp án giữa chừng. Nộp bài để xem kết quả.');
+    const qid = Number(body.qid);
+    const it = att.layout.find((x) => x.qid === qid);
+    if (!it) fail(400, 'Câu không thuộc bài này.');
+    const q = attemptQuestions(att)[qid];
+    let checked = att.checked ?? {};
+    if (!checked[qid]) {
+      const resp = toOriginalResponse(it, body.response);
+      const res = db.tx(() => {
+        const { g, d } = recordEvidence(att, q, resp, Number(body.seconds) || undefined);
+        bumpActivity(user.id, 1, g.correct ? 1 : 0, g.correct ? 10 : 2);
+        return { g, d };
+      });
+      checked = { ...checked, [qid]: { points: res.g.points, max: res.g.max, correct: res.g.correct, parts: res.g.parts ?? null, diagnosis: res.d } };
+      const responses = { ...att.responses, [qid]: body.response };
+      db.run('UPDATE attempts SET checked_json = ?, responses_json = ? WHERE id = ?', JSON.stringify(checked), JSON.stringify(responses), att.id);
+    }
+    const correctAnswer = q.type === 'mcq' ? (it.perm ?? [0, 1, 2, 3]).indexOf(q.answer) : q.answer;
+    return { ...checked[qid], correctAnswer, explanation: q.explanation, source: q.source };
+  });
+
+  route('POST', '/api/practice/:id/finish', ['student'], ({ user, params, body }) => {
+    const att = ownAttempt(user, params.id);
+    if (att.kind !== 'practice') fail(400, 'Không phải bài luyện tập.');
+    if (att.status !== 'in_progress') return attemptView(att);
+    const done = db.tx(() => finalize(att, { ...att.responses, ...(body.responses ?? {}) }, body.times ?? att.times, 'submitted'));
+    saveFlaggedToNotebook(user, att, body.flagged);
+    return attemptView(done);
+  });
+
+  route('GET', '/api/student/knowledge-map', ['student'], ({ user }) => {
+    const masteryMap = studentMastery(user.id);
+    const formMasteryMap = studentFormMastery(user.id);
+    const qCounts = db.all(
+      "SELECT topic, COUNT(*) count FROM questions WHERE school_id = ? AND status = 'approved' GROUP BY topic",
+      user.school_id,
+    );
+    const fCounts = db.all(
+      "SELECT form, COUNT(*) count FROM questions WHERE school_id = ? AND status = 'approved' AND form IS NOT NULL GROUP BY form",
+      user.school_id,
+    );
+    const countsByTopic = Object.fromEntries(qCounts.map((r) => [r.topic, r.count]));
+    const countsByForm = Object.fromEntries(fCounts.map((r) => [r.form, r.count]));
+
+    const statusOf = (val) => (val === null ? 'unattempted' : val >= 80 ? 'mastered' : val >= 50 ? 'learning' : 'weak');
+
+    const nodes = TOPICS.map((t) => {
+      const m = masteryMap[t.code];
+      const val = m ? Math.round(m.value * 100) : null;
+      const forms = (t.forms ?? []).map((f) => {
+        const fm = formMasteryMap[f.code];
+        const fVal = fm ? Math.round(fm.value * 100) : null;
+        return {
+          code: f.code,
+          name: f.name,
+          questionCount: countsByForm[f.code] || 0,
+          mastery: fVal,
+          n: fm?.n ?? 0,
+          status: statusOf(fVal),
+        };
+      });
+      return {
+        code: t.code,
+        name: t.name,
+        grade: t.grade,
+        strand: t.strand,
+        questionCount: countsByTopic[t.code] || 0,
+        mastery: val,
+        status: statusOf(val),
+        lastAt: m?.lastAt || null,
+        forms,
+      };
+    });
+
+    const edges = [
+      { from: 'T10.HAMBAC2', to: 'T11.DAOHAM' },
+      { from: 'T11.DAOHAM', to: 'T12.KHAOSAT' },
+      { from: 'T12.KHAOSAT', to: 'T12.NGUYENHAM' },
+      { from: 'T10.VECTO', to: 'T11.SONGSONG' },
+      { from: 'T11.SONGSONG', to: 'T11.VUONGGOC' },
+      { from: 'T11.VUONGGOC', to: 'T12.VECTOKG' },
+      { from: 'T12.VECTOKG', to: 'T12.OXYZ' },
+      { from: 'T10.TOHOP', to: 'T11.XACSUAT' },
+      { from: 'T11.XACSUAT', to: 'T12.XSDK' },
+      { from: 'T10.THONGKE', to: 'T11.GHEPNHOM' },
+      { from: 'T11.GHEPNHOM', to: 'T12.PHANTAN' },
+      { from: 'T10.MENHDE', to: 'T10.TOHOP' },
+      { from: 'T10.TOADOOXY', to: 'T12.OXYZ' },
+      { from: 'T11.GIOIHAN', to: 'T11.DAOHAM' },
+      { from: 'T11.DAYSO', to: 'T11.GIOIHAN' },
+    ];
+
+    return { strands: STRANDS, nodes, edges };
+  });
+}

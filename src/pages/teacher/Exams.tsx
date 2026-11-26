@@ -1,13 +1,11 @@
 import { useEffect, useState } from 'react';
-import { download, get, post, put, printHtmlFromApi } from '../../api';
-import { EXAM_CATEGORIES } from '../../../shared/examCategory.mjs';
+import { ChevronDown, Copy, Download, Info, Sparkles, X } from 'lucide-react';
+import { download, get, post, printHtmlFromApi } from '../../api';
 import { MathText } from '../../ui/MathText';
 import { Comments } from '../../ui/Comments';
 import { OmrModal } from '../../ui/OmrModal';
-import { PageHeading, shareUrl, ErrorBox, fmtDate, go, LevelBadge, Icon, Loading, topicName, useApp, useAsync, useRoute } from '../../ui/kit';
+import { ErrorBox, go, LevelBadge, Icon, Loading, topicName, useApp, useAsync, useRoute } from '../../ui/kit';
 import { VariantShuffler } from './VariantShuffler';
-import { LibrarySubNavBar } from '../../ui/TeacherNavBars';
-import { AssignExamDrawer } from '../../ui/AssignExamDrawer';
 import { ExamLibrary, ExamMetaPanel } from './ExamLibrary';
 
 /** Kho đề (danh sách): xem ExamLibrary. */
@@ -21,15 +19,19 @@ const toLocal = (ms: number) => {
 };
 
 export function ExamDetail({ id }: { id: number }) {
-  const {query}=useRoute();
-  const requestedClass=Number(query.get('classId'));
-  const classSuffix=Number.isSafeInteger(requestedClass)&&requestedClass>0?`?classId=${requestedClass}`:'';
-  const { meta, user, toast } = useApp();
+  const { query } = useRoute();
+  const requestedClass = Number(query.get('classId'));
+  const classSuffix = Number.isSafeInteger(requestedClass) && requestedClass > 0 ? `?classId=${requestedClass}` : '';
+  const { user, meta, toast } = useApp();
+  const isAdmin = user.role === 'admin';
   const { data, error, loading, reload } = useAsync(async () => {
-    const [e, c] = await Promise.all([get(`/api/exams/${id}`), get('/api/classes')]);
+    const [e, c] = await Promise.all([
+      get(`/api/exams/${id}`),
+      isAdmin ? Promise.resolve({ classes: [] }) : get('/api/classes'),
+    ]);
     return { ...e, classes: c.classes };
-  }, [id]);
-  const [classIds, setClassIds] = useState<number[]>(Number.isSafeInteger(requestedClass)&&requestedClass>0?[requestedClass]:[]);
+  }, [id, isAdmin]);
+  const [classIds, setClassIds] = useState<number[]>(Number.isSafeInteger(requestedClass) && requestedClass > 0 ? [requestedClass] : []);
   const [mode, setMode] = useState<'exam' | 'homework'>('exam');
   const [openAt, setOpenAt] = useState(toLocal(Date.now()));
   const [closeAt, setCloseAt] = useState(toLocal(Date.now() + 7 * 86400000));
@@ -45,15 +47,16 @@ export function ExamDetail({ id }: { id: number }) {
     }
   };
   const [showOmr, setShowOmr] = useState(false);
+  const [showExportMenu, setShowExportMenu] = useState(false);
+  const [showMetaInfo, setShowMetaInfo] = useState(false);
   const [variantMode, setVariantMode] = useState('per_student');
   const [sharing, setSharing] = useState(false);
   const [deptDraft, setDeptDraft] = useState<string | null>(null);
-  const [rating, setRating] = useState<number | null>(null);
-  const [variantList, setVariantList] = useState<Record<string,string>>({});
-  const roster = useAsync(async () => variantMode === 'list' ? (await Promise.all(classIds.map(c => get(`/api/classes/${c}`)))).flatMap(r => r.students) : [], [variantMode,classIds.join(',')]);
+  const [variantList, setVariantList] = useState<Record<string, string>>({});
+  const roster = useAsync(async () => (variantMode === 'list' ? (await Promise.all(classIds.map((c) => get(`/api/classes/${c}`)))).flatMap((r) => r.students) : []), [variantMode, classIds.join(',')]);
   const tabParam = query.get('tab');
   const [activeTab, setActiveTab] = useState<'overview' | 'shuffler' | 'assign' | 'omr'>(
-    tabParam === 'shuffler' || tabParam === 'assign' || tabParam === 'omr' ? tabParam : 'overview'
+    tabParam === 'shuffler' || tabParam === 'assign' || tabParam === 'omr' ? tabParam : 'overview',
   );
 
   useEffect(() => {
@@ -62,17 +65,43 @@ export function ExamDetail({ id }: { id: number }) {
     }
   }, [tabParam]);
 
+  useEffect(() => {
+    if (!showExportMenu) return;
+    const onPointerDown = (ev: MouseEvent) => {
+      if (!(ev.target as HTMLElement | null)?.closest('.nx-menu-anchor')) setShowExportMenu(false);
+    };
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setShowExportMenu(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showExportMenu]);
+
   if (loading) return <Loading />;
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   const exam = data.exam;
-  const selectedClasses=classIds.filter(cid=>data.classes.some((c:any)=>c.id===cid));
+  const selectedClasses = classIds.filter((cid) => data.classes.some((c: any) => c.id === cid));
   const assign = async () => {
     setBusy(true);
     try {
-      const list = Object.fromEntries((roster.data ?? []).filter((s: any) => variantList[s.id]).map((s: any) => [s.id,variantList[s.id]]));
-      await post('/api/assignments', { examId: id, classIds:selectedClasses, mode, variantMode, variantList:variantMode === 'list' ? list : undefined, openAt: new Date(openAt).getTime(), closeAt: new Date(closeAt).getTime(), durationMin: duration ?? exam.durationMin, showResult });
+      const list = Object.fromEntries((roster.data ?? []).filter((s: any) => variantList[s.id]).map((s: any) => [s.id, variantList[s.id]]));
+      await post('/api/assignments', {
+        examId: id,
+        classIds: selectedClasses,
+        mode,
+        variantMode,
+        variantList: variantMode === 'list' ? list : undefined,
+        openAt: new Date(openAt).getTime(),
+        closeAt: new Date(closeAt).getTime(),
+        durationMin: duration ?? exam.durationMin,
+        showResult,
+      });
       toast(`Đã giao đề cho ${selectedClasses.length} lớp.`);
-      go(selectedClasses.length===1?`/lop/${selectedClasses[0]}/bai-giao`:'/lop-hoc');
+      go(selectedClasses.length === 1 ? `/lop/${selectedClasses[0]}/bai-giao` : '/lop-hoc');
     } catch (e: any) {
       toast(e.message);
       setBusy(false);
@@ -80,123 +109,152 @@ export function ExamDetail({ id }: { id: number }) {
   };
   const exportDocx = (solutions: boolean) => download(`/api/exams/${id}/docx${solutions ? '?solutions=1' : ''}`, 'de-thi.docx').catch((e) => toast(e.message));
   const exportPdf = (solutions: boolean) => download(`/api/exams/${id}/pdf${solutions ? '?solutions=1' : ''}`, 'de-thi.pdf').catch((e) => toast(e.message));
+
   return (
-    <div className="stack" style={{ gap: 14 }}>
-      {/* 1. Header chi tiết đề */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: 12,
-          padding: '6px 0 10px',
-          borderBottom: '1px solid var(--line)',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+    <div className="su-page" style={{ gap: 16 }}>
+      <header className="nx-header" style={{ borderBottom: 'none', paddingBottom: 0 }}>
+        <div className="nx-header-main">
           <button
             type="button"
-            className="btn ghost sm"
+            className="su-link tiny"
+            style={{ marginBottom: 4, display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--ink-3)', fontWeight: 600 }}
             onClick={() => go(`/thu-vien${classSuffix}`)}
             title="Quay lại Kho đề"
           >
             ← Kho đề
           </button>
-          <div>
-            <h1 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: 'var(--ink)' }}>
-              {exam.title}
-            </h1>
-            <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 2 }}>
-              {exam.items.length} câu hỏi · ⏱ {exam.durationMin} phút · Mã đề: <span style={{ fontFamily: 'monospace', fontWeight: 600, color: 'var(--ink)' }}>{exam.variants.join(', ')}</span> · GV: {exam.author}
-            </div>
-          </div>
+          <h1>{exam.title}</h1>
+          <p className="nx-header-sub tabular-nums">
+            {exam.items.length} câu · {exam.durationMin} phút · Mã đề <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 600, color: 'var(--ink)' }}>{exam.variants.join(', ')}</span> · {exam.isSystem ? 'Nguồn' : 'GV'}: {exam.author}
+          </p>
         </div>
 
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <a
-            className="btn sm"
-            href={`#/ra-de?examId=${id}${classSuffix ? `&${classSuffix.slice(1)}` : ''}`}
-          >
-            <Icon name="edit" /> Sửa trong Xưởng A4
-          </a>
-          <button className="btn sm" type="button" onClick={() => exportDocx(false)}>
-            <Icon name="download" /> Tải Word (.docx)
-          </button>
-          <button className="btn sm" type="button" onClick={() => exportPdf(false)}>
-            <Icon name="download" /> Tải PDF (.pdf)
-          </button>
-          <button
-            className="btn sm primary"
-            type="button"
-            onClick={() => setActiveTab('assign')}
-          >
-            <Icon name="plane" /> Giao bài cho lớp
-          </button>
-        </div>
-      </div>
+        <div className="nx-header-actions">
+          {(exam.canEdit || exam.mine) ? (
+            <a
+              className="btn sm"
+              href={`#/ra-de?examId=${id}${classSuffix ? `&${classSuffix.slice(1)}` : ''}`}
+            >
+              <Icon name="edit" /> Sửa đề
+            </a>
+          ) : (
+            <button
+              className="btn sm"
+              type="button"
+              onClick={() =>
+                post(`/api/exams/${id}/clone`, {})
+                  .then((r) => {
+                    toast('Đã nhân bản đề sang kho của bạn để chỉnh sửa.');
+                    go(`/ra-de?examId=${r.id}${classSuffix ? `&${classSuffix.slice(1)}` : ''}`);
+                  })
+                  .catch((e) => toast(e.message))
+              }
+            >
+              <Copy size={14} aria-hidden="true" /> Nhân bản để sửa
+            </button>
+          )}
 
-      <section className="card" style={{ padding: '10px 14px' }} aria-label="Trạng thái và phiên bản">
-        <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
-          <div className="small">
-            <b>Phiên bản v{exam.version ?? 1}</b>
-            {exam.supersededBy ? (
-              <span className="muted"> · bản cũ, đã có bản mới hơn</span>
-            ) : exam.locked ? (
-              <span className="muted"> · {exam.lockReason}: đã khóa. Sửa đề sẽ tạo phiên bản mới, lớp đã làm vẫn giữ bản này.</span>
-            ) : (
-              <span className="muted"> · chưa dùng, sửa thẳng được</span>
+          <div className="nx-menu-anchor">
+            <button
+              type="button"
+              className="btn sm"
+              aria-expanded={showExportMenu}
+              aria-haspopup="menu"
+              onClick={() => setShowExportMenu((v) => !v)}
+            >
+              <Download size={14} aria-hidden="true" /> Xuất &amp; Thêm <ChevronDown size={13} aria-hidden="true" />
+            </button>
+
+            {showExportMenu && (
+              <div className="nx-more-menu" role="menu">
+                <button type="button" role="menuitem" className="nx-more-item" onClick={() => { setShowExportMenu(false); exportDocx(false); }}>
+                  <Download size={14} aria-hidden="true" /> Tải đề Word (.docx)
+                </button>
+                <button type="button" role="menuitem" className="nx-more-item" onClick={() => { setShowExportMenu(false); exportPdf(false); }}>
+                  <Download size={14} aria-hidden="true" /> Tải đề PDF
+                </button>
+                <div className="nx-more-divider" />
+                <button type="button" role="menuitem" className="nx-more-item" onClick={() => { setShowExportMenu(false); exportDocx(true); }}>
+                  <Download size={14} aria-hidden="true" /> Word kèm lời giải
+                </button>
+                <button type="button" role="menuitem" className="nx-more-item" onClick={() => { setShowExportMenu(false); exportPdf(true); }}>
+                  <Download size={14} aria-hidden="true" /> PDF kèm lời giải
+                </button>
+                <div className="nx-more-divider" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="nx-more-item"
+                  onClick={() => {
+                    setShowExportMenu(false);
+                    post(`/api/exams/${id}/clone`, {})
+                      .then((r) => {
+                        toast('Đã nhân bản đề.');
+                        go(`/de-thi/${r.id}${classSuffix}`);
+                      })
+                      .catch((e) => toast(e.message));
+                  }}
+                >
+                  <Copy size={14} aria-hidden="true" /> Nhân bản đề
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="nx-more-item"
+                  onClick={() => {
+                    setShowExportMenu(false);
+                    post<any>(`/api/exams/${id}/equivalent`, {})
+                      .then((r) => {
+                        toast(`Đã tạo đề tương đương: ${r.exact} câu khớp hoàn toàn${r.warnings?.length ? `. ${r.warnings.join(' ')}` : '.'}`);
+                        go(`/de-thi/${r.id}${classSuffix}`);
+                      })
+                      .catch((e) => toast(e.message));
+                  }}
+                >
+                  <Sparkles size={14} aria-hidden="true" /> Tạo đề tương đương
+                </button>
+                <div className="nx-more-divider" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="nx-more-item"
+                  onClick={() => {
+                    setShowExportMenu(false);
+                    setShowMetaInfo((v) => !v);
+                  }}
+                >
+                  <Info size={14} aria-hidden="true" /> {showMetaInfo ? 'Ẩn thông tin & phiên bản' : 'Thông tin & phiên bản'}
+                </button>
+              </div>
             )}
           </div>
-          {user.role === 'admin' && !exam.supersededBy && (
-            <label className="small" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <input
-                type="checkbox"
-                checked={Boolean(exam.official)}
-                onChange={async (ev) => {
-                  try {
-                    await post(`/api/exams/${id}/official`, { official: ev.target.checked });
-                    toast(ev.target.checked ? 'Đề đã hiện ở mục Đề thi của học sinh.' : 'Đã gỡ đề khỏi mục Đề thi của học sinh.');
-                    reload();
-                  } catch (err: any) {
-                    toast(err.message);
-                  }
-                }}
-              />
-              Đề chính thức (hiện cho học sinh)
-            </label>
+
+          {!isAdmin && (
+            <button
+              className="btn primary"
+              type="button"
+              onClick={() => setActiveTab('assign')}
+            >
+              <Icon name="plane" /> Giao bài cho lớp
+            </button>
           )}
         </div>
-        {(exam.versions?.length ?? 0) > 1 && (
-          <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
-            {exam.versions.map((v: any) => (
-              <a key={v.id} href={`#/de-thi/${v.id}`} className={`badge ${v.id === exam.id ? 'blue' : ''}`} style={{ textDecoration: 'none' }}>
-                v{v.version}{v.current ? ' (mới nhất)' : ''}{v.assigned ? ` · giao ${v.assigned} lần` : ''}
-              </a>
-            ))}
-          </div>
-        )}
-        <ExamMetaPanel key={`${exam.id}-${exam.title}`} id={id} exam={exam} onSaved={reload} />
-      </section>
+      </header>
 
-      {/* 2. Navigation Tab Bar */}
-      <div
-        style={{
-          display: 'flex',
-          gap: 4,
-          borderBottom: '2px solid var(--line)',
-          paddingBottom: 2,
-          flexWrap: 'wrap',
-        }}
-        role="tablist"
-        aria-label="Các phân hệ của đề thi"
-      >
-        {[
-          ['overview', '📄 Đề gốc & Ma trận', 'exam'],
-          ['shuffler', '🔄 Đảo mã đề & In A4', 'refresh'],
-          ['assign', '🚀 Giao bài cho lớp', 'plane'],
-          ['omr', '📸 Chấm phiếu OMR', 'scan'],
-        ].map(([key, label, icon]) => {
+      {/* Clean Underline Tab Strip */}
+      <nav className="nx-steps-bar" role="tablist" aria-label="Quy trình xử lý đề thi">
+        {(isAdmin
+          ? ([
+              ['overview', 'Nội dung đề'],
+              ['shuffler', `Đảo mã & In (${exam.variants.length})`],
+            ] as const)
+          : ([
+              ['overview', 'Nội dung đề'],
+              ['shuffler', `Đảo mã & In (${exam.variants.length})`],
+              ['assign', 'Giao bài'],
+              ['omr', 'Chấm OMR'],
+            ] as const)
+        ).map(([key, label]) => {
           const isAct = activeTab === key;
           return (
             <button
@@ -204,90 +262,73 @@ export function ExamDetail({ id }: { id: number }) {
               type="button"
               role="tab"
               aria-selected={isAct}
-              onClick={() => setActiveTab(key as any)}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                padding: '8px 14px',
-                borderRadius: '6px 6px 0 0',
-                fontSize: 13,
-                fontWeight: isAct ? 700 : 550,
-                color: isAct ? 'var(--primary)' : 'var(--ink-2)',
-                background: isAct ? 'var(--primary-soft)' : 'transparent',
-                border: 'none',
-                borderBottom: isAct ? '2px solid var(--primary)' : '2px solid transparent',
-                marginBottom: -4,
-                cursor: 'pointer',
-                transition: 'all 0.15s ease',
-              }}
+              className={`nx-step-item ${isAct ? 'is-active' : ''}`}
+              onClick={() => setActiveTab(key)}
             >
-              <Icon name={icon} />
               <span>{label}</span>
-              {key === 'shuffler' && (
-                <span
-                  style={{
-                    fontSize: 10,
-                    fontWeight: 700,
-                    padding: '1px 5px',
-                    borderRadius: 3,
-                    background: isAct ? 'var(--primary)' : 'var(--surface-subtle)',
-                    color: isAct ? '#ffffff' : 'var(--ink-3)',
-                  }}
-                >
-                  {exam.variants.length} mã
-                </span>
-              )}
             </button>
           );
         })}
-      </div>
 
-      {/* 3. Tab Contents */}
+        {isAdmin && !exam.supersededBy && (
+          <label className="small" style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', color: 'var(--ink-2)', paddingBottom: 4 }}>
+            <input
+              type="checkbox"
+              checked={Boolean(exam.official)}
+              onChange={async (ev) => {
+                try {
+                  await post(`/api/exams/${id}/official`, { official: ev.target.checked });
+                  toast(ev.target.checked ? 'Đề đã mở công khai cho giáo viên & học sinh.' : 'Đã gỡ đề khỏi mục Đề có sẵn.');
+                  reload();
+                } catch (err: any) {
+                  toast(err.message);
+                }
+              }}
+            />
+            Đề chính thức
+          </label>
+        )}
+      </nav>
 
-      {/* TAB 1: ĐỀ GỐC & MA TRẬN */}
+      {/* Collapsible Version & Metadata Panel (tucked away by default for clean focus) */}
+      {showMetaInfo && (
+        <section className="card" style={{ padding: '14px 16px' }} aria-label="Thông tin và phiên bản đề">
+          <div className="row between" style={{ flexWrap: 'wrap', gap: 8, marginBottom: 6 }}>
+            <div className="small">
+              <b>Phiên bản v{exam.version ?? 1}</b>
+              {exam.supersededBy ? (
+                <span className="muted"> · bản cũ, đã có bản mới hơn</span>
+              ) : exam.locked ? (
+                <span className="muted"> · {exam.lockReason}: đã khóa. Sửa đề sẽ tạo phiên bản mới.</span>
+              ) : (
+                <span className="muted"> · {exam.isSystem ? 'đề có sẵn của hệ thống' : 'chưa dùng, sửa thẳng được'}</span>
+              )}
+            </div>
+            <button type="button" className="btn ghost sm" onClick={() => setShowMetaInfo(false)} aria-label="Đóng thông tin đề">
+              <X size={14} aria-hidden="true" /> Đóng
+            </button>
+          </div>
+          {(exam.versions?.length ?? 0) > 1 && (
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+              {exam.versions.map((v: any) => (
+                <a key={v.id} href={`#/de-thi/${v.id}`} className={`badge ${v.id === exam.id ? 'blue' : ''}`} style={{ textDecoration: 'none' }}>
+                  v{v.version}{v.current ? ' (mới nhất)' : ''}{v.assigned ? ` · giao ${v.assigned} lần` : ''}
+                </a>
+              ))}
+            </div>
+          )}
+          <ExamMetaPanel key={`${exam.id}-${exam.title}`} id={id} exam={exam} onSaved={reload} />
+        </section>
+      )}
+
+      {/* TAB 1: NỘI DUNG ĐỀ */}
       {activeTab === 'overview' && (
         <div className="stack" style={{ gap: 14 }}>
           <div className="card">
-            <div className="card-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h2 style={{ margin: 0, fontSize: 16 }}>Nội dung đề thi gốc</h2>
-              <div className="row" style={{ gap: 8 }}>
-                <button className="btn sm ghost" onClick={() => exportDocx(true)}>
-                  Tải kèm lời giải (.docx)
-                </button>
-                <button className="btn sm ghost" onClick={() => exportPdf(true)}>
-                  Tải PDF kèm lời giải
-                </button>
-                <button
-                  className="btn sm ghost"
-                  onClick={() =>
-                    post(`/api/exams/${id}/clone`, {})
-                      .then((r) => {
-                        toast('Đã nhân bản đề.');
-                        go(`/de-thi/${r.id}${classSuffix}`);
-                      })
-                      .catch((e) => toast(e.message))
-                  }
-                >
-                  Nhân bản đề
-                </button>
-                <button
-                  className="btn sm"
-                  title="Đề mới cùng ma trận (loại, chuyên đề, mức độ từng câu) nhưng khác câu: dùng cho học sinh vắng thi hoặc thi lại"
-                  onClick={() =>
-                    post<any>(`/api/exams/${id}/equivalent`, {})
-                      .then((r) => {
-                        toast(`Đã tạo đề tương đương: ${r.exact} câu khớp hoàn toàn${r.warnings?.length ? `. ${r.warnings.join(' ')}` : '.'}`);
-                        go(`/de-thi/${r.id}${classSuffix}`);
-                      })
-                      .catch((e) => toast(e.message))
-                  }
-                >
-                  Đề tương đương
-                </button>
-              </div>
+            <div className="card-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+              <h2 style={{ margin: 0, fontSize: 16 }}>Danh sách câu hỏi</h2>
+              <span className="tiny muted tabular-nums">{exam.items.length} câu · Bấm từng câu để xem đáp án</span>
             </div>
-            <p className="tiny muted" style={{ marginTop: 4 }}>Câu hỏi gốc trước khi trộn mã đề. Bấm mở từng câu để kiểm tra phương án và đáp án chi tiết.</p>
             {exam.items.map((it: any, i: number) => {
               const q = data.questions[it.qid];
               if (!q) return null;
@@ -338,7 +379,7 @@ export function ExamDetail({ id }: { id: number }) {
               <p className="small muted">
                 {exam.author} · {exam.ratingCount ? `${exam.ratingAvg}/5 từ ${exam.ratingCount} đánh giá` : 'Chưa có đánh giá'}
               </p>
-              {(exam.mine || user.role === 'admin') && (
+              {exam.mine && (
                 <>
                   
                   <label className="field">
@@ -354,12 +395,12 @@ export function ExamDetail({ id }: { id: number }) {
                   <div className="row">
                     {[
                       ['private', 'Lưu riêng tư'],
-                      ['school', 'Chia sẻ với giáo viên trong trường'],
+                      ['school', 'Chia sẻ công khai trong kho đề'],
                     ].map(([visibility, label]) => (
                       <button
                         key={visibility}
                         disabled={sharing}
-                        className={`btn ${visibility === 'school' ? 'primary' : ''}`}
+                        className="btn sm"
                         onClick={async () => {
                           setSharing(true);
                           try {

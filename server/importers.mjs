@@ -53,7 +53,7 @@ export async function pdfToText(buf) {
   }
 }
 
-/** Gắn chuyên đề/mức độ và kiểm định biểu thức toán học cho câu chưa có, giữ lại độ tin cậy để giáo viên xem. */
+/** Gắn chuyên đề/dạng bài/mức độ và kiểm định biểu thức toán học cho câu chưa có, giữ lại độ tin cậy để giáo viên xem. */
 export function tagDrafts(questions, kind = null) {
   return questions.map((q) => {
     const c = classifyQuestion(q);
@@ -68,6 +68,8 @@ export function tagDrafts(questions, kind = null) {
     const tagged = {
       ...q,
       topic: q.topic ?? c.topic,
+      form: q.form ?? c.form ?? null,
+      formConfidence: q.form ? 1 : (c.formConfidence ?? 0),
       level: q.level ?? c.level,
       tagConfidence: q.topic ? 1 : c.confidence,
       topicAlternatives: c.alternatives,

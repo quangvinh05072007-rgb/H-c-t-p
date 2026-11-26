@@ -194,7 +194,7 @@ export function StudentClass({
   const handleLeave = async () => {
     setBusyModal(true);
     try {
-      await post('/api/student/class/leave');
+      await post('/api/student/class/leave', cls?.id ? { classId: cls.id } : {});
       refreshUser();
       toast('Đã rời khỏi lớp học.');
       setConfirmLeave(false);
@@ -274,7 +274,7 @@ export function StudentClass({
           </div>
           <h2>Bạn chưa tham gia lớp học nào</h2>
           <p>
-            Nhập mã lớp do giáo viên cung cấp hoặc chọn một lớp từ danh sách lớp học của trường để bắt đầu học.
+            Nhập mã lớp do giáo viên cung cấp để tham gia vào lớp học của bạn. Bạn có thể tham gia nhiều lớp cùng lúc.
           </p>
           <div className="cls-empty-actions">
             <button

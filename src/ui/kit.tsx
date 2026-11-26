@@ -26,7 +26,9 @@ export function go(path: string) {
 
 // ---------- dữ liệu chung ----------
 export type Meta = {
-  topics: { code: string; grade: number; name: string }[];
+  strands?: Record<string, string>;
+  topics: { code: string; grade: number; strand?: string; name: string; forms?: { code: string; name: string }[] }[];
+  forms?: { code: string; topic: string; grade: number; strand?: string; name: string }[];
   levels: Record<string, string>;
   sources: Record<string, string>;
   sourceHints: Record<string, string>;
@@ -36,7 +38,17 @@ export type Meta = {
   omrAvailable?: boolean;
   lanIps: string[];
 };
-export type User = { id: number; role: 'admin' | 'teacher' | 'student'; username: string; displayName: string; class: { id: number; name: string; grade: number } | null; school: { id: number; name: string; sample: number }; xp: number; streak: number };
+export type EnrolledClass = { id: number; name: string; grade: number; code?: string | null; teacher_name?: string | null };
+export type User = {
+  id: number;
+  role: 'admin' | 'teacher' | 'student';
+  username: string;
+  displayName: string;
+  class: { id: number; name: string; grade: number; code?: string | null; teacher_name?: string | null } | null;
+  classes?: EnrolledClass[];
+  xp: number;
+  streak: number;
+};
 export const AppCtx = createContext<{ meta: Meta; user: User; refreshUser: () => void; toast: (s: string) => void }>(null as any);
 export const useApp = () => useContext(AppCtx);
 
@@ -48,6 +60,16 @@ export function shareUrl(meta: Meta) {
 
 export function topicName(meta: Meta, code: string | null | undefined) {
   return meta.topics.find((t) => t.code === code)?.name ?? 'Chưa gắn chuyên đề';
+}
+
+export function strandName(meta: Meta, code: string | null | undefined) {
+  if (!code) return '';
+  return meta.strands?.[code] ?? code;
+}
+
+export function formLabel(meta: Meta, code: string | null | undefined) {
+  if (!code) return '';
+  return meta.forms?.find((f) => f.code === code)?.name ?? code;
 }
 
 // ---------- tải dữ liệu ----------
@@ -297,12 +319,12 @@ export function AzotaLogo({ size = 32 }: { size?: number }) {
     <svg width={size} height={size} viewBox="0 0 36 36" fill="none" aria-hidden="true" style={{ flexShrink: 0 }}>
       <rect width="36" height="36" rx="9" fill="url(#azotaGrad)" />
       <path d="M8 27L28 9L19 28L15 20L8 27Z" fill="#ffffff" />
-      <path d="M19 28L15 20L28 9L19 28Z" fill="#d1fae5" opacity="0.92" />
-      <path d="M28 9L15 20L17 12L28 9Z" fill="#6ee7b7" opacity="0.95" />
+      <path d="M19 28L15 20L28 9L19 28Z" fill="#dbeafe" opacity="0.92" />
+      <path d="M28 9L15 20L17 12L28 9Z" fill="#93c5fd" opacity="0.95" />
       <defs>
         <linearGradient id="azotaGrad" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#1e4d3b" />
-          <stop offset="1" stopColor="#14382b" />
+          <stop stopColor="#2563eb" />
+          <stop offset="1" stopColor="#1e3a8a" />
         </linearGradient>
       </defs>
     </svg>

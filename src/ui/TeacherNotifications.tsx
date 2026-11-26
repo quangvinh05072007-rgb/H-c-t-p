@@ -24,27 +24,27 @@ interface NotificationsPayload {
 function KindBadge({ kind }: { kind: TeacherNotificationItem['kind'] }) {
   if (kind === 'appeal') {
     return (
-      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5, fontWeight: 600, color: '#b91c1c' }}>
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5, fontWeight: 600, color: 'var(--bad)' }}>
         <MessageSquareWarning size={13} /> Khiếu nại điểm
       </span>
     );
   }
   if (kind === 'late') {
     return (
-      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5, fontWeight: 600, color: '#b45309' }}>
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5, fontWeight: 600, color: 'var(--warn)' }}>
         <Clock size={13} /> Nộp muộn chờ duyệt
       </span>
     );
   }
   if (kind === 'import') {
     return (
-      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5, fontWeight: 600, color: '#1d4ed8' }}>
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5, fontWeight: 600, color: 'var(--primary)' }}>
         <FileUp size={13} /> Nhập đề hoàn tất
       </span>
     );
   }
   return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5, fontWeight: 600, color: '#475569' }}>
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5, fontWeight: 600, color: 'var(--ink-2)' }}>
       <Clock size={13} /> Sắp hết hạn
     </span>
   );
@@ -122,8 +122,8 @@ export function TeacherNotifications({
               width: 28,
               height: 28,
               borderRadius: 8,
-              background: badgeCount > 0 ? '#eff6ff' : 'var(--bg-soft, #f1f5f9)',
-              color: badgeCount > 0 ? '#2563eb' : 'var(--nav-muted)',
+              background: badgeCount > 0 ? 'var(--primary-soft)' : 'var(--surface-2)',
+              color: badgeCount > 0 ? 'var(--primary)' : 'var(--nav-muted)',
               display: 'grid',
               placeItems: 'center',
               flexShrink: 0,
@@ -140,7 +140,7 @@ export function TeacherNotifications({
                   minWidth: 16,
                   height: 16,
                   borderRadius: 99,
-                  background: '#dc2626',
+                  background: 'var(--bad)',
                   color: '#fff',
                   fontSize: 10,
                   fontWeight: 700,
@@ -166,8 +166,8 @@ export function TeacherNotifications({
                         fontWeight: 700,
                         padding: '1px 6px',
                         borderRadius: 6,
-                        background: '#fee2e2',
-                        color: '#b91c1c',
+                        background: 'var(--bad-soft)',
+                        color: 'var(--bad)',
                       }}
                     >
                       {badgeCount}
@@ -204,7 +204,7 @@ export function TeacherNotifications({
                 minWidth: 18,
                 height: 18,
                 borderRadius: 99,
-                background: '#dc2626',
+                background: 'var(--bad)',
                 color: '#ffffff',
                 fontSize: 10,
                 fontWeight: 700,
@@ -212,7 +212,7 @@ export function TeacherNotifications({
                 alignItems: 'center',
                 justifyContent: 'center',
                 padding: '0 4px',
-                boxShadow: '0 0 0 2px #ffffff',
+                boxShadow: '0 0 0 2px var(--surface)',
               }}
               aria-hidden="true"
             >
@@ -260,7 +260,7 @@ export function TeacherNotifications({
               <div className="notif-empty">Đang kiểm tra cập nhật…</div>
             ) : data.notifications.length === 0 ? (
               <div className="notif-empty">
-                <CheckCircle2 size={24} style={{ color: '#16a34a', margin: '0 auto 8px', display: 'block' }} />
+                <CheckCircle2 size={24} style={{ color: 'var(--good)', margin: '0 auto 8px', display: 'block' }} />
                 Không có khiếu nại, bài nộp muộn hay file nhập đề nào đang chờ duyệt.
               </div>
             ) : (
@@ -279,7 +279,7 @@ export function TeacherNotifications({
                       padding: '10px 12px',
                       borderRadius: 10,
                       border: '1px solid var(--line)',
-                      background: item.priority === 'high' ? '#fefce8' : '#ffffff',
+                      background: item.priority === 'high' ? 'var(--warn-soft)' : 'var(--surface-2)',
                       cursor: 'pointer',
                       fontFamily: 'inherit',
                       display: 'grid',

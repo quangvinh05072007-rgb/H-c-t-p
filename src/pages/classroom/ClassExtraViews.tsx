@@ -30,7 +30,7 @@ export function AnnouncementsView({
   onReload,
 }: {
   classId: number;
-  role: 'student' | 'teacher' | 'admin';
+  role: 'student' | 'teacher';
   announcements: ClassAnnouncement[];
   onReload: () => void;
 }) {
@@ -226,7 +226,7 @@ export function MembersView({
   onCopyCode,
 }: {
   cls: ClassInfo;
-  role: 'student' | 'teacher' | 'admin';
+  role: 'student' | 'teacher';
   members: ClassMember[];
   currentUsername: string;
   onCopyCode: () => void;
@@ -407,7 +407,7 @@ export function ClassInfoView({
   onLeaveClass,
 }: {
   cls: ClassInfo;
-  role: 'student' | 'teacher' | 'admin';
+  role: 'student' | 'teacher';
   onCopyCode: () => void;
   onLeaveClass?: () => Promise<void>;
 }) {
@@ -477,13 +477,6 @@ export function ClassInfoView({
             </p>
           </div>
 
-          {role === 'admin' && (
-            <div style={{ marginTop: 12 }}>
-              <a className="cls-btn cls-btn-primary" href="#/nguoi-dung">
-                Quản lý phân công & tài khoản <ArrowRight size={15} />
-              </a>
-            </div>
-          )}
         </div>
       </div>
 
@@ -492,7 +485,7 @@ export function ClassInfoView({
           <div>
             <h3>Rời khỏi lớp học</h3>
             <p>
-              Sau khi rời lớp {cls.name}, bạn có thể quay lại bằng mã tham gia <strong>{cls.code}</strong> hoặc chọn lớp khác từ danh mục trường.
+              Sau khi rời lớp {cls.name}, bạn có thể quay lại bất kỳ lúc nào bằng mã tham gia <strong>{cls.code}</strong>. Các lớp khác bạn đang tham gia vẫn giữ nguyên.
             </p>
           </div>
           <button type="button" className="cls-btn cls-btn-danger" onClick={() => setConfirmLeave(true)}>

@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { History, Plus, RotateCcw, Search, X } from 'lucide-react';
 import { del, get, post } from '../../api';
-import { ErrorBox, fmtDateTime, go, Loading, Modal, PageHeading, useApp, useAsync } from '../../ui/kit';
+import { ErrorBox, fmtDateTime, go, Loading, Modal, useApp, useAsync } from '../../ui/kit';
 
 type TopicRow = {
   code: string;
@@ -11,21 +12,36 @@ type TopicRow = {
 };
 type Version = { id: number; source: string | null; title: string | null; updatedAt: number; updatedBy: string | null; replacedAt: number };
 
-/** Chủ web quản lý bài tự học: bài đang dùng của từng chuyên đề, lịch sử các bản, khôi phục, về bài mặc định. */
+/** Quản trị nội dung quản lý bài tự học: bố cục full-width 1 bảng duy nhất + thanh lọc ngang. */
 export function LessonAdmin() {
   const { toast } = useApp();
-  const { data, error, loading, reload } = useAsync(() => get<{ topics: TopicRow[] }>('/api/admin/lessons'), []);
+  const { data, error, loading, reload } = useAsync(() => get<{ topics: TopicRow[] }>('/api/lessons/manage'), []);
   const [open, setOpen] = useState<TopicRow | null>(null);
-  if (loading) return <Loading />;
-  if (error) return <ErrorBox error={error} onRetry={reload} />;
-  const topics = data!.topics;
+  const [grade, setGrade] = useState<'all' | '12' | '11' | '10'>('all');
+  const [sourceFilter, setSourceFilter] = useState<'all' | 'imported' | 'default'>('all');
+  const [search, setSearch] = useState('');
+
+  const topics = data?.topics ?? [];
   const importedCount = topics.filter((t) => t.imported).length;
+
+  const shown = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return topics.filter((t) => {
+      if (grade !== 'all' && String(t.grade) !== grade) return false;
+      if (sourceFilter === 'imported' && !t.imported) return false;
+      if (sourceFilter === 'default' && t.imported) return false;
+      if (q && !`${t.name} ${t.code} ${t.imported?.source ?? ''}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [topics, grade, sourceFilter, search]);
+
+  const hasFilters = Boolean(grade !== 'all' || sourceFilter !== 'all' || search.trim());
 
   const reset = async (t: TopicRow) => {
     if (!window.confirm(`Đưa "${t.name}" về bài mặc định của app? Bài đang dùng được cất vào lịch sử, khôi phục lại được.`)) return;
     try {
-      await del(`/api/admin/lessons/${t.code}`);
-      toast('Đã về bài mặc định.');
+      await del(`/api/lessons/${t.code}`);
+      toast('Đã đưa về bài mặc định.');
       reload();
     } catch (e: any) {
       toast(e.message);
@@ -33,74 +49,140 @@ export function LessonAdmin() {
   };
 
   return (
-    <div className="stack">
-      <div className="row between">
-        <PageHeading
-          title="Bài tự học"
-          icon="book"
-          description={`Lý thuyết học sinh xem ở mục Tự học. ${importedCount}/${topics.length} chuyên đề đang dùng bài bạn nhập, còn lại dùng bài mặc định của app.`}
-        />
-        <button className="btn primary" onClick={() => go('/nhap-de')}>
-          Nhập bài học
-        </button>
-      </div>
-      <div className="alert info small">
-        Chỉ chủ web nhập được bài tự học (trong gói nhập, mục <code>lessons</code>). Gói của giáo viên có bài học thì phần bài học bị bỏ qua. Mỗi lần nhập lại, bài cũ được cất vào lịch sử.
-      </div>
-      {[10, 11, 12].map((g) => (
-        <div className="card table-wrap" key={g}>
-          <h2>Lớp {g}</h2>
-          <table className="t">
-            <thead>
-              <tr>
-                <th>Chuyên đề</th>
-                <th>Bài đang dùng</th>
-                <th>Lịch sử</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {topics
-                .filter((t) => t.grade === g)
-                .map((t) => (
-                  <tr key={t.code}>
-                    <td className="strong">{t.name}</td>
-                    <td>
-                      {t.imported ? (
-                        <>
-                          <span className="badge">Đã nhập</span>{' '}
-                          <span className="small muted">
-                            {fmtDateTime(t.imported.updatedAt)}
-                            {t.imported.updatedBy ? ` · ${t.imported.updatedBy}` : ''}
-                            {t.imported.source ? ` · ${t.imported.source.replace(/^Gói nhập: /, '')}` : ''}
-                          </span>
-                        </>
-                      ) : (
-                        <span className="small muted">Bài mặc định</span>
-                      )}
-                    </td>
-                    <td>
-                      {t.versions > 0 ? (
-                        <button className="btn sm" onClick={() => setOpen(t)}>
-                          {t.versions} bản cũ
-                        </button>
-                      ) : (
-                        <span className="small muted">—</span>
-                      )}
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      {t.imported && (
-                        <button className="btn sm" onClick={() => reset(t)}>
-                          Về mặc định
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-            </tbody>
-          </table>
+    <div className="su-page">
+      <header className="nx-header">
+        <div className="nx-header-main">
+          <h1>Bài tự học</h1>
+          <p className="nx-header-sub tabular-nums">
+            Lý thuyết và ví dụ học sinh xem ở mục Tự học · {importedCount}/{topics.length} chuyên đề đang dùng bài quản trị biên soạn.
+          </p>
         </div>
-      ))}
+        <div className="nx-header-actions">
+          <button type="button" className="btn primary" onClick={() => go('/nhap-de')}>
+            <Plus size={15} aria-hidden="true" /> Nhập bài học
+          </button>
+        </div>
+      </header>
+
+      {loading ? (
+        <Loading text="Đang tải danh sách bài tự học…" />
+      ) : error ? (
+        <ErrorBox error={error} onRetry={reload} />
+      ) : (
+        <>
+          <div className="nx-filter-bar" role="search" aria-label="Lọc bài tự học">
+            <label className="nx-search-wrap">
+              <Search size={14} aria-hidden="true" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Tìm chuyên đề…"
+                aria-label="Tìm chuyên đề"
+              />
+              {search && (
+                <button type="button" className="nx-search-clear" onClick={() => setSearch('')} aria-label="Xóa tìm kiếm">
+                  <X size={13} aria-hidden="true" />
+                </button>
+              )}
+            </label>
+
+            <select className="nx-select" value={grade} onChange={(e) => setGrade(e.target.value as any)} aria-label="Khối lớp">
+              <option value="all">Tất cả khối</option>
+              <option value="12">Lớp 12</option>
+              <option value="11">Lớp 11</option>
+              <option value="10">Lớp 10</option>
+            </select>
+
+            <select className="nx-select" value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value as any)} aria-label="Nguồn bài học">
+              <option value="all">Mọi nguồn</option>
+              <option value="imported">Bài quản trị biên soạn</option>
+              <option value="default">Bài mặc định</option>
+            </select>
+
+            {hasFilters && (
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={() => {
+                  setGrade('all');
+                  setSourceFilter('all');
+                  setSearch('');
+                }}
+              >
+                <X size={13} aria-hidden="true" /> Xóa lọc
+              </button>
+            )}
+
+            <span className="tiny muted tabular-nums" style={{ marginLeft: 'auto' }}>
+              {shown.length}/{topics.length} chuyên đề
+            </span>
+          </div>
+
+          {shown.length === 0 ? (
+            <div className="su-card su-empty">Không có chuyên đề nào khớp bộ lọc.</div>
+          ) : (
+            <div className="su-card table-wrap" style={{ padding: 0, overflow: 'hidden' }}>
+              <table className="t" style={{ width: '100%' }}>
+                <thead>
+                  <tr>
+                    <th style={{ width: 92 }}>Khối</th>
+                    <th>Chuyên đề</th>
+                    <th>Bài đang dùng</th>
+                    <th style={{ width: 130 }}>Lịch sử</th>
+                    <th style={{ width: 140, textAlign: 'right' }}>Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {shown.map((t) => (
+                    <tr key={t.code}>
+                      <td className="tabular-nums" style={{ color: 'var(--ink-2)', fontWeight: 600 }}>Lớp {t.grade}</td>
+                      <td className="strong" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 360 }} title={t.name}>
+                        {t.name}
+                      </td>
+                      <td>
+                        {t.imported ? (
+                          <span className="small">
+                            <span style={{ color: 'var(--good)', fontWeight: 600 }}>Đã nhập</span>
+                            <span className="muted tabular-nums">
+                              {' · '}{fmtDateTime(t.imported.updatedAt)}
+                              {t.imported.updatedBy ? ` · ${t.imported.updatedBy}` : ''}
+                              {t.imported.source ? ` · ${t.imported.source.replace(/^Gói nhập: /, '')}` : ''}
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="small muted">Bài mặc định chuẩn GDPT 2018</span>
+                        )}
+                      </td>
+                      <td>
+                        {t.versions > 0 ? (
+                          <button type="button" className="btn ghost sm" onClick={() => setOpen(t)}>
+                            <History size={13} aria-hidden="true" /> {t.versions} bản cũ
+                          </button>
+                        ) : (
+                          <span className="small muted">—</span>
+                        )}
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        {t.imported ? (
+                          <button type="button" className="btn sm" onClick={() => reset(t)}>
+                            <RotateCcw size={13} aria-hidden="true" /> Về mặc định
+                          </button>
+                        ) : (
+                          <button type="button" className="btn ghost sm" onClick={() => go('/nhap-de')}>
+                            Cập nhật
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+
       {open && (
         <LessonHistory
           topic={open}
@@ -117,11 +199,11 @@ export function LessonAdmin() {
 
 function LessonHistory({ topic, onClose, onRestored }: { topic: TopicRow; onClose: () => void; onRestored: () => void }) {
   const { toast } = useApp();
-  const { data, error, loading, reload } = useAsync(() => get<{ versions: Version[] }>(`/api/admin/lessons/${topic.code}/versions`), [topic.code]);
+  const { data, error, loading, reload } = useAsync(() => get<{ versions: Version[] }>(`/api/lessons/${topic.code}/versions`), [topic.code]);
   const restore = async (v: Version) => {
     if (!window.confirm('Dùng lại bản này? Bài đang dùng được cất vào lịch sử.')) return;
     try {
-      await post(`/api/admin/lessons/${topic.code}/restore`, { versionId: v.id });
+      await post(`/api/lessons/${topic.code}/restore`, { versionId: v.id });
       toast('Đã khôi phục bài học.');
       onRestored();
     } catch (e: any) {
@@ -156,7 +238,7 @@ function LessonHistory({ topic, onClose, onRestored }: { topic: TopicRow; onClos
                 </td>
                 <td className="small">{fmtDateTime(v.replacedAt)}</td>
                 <td style={{ textAlign: 'right' }}>
-                  <button className="btn sm" onClick={() => restore(v)}>
+                  <button type="button" className="btn sm" onClick={() => restore(v)}>
                     Dùng lại
                   </button>
                 </td>

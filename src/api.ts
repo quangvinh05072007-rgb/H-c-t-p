@@ -14,13 +14,22 @@ export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn;
 }
 
+let memoryToken: string | null = null;
+
+try {
+  // Dọn khóa phiên cũ trong localStorage (hiện dùng cookie HttpOnly từ máy chủ).
+  localStorage.removeItem('se_session_token');
+} catch {}
+
 export function setSessionToken(token: string | null) {
-  if (token) localStorage.setItem('se_session_token', token);
-  else localStorage.removeItem('se_session_token');
+  memoryToken = token || null;
+  try {
+    localStorage.removeItem('se_session_token');
+  } catch {}
 }
 
 export function getSessionToken(): string | null {
-  return localStorage.getItem('se_session_token');
+  return memoryToken;
 }
 
 export async function api<T = any>(method: string, path: string, body?: unknown, opts: { raw?: Blob | ArrayBuffer; timeoutMs?: number } = {}): Promise<T> {

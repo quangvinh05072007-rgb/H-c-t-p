@@ -17,6 +17,7 @@ import {
 import { get, post } from '../../api';
 import { ErrorBox, fmtDateTime, fmtScore, go, Loading, scoreColor, topicName, useApp, useAsync, useRoute } from '../../ui/kit';
 import { ClassView } from './ClassView';
+import { ClassHeatmapPanel } from '../../ui/teacher/ClassHeatmapPanel';
 import { Assignments, Report } from './Report';
 import { Appeals } from './Appeals';
 import { PeriodicReports } from './PeriodicReports';
@@ -640,7 +641,12 @@ export function ClassWorkspace({
 
             <div className="cls-surface-card">
               {resultTab === 'scores' && <Assignments classId={id} />}
-              {resultTab === 'analysis' && <ClassView id={id} embedded />}
+              {resultTab === 'analysis' && (
+                <div className="stack" style={{ gap: 20 }}>
+                  <ClassHeatmapPanel classId={id} onAssigned={reload} />
+                  <ClassView id={id} embedded />
+                </div>
+              )}
               {resultTab === 'period' && <PeriodicReports classId={id} />}
               {resultTab === 'appeals' && <Appeals classId={id} />}
             </div>
@@ -649,14 +655,14 @@ export function ClassWorkspace({
 
       {/* ANNOUNCEMENTS TAB */}
       {activeTab === 'announcements' && (
-        <AnnouncementsView classId={id} role={user.role} announcements={announcements} onReload={reload} />
+        <AnnouncementsView classId={id} role="teacher" announcements={announcements} onReload={reload} />
       )}
 
       {/* PEOPLE TAB */}
       {activeTab === 'people' && (
         <MembersView
           cls={cls}
-          role={user.role}
+          role="teacher"
           members={students}
           currentUsername={user.username}
           onCopyCode={copyClassCode}
@@ -665,7 +671,7 @@ export function ClassWorkspace({
 
       {/* CLASS INFO TAB */}
       {activeTab === 'info' && (
-        <ClassInfoView cls={cls} role={user.role} onCopyCode={copyClassCode} />
+        <ClassInfoView cls={cls} role="teacher" onCopyCode={copyClassCode} />
       )}
     </div>
   );

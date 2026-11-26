@@ -7,6 +7,8 @@ import { isAnswered, Item, QuestionView, Review } from '../../ui/Question';
 import { ExamScratchpad } from '../../ui/ExamScratchpad';
 import { ImageZoomModal } from '../../ui/ImageZoomModal';
 import { ExamShortcutsModal } from '../../ui/ExamShortcutsModal';
+import { ResultPage } from './Result';
+import { AnswerReviewRoom } from './AnswerReviewRoom';
 
 type Attempt = {
   id: number;
@@ -83,6 +85,8 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
   const [eliminations, setEliminations] = useState<Record<number, number[]>>({});
   const [tabSwitchCount, setTabSwitchCount] = useState<number>(0);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [submittedView, setSubmittedView] = useState<'summary' | 'answers' | null>(null);
+  const [submittedKind, setSubmittedKind] = useState<'assignment' | 'practice'>('practice');
 
   const offset = useRef(0); // giờ máy chủ - giờ máy
   const version = useRef(0);
@@ -101,7 +105,8 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
       .then((a) => {
         if (a.status !== 'in_progress') {
           finished.current = true;
-          go(`/ket-qua/${a.id}`);
+          setSubmittedKind(a.kind);
+          setSubmittedView('summary');
           return;
         }
         offset.current = a.serverNow - Date.now();
@@ -141,7 +146,8 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
       if (r.closed) {
         finished.current = true;
         toast(r.late ? 'Đã hết giờ. Bài được chốt bằng bản lưu đúng hạn; phần làm khi mất mạng được gửi để giáo viên xem xét.' : 'Đã hết giờ. Bài được chốt bằng bản lưu cuối.');
-        go(`/ket-qua/${att.id}`);
+        setSubmittedKind(att.kind);
+        setSubmittedView('summary');
         return;
       }
       serverVersion.current = Math.max(serverVersion.current, r.version);
@@ -294,7 +300,11 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
           } catch {
             /* bỏ qua */
           }
-          go(`/ket-qua/${att.id}`);
+          setSubmitting(false);
+          setConfirm(false);
+          setSubmittedKind(att.kind);
+          setSubmittedView('summary');
+          window.scrollTo(0, 0);
           return;
         } catch (e: any) {
           if (e.status && e.status !== 0 && e.status < 500) {
@@ -373,6 +383,22 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [cur, att, checks, responses]);
 
+  if (submittedView === 'answers') {
+    return <AnswerReviewRoom attemptId={attemptId} onBack={() => setSubmittedView('summary')} />;
+  }
+  if (submittedView === 'summary') {
+    const backTarget = submittedKind === 'assignment' ? '/lop-hoc' : '/luyen-tap';
+    const backText = submittedKind === 'assignment' ? 'Quay lại Lớp học' : 'Quay lại Luyện đề';
+    return (
+      <ResultPage
+        attemptId={attemptId}
+        embedded
+        backLabel={backText}
+        onBack={() => go(backTarget)}
+        onViewAnswers={() => setSubmittedView('answers')}
+      />
+    );
+  }
   if (error) return <ErrorBox error={error} />;
   if (!att) return <Loading text="Đang mở bài…" />;
   const it = att.items[cur];

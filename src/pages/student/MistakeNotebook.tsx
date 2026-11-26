@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeft, Check, ChevronDown, Lightbulb, PenLine, RotateCcw, Search, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, BookOpen, Check, ChevronDown, Clock, Lightbulb, PenLine, RotateCcw, Search, TriangleAlert, X } from 'lucide-react';
 import { get, post } from '../../api';
 import { ErrorBox, go, Loading, useApp, useAsync } from '../../ui/kit';
 import { MathText } from '../../ui/MathText';
+import { StudentLearnHubTabs } from '../../ui/HubSwitchers';
 
 interface MistakeItem {
   qid: number;
@@ -184,58 +185,91 @@ export function MistakeNotebook() {
 
   return (
     <div className="su-page">
-      <header className="su-head">
-        <div>
-          <button type="button" className="su-link" onClick={() => go('/luyen-tap')} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginBottom: 4 }}>
-            <ArrowLeft size={14} aria-hidden="true" /> Đề thi
-          </button>
-          <h1>Sổ tay lỗi sai</h1>
-          <p className="su-sub">Câu làm sai được hẹn ôn lại theo lịch, trả lời đúng nhiều lần sẽ tự rời sổ.</p>
+      <header className="nx-header">
+        <div className="nx-header-main">
+          <h1>Sổ tay lỗi sai (SRS)</h1>
+          <p className="nx-header-sub">
+            Câu làm sai được hẹn ôn lại theo chu kỳ ghi nhớ ngắt quãng; trả lời đúng nhiều lần sẽ tự rời sổ.
+          </p>
         </div>
-        <button type="button" className="btn primary" disabled={startingPractice || mistakes.length === 0} onClick={() => startExam()}>
-          <RotateCcw size={15} aria-hidden="true" />
-          {dueCount > 0 ? `Ôn ${examCount} câu đến hạn` : `Làm đề ôn ${examCount} câu`}
-        </button>
+        <div className="nx-header-actions">
+          <button type="button" className="btn primary" disabled={startingPractice || mistakes.length === 0} onClick={() => startExam()}>
+            <RotateCcw size={15} aria-hidden="true" />
+            {dueCount > 0 ? `Ôn ${examCount} câu đến hạn` : `Làm đề ôn ${examCount} câu`}
+          </button>
+        </div>
       </header>
 
-      <div className="su-stats" aria-label="Tổng quan sổ tay">
-        <span className="su-stat">Đang lưu <b>{mistakes.length}</b> câu</span>
-        <span className={`su-stat ${dueCount > 0 ? 'is-warn' : 'is-good'}`}>Cần ôn hôm nay <b>{dueCount}</b></span>
-        <span className="su-stat">Có ghi chú <b>{notedCount}</b></span>
-        {topWeak && (
-          <span className="su-stat" title="Chuyên đề sai nhiều nhất">
-            Hay sai nhất <b style={{ fontSize: 13 }}>{topWeak.name}</b>
-          </span>
-        )}
-      </div>
+      <StudentLearnHubTabs active="mistakes" />
 
-      <div className="su-filterbar">
-        <div className="su-pills" role="group" aria-label="Lọc câu sai">
-          {filters
-            .filter(([key, , n]) => key === 'all' || n > 0 || filterMode === key)
-            .map(([key, label, n]) => (
-              <button key={key} type="button" aria-pressed={filterMode === key} className={`su-pill ${filterMode === key ? 'on' : ''}`} onClick={() => setFilterMode(key)}>
-                {label} {n}
-              </button>
+      <section className="nx-stats-strip" aria-label="Tổng quan sổ tay">
+        <div className="nx-stat-item">
+          <span className="nx-stat-label">Đang lưu trong sổ</span>
+          <span className="nx-stat-val">{mistakes.length}</span>
+          <span className="nx-stat-sub">Câu cần củng cố</span>
+        </div>
+        <div className="nx-stat-item">
+          <span className="nx-stat-label">Cần ôn hôm nay</span>
+          <span className="nx-stat-val" style={{ color: dueCount > 0 ? 'var(--warn)' : 'var(--good)' }}>{dueCount}</span>
+          <span className="nx-stat-sub">{dueCount > 0 ? 'Đến hạn SRS' : 'Đã hoàn thành'}</span>
+        </div>
+        <div className="nx-stat-item">
+          <span className="nx-stat-label">Có ghi chú cá nhân</span>
+          <span className="nx-stat-val">{notedCount}</span>
+          <span className="nx-stat-sub">Tự rút kinh nghiệm</span>
+        </div>
+        <div className="nx-stat-item">
+          <span className="nx-stat-label">Hay sai nhất</span>
+          <span className="nx-stat-val" style={{ fontSize: 15, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}>
+            {topWeak ? topWeak.name : '—'}
+          </span>
+          <span className="nx-stat-sub">{topWeak ? `${topWeak.wrongCount} lỗi ghi nhận` : 'Chưa có dữ liệu'}</span>
+        </div>
+      </section>
+
+      <div className="nx-filter-bar" role="search" aria-label="Lọc câu sai">
+        <label className="nx-search-wrap">
+          <Search size={14} aria-hidden="true" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Tìm câu, ghi chú…"
+            aria-label="Tìm câu sai"
+          />
+          {searchQuery && (
+            <button type="button" className="nx-search-clear" onClick={() => setSearchQuery('')} aria-label="Xóa tìm kiếm">
+              <X size={13} aria-hidden="true" />
+            </button>
+          )}
+        </label>
+
+        <select className="nx-select" value={filterMode} onChange={(e) => setFilterMode(e.target.value as FilterMode)} aria-label="Phân loại lỗi">
+          {filters.map(([key, label, n]) => (
+            <option key={key} value={key}>
+              {label} ({n})
+            </option>
+          ))}
+        </select>
+
+        {topics.length > 0 && (
+          <select className="nx-select" value={selectedTopic} onChange={(e) => setSelectedTopic(e.target.value)} aria-label="Lọc theo chuyên đề">
+            <option value="all">Mọi chuyên đề</option>
+            {topics.map(([code, name]) => (
+              <option key={code} value={code}>{name}</option>
             ))}
-        </div>
-        <span className="su-grow" />
-        <div className="su-filter-tools">
-          {topics.length > 1 && (
-            <select className="su-select" value={selectedTopic} onChange={(e) => setSelectedTopic(e.target.value)} aria-label="Lọc theo chuyên đề">
-              <option value="all">Mọi chuyên đề</option>
-              {topics.map(([code, name]) => (
-                <option key={code} value={code}>{name}</option>
-              ))}
-            </select>
-          )}
-          {mistakes.length > 8 && (
-            <label style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-              <Search size={14} aria-hidden="true" style={{ position: 'absolute', left: 10, color: 'var(--ink-3)' }} />
-              <input type="search" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Tìm câu, ghi chú…" aria-label="Tìm câu sai" style={{ paddingLeft: 30, width: 180, minHeight: 32 }} />
-            </label>
-          )}
-        </div>
+          </select>
+        )}
+
+        {(filterMode !== 'all' || selectedTopic !== 'all' || searchQuery.trim()) && (
+          <button type="button" className="btn ghost sm" onClick={resetFilters}>
+            <X size={13} aria-hidden="true" /> Xóa lọc
+          </button>
+        )}
+
+        <span className="tiny muted tabular-nums" style={{ marginLeft: 'auto' }}>
+          {filtered.length}/{mistakes.length} câu
+        </span>
       </div>
 
       {filtered.length === 0 ? (
@@ -351,7 +385,7 @@ export function MistakeNotebook() {
                           />
                           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
                             <button type="button" className="btn sm" onClick={() => setEditingQid(null)} disabled={savingNote}>Hủy</button>
-                            <button type="button" className="btn sm primary" onClick={() => saveNote(item.qid)} disabled={savingNote}>
+                            <button type="button" className="btn sm good" onClick={() => saveNote(item.qid)} disabled={savingNote}>
                               {savingNote ? 'Đang lưu…' : 'Lưu ghi chú'}
                             </button>
                           </div>
@@ -385,7 +419,7 @@ export function MistakeNotebook() {
                         <span className="su-row-meta" style={{ margin: 0 }} title="Trả lời đúng khi ôn sẽ lên hộp cao hơn và giãn lịch ôn">
                           Hộp {item.box}/5 · Mức {LEVEL_LABELS[item.level] ?? item.level}
                         </span>
-                        <button type="button" className="btn sm primary" onClick={() => markMastered(item.qid)}>
+                        <button type="button" className="btn sm good" onClick={() => markMastered(item.qid)}>
                           <Check size={13} aria-hidden="true" /> Đã thuộc
                         </button>
                       </div>

@@ -1,8 +1,9 @@
-// Gắn nhãn tự động: chuyên đề + mức độ, bằng từ khóa có trọng số. Trả về độ tin cậy để giáo viên biết câu nào cần xem kỹ.
-import { TOPICS } from './topics.mjs';
+// Gắn nhãn tự động 4 tầng: chuyên đề + dạng bài chuẩn + mức độ, bằng từ khóa có trọng số.
+// Trả về độ tin cậy để giáo viên biết câu nào cần rà soát kỹ.
+import { TOPICS, getTopicForms } from './topics.mjs';
 
 export function stripDiacritics(s) {
-  return s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D');
+  return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D');
 }
 
 function norm(s) {
@@ -84,6 +85,37 @@ export function classifyTopic(text) {
   };
 }
 
+/** Gắn nhãn Dạng bài chuẩn (Tầng 4) trong phạm vi một chuyên đề. */
+export function classifyForm(text, topicCode) {
+  if (!topicCode) return { form: null, formName: null, formConfidence: 0 };
+  const forms = getTopicForms(topicCode);
+  if (!forms.length) return { form: null, formName: null, formConfidence: 0 };
+  const t = norm(text);
+  const tPlain = stripDiacritics(t);
+  const scored = [];
+  for (const f of forms) {
+    let s = 0;
+    for (const kw of f.keywords ?? []) {
+      const k = norm(kw);
+      const hit = k.startsWith('\\') || /[^a-z0-9 ]/.test(stripDiacritics(k)) || k.length < 8
+        ? t.includes(k)
+        : t.includes(k) || tPlain.includes(stripDiacritics(k));
+      if (hit) s += k.length >= 12 ? 3 : k.length >= 7 ? 2 : 1;
+    }
+    if (s > 0) scored.push({ form: f, s });
+  }
+  if (!scored.length) return { form: null, formName: null, formConfidence: 0 };
+  scored.sort((a, b) => b.s - a.s);
+  const best = scored[0];
+  const total = scored.reduce((acc, x) => acc + x.s, 0);
+  const conf = Math.min(0.92, (best.s / total) * Math.min(1, best.s / 3) + (scored.length === 1 ? 0.15 : 0));
+  return {
+    form: best.form.code,
+    formName: best.form.name,
+    formConfidence: Math.round(conf * 100) / 100,
+  };
+}
+
 const LEVEL3 = ['thực tế', 'chi phí', 'lợi nhuận', 'doanh thu', 'tiết kiệm', 'tối thiểu', 'tối đa', 'lớn nhất có thể', 'nhỏ nhất có thể', 'bể nước', 'thùng', 'mét', 'km', 'triệu đồng', 'lãi suất', 'người ta', 'công ty', 'nhà máy', 'tối ưu', 'mô hình'];
 const LEVEL1 = ['khẳng định nào sau đây đúng', 'mệnh đề nào sau đây đúng', 'công thức nào', 'tập xác định', 'định nghĩa', 'là bao nhiêu', 'bằng bao nhiêu', 'nào dưới đây', 'cho bảng biến thiên'];
 
@@ -102,5 +134,14 @@ export function classifyLevel(text) {
 
 export function classifyQuestion(q) {
   const text = [q.stem, ...(q.options ?? [])].join(' ');
-  return { ...classifyTopic(text), ...(() => { const l = classifyLevel(q.stem ?? ''); return { level: l.level, levelConfidence: l.confidence }; })() };
+  const topicRes = classifyTopic(text);
+  const targetTopic = q.topic || topicRes.topic;
+  const formRes = classifyForm(text, targetTopic);
+  const levelRes = classifyLevel(q.stem ?? '');
+  return {
+    ...topicRes,
+    ...formRes,
+    level: levelRes.level,
+    levelConfidence: levelRes.confidence,
+  };
 }
