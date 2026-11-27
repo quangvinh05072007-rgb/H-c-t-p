@@ -5,80 +5,82 @@
    ========================================================================== */
 
 :root {
-  --font-sans: 'Be Vietnam Pro', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-heading: 'Plus Jakarta Sans', 'Be Vietnam Pro', sans-serif;
+  --font-sans: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-heading: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --sidebar-w: 248px;
   --sidebar-w-collapsed: 68px;
-  --sidebar-bg: #0f172a;
-  --sidebar-hover: rgba(255, 255, 255, 0.08);
-  --sidebar-active: rgba(59, 130, 246, 0.22);
-  --sidebar-active-text: #ffffff;
-  --sidebar-text: #94a3b8;
+  --sidebar-bg: #f3f2ee;
+  --sidebar-hover: #eae8e2;
+  --sidebar-active: #ffffff;
+  --sidebar-active-text: #18181b;
+  --sidebar-text: #57534e;
   --topbar-h: 56px;
 
-  /* Theme tokens - Light mode (Cobalt & Obsidian Academic Studio) */
-  --bg: #f4f6fa;
+  /* Theme tokens - Light mode (Modern Academic Atelier — Alabaster & Forest-Teal) */
+  --bg: #f8f8f6;
   --surface: #ffffff;
-  --surface-subtle: #eff3f8;
-  --surface-hover: #e5ebf3;
-  --line: #e2e8f0;
-  --line-subtle: #edf1f7;
-  --ink: #0f172a;
-  --ink-2: #334155;
-  --ink-3: #64748b;
-  --ink-muted: #94a3b8;
-  --primary: #1d4ed8;
-  --primary-hover: #1e40af;
-  --primary-soft: #eff6ff;
-  --primary-subtle: #f5f9ff;
+  --surface-subtle: #f3f2ee;
+  --surface-hover: #eae8e2;
+  --line: #e5e3dc;
+  --line-subtle: #efede8;
+  --ink: #18181b;
+  --ink-2: #3f3f46;
+  --ink-3: #64625d;
+  --ink-muted: #8a8780;
+  --primary: #0f766e;
+  --primary-hover: #115e59;
+  --primary-soft: #eaf6f4;
+  --primary-subtle: #f4faf9;
   --purple: #6d28d9;
   --purple-soft: #f5f3ff;
-  --gradient-primary: linear-gradient(135deg, #1d4ed8 0%, #1e3a8a 100%);
-  --gradient-accent: linear-gradient(135deg, #1d4ed8 0%, #0f172a 100%);
+  --gradient-primary: linear-gradient(135deg, #0f766e 0%, #115e59 100%);
+  --gradient-accent: linear-gradient(135deg, #0f766e 0%, #18181b 100%);
   --good: #15803d;
-  --good-soft: #eefbf3;
+  --good-soft: #eefaf2;
   --warn: #b45309;
-  --warn-soft: #fef7e6;
+  --warn-soft: #fef8e7;
   --bad: #be123c;
   --bad-soft: #fff1f2;
   --radius: 10px;
   --radius-sm: 6px;
-  --shadow-sm: 0 1px 2px 0 rgba(15, 23, 42, 0.04);
-  --shadow: 0 2px 8px -2px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-sm: 0 1px 2px 0 rgba(24, 24, 27, 0.04);
+  --shadow: 0 4px 14px -4px rgba(24, 24, 27, 0.07), 0 1px 2px rgba(24, 24, 27, 0.04);
 }
 
-/* Theme tokens - Dark mode (Deep Obsidian High-Contrast Studio) */
+/* Theme tokens - Dark mode (Neutral Obsidian & Sea-Teal Studio) */
 [data-theme='dark'],
 :root[data-theme='dark'] {
-  --sidebar-bg: #080d18;
-  --sidebar-hover: rgba(255, 255, 255, 0.07);
-  --sidebar-text: #94a3b8;
-  --bg: #0b1120;
-  --surface: #111827;
-  --surface-subtle: #182235;
-  --surface-hover: #1f2d45;
-  --line: #23314c;
-  --line-subtle: #1b273d;
-  --ink: #f1f5f9;
-  --ink-2: #cbd5e1;
-  --ink-3: #94a3b8;
-  --ink-muted: #64748b;
-  --primary: #3b82f6;
-  --primary-hover: #60a5fa;
-  --primary-soft: rgba(59, 130, 246, 0.18);
-  --primary-subtle: rgba(59, 130, 246, 0.09);
+  --sidebar-bg: #151518;
+  --sidebar-hover: rgba(255, 255, 255, 0.06);
+  --sidebar-active: #222228;
+  --sidebar-active-text: #f4f4f5;
+  --sidebar-text: #a1a1aa;
+  --bg: #111113;
+  --surface: #19191d;
+  --surface-subtle: #222228;
+  --surface-hover: #2a2a32;
+  --line: #282830;
+  --line-subtle: #202027;
+  --ink: #f4f4f5;
+  --ink-2: #d4d4d8;
+  --ink-3: #9b9ba6;
+  --ink-muted: #71717a;
+  --primary: #14b8a6;
+  --primary-hover: #2dd4bf;
+  --primary-soft: rgba(20, 184, 166, 0.15);
+  --primary-subtle: rgba(20, 184, 166, 0.08);
   --purple: #a78bfa;
-  --purple-soft: rgba(167, 139, 250, 0.16);
-  --gradient-primary: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
-  --gradient-accent: linear-gradient(135deg, #3b82f6 0%, #0f172a 100%);
-  --good: #34d399;
-  --good-soft: rgba(52, 211, 153, 0.16);
-  --warn: #fbbf24;
-  --warn-soft: rgba(251, 191, 36, 0.16);
+  --purple-soft: rgba(167, 139, 250, 0.15);
+  --gradient-primary: linear-gradient(135deg, #0d9488 0%, #0f766e 100%);
+  --gradient-accent: linear-gradient(135deg, #14b8a6 0%, #18181b 100%);
+  --good: #22c55e;
+  --good-soft: rgba(34, 197, 94, 0.14);
+  --warn: #f59e0b;
+  --warn-soft: rgba(245, 158, 11, 0.15);
   --bad: #fb7185;
-  --bad-soft: rgba(251, 113, 133, 0.16);
-  --shadow-sm: 0 1px 3px 0 rgba(0, 0, 0, 0.45);
-  --shadow: 0 4px 16px -2px rgba(0, 0, 0, 0.55), 0 2px 6px -1px rgba(0, 0, 0, 0.35);
+  --bad-soft: rgba(251, 113, 133, 0.15);
+  --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.38);
+  --shadow: 0 6px 18px -2px rgba(0, 0, 0, 0.45), 0 2px 6px -1px rgba(0, 0, 0, 0.3);
 }
 
 /* ---------------- Global App Shell ---------------- */

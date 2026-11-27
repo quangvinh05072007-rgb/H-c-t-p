@@ -1,44 +1,50 @@
 /* ==========================================================================
-   SmartExam Navigation Shell — Obsidian Ink Rail + Royal Cobalt Active States
+   SmartExam Navigation Shell — Unified Editorial Atelier Rail (Light & Dark)
    ========================================================================== */
 
 :root {
-  --nav-bg: #0f172a;
+  --nav-bg: #f3f2ee;
   --nav-surface: #ffffff;
-  --nav-soft: rgba(59, 130, 246, 0.22);
-  --nav-hover: rgba(255, 255, 255, 0.08);
-  --nav-primary: #ffffff;
-  --nav-accent: #60a5fa;
-  --nav-ink: #f8fafc;
-  --nav-muted: #94a3b8;
-  --nav-border: rgba(255, 255, 255, 0.09);
-  --nav-pop-ink: #0f172a;
-  --nav-pop-muted: #64748b;
-  --nav-pop-hover: #eff6ff;
-  --nav-pop-border: #e2e8f0;
-  --nav-shadow: 0 16px 36px -8px rgba(15, 23, 42, 0.28), 0 4px 12px rgba(15, 23, 42, 0.12);
+  --nav-soft: #e6f4f1;
+  --nav-hover: #eae8e2;
+  --nav-primary: #0f766e;
+  --nav-accent: #0f766e;
+  --nav-ink: #18181b;
+  --nav-muted: #57534e;
+  --nav-border: #e5e3dc;
+  --nav-active-bg: #ffffff;
+  --nav-active-border: #e2e0d8;
+  --nav-active-shadow: 0 1px 2px rgba(24, 24, 27, 0.05);
+  --nav-pop-ink: #18181b;
+  --nav-pop-muted: #57534e;
+  --nav-pop-hover: #f3f2ee;
+  --nav-pop-border: #e5e3dc;
+  --nav-shadow: 0 14px 32px -8px rgba(24, 24, 27, 0.14), 0 4px 10px rgba(24, 24, 27, 0.06);
 }
 
 [data-theme='dark'] {
-  --nav-bg: #080d18;
-  --nav-surface: #131d31;
-  --nav-soft: rgba(59, 130, 246, 0.24);
-  --nav-hover: rgba(255, 255, 255, 0.07);
-  --nav-primary: #ffffff;
-  --nav-accent: #60a5fa;
-  --nav-ink: #f8fafc;
-  --nav-muted: #94a3b8;
-  --nav-border: rgba(255, 255, 255, 0.08);
-  --nav-pop-ink: #f1f5f9;
-  --nav-pop-muted: #94a3b8;
-  --nav-pop-hover: rgba(59, 130, 246, 0.16);
-  --nav-pop-border: #24324a;
+  --nav-bg: #151518;
+  --nav-surface: #1d1d22;
+  --nav-soft: rgba(20, 184, 166, 0.15);
+  --nav-hover: rgba(255, 255, 255, 0.06);
+  --nav-primary: #2dd4bf;
+  --nav-accent: #2dd4bf;
+  --nav-ink: #f4f4f5;
+  --nav-muted: #a1a1aa;
+  --nav-border: #25252b;
+  --nav-active-bg: #222228;
+  --nav-active-border: #303038;
+  --nav-active-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --nav-pop-ink: #f4f4f5;
+  --nav-pop-muted: #a1a1aa;
+  --nav-pop-hover: rgba(255, 255, 255, 0.07);
+  --nav-pop-border: #2c2c34;
   --nav-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
 }
 
-/* High-Contrast Deep Slate-Indigo Sidebar Rail */
+/* Harmonious Editorial Sidebar Rail */
 .workspace-app > .sidebar {
-  background: linear-gradient(180deg, #0b1120 0%, #0f172a 55%, #111b31 100%);
+  background: var(--nav-bg);
   border-right: 1px solid var(--nav-border);
   color: var(--nav-ink);
   overflow: visible;
@@ -47,18 +53,19 @@
 
 .workspace-app > .sidebar .brand,
 .workspace-app > .sidebar .brand-title {
-  color: #ffffff;
+  color: var(--nav-ink);
   letter-spacing: -0.02em;
+  font-weight: 700;
 }
 
 .workspace-app > .sidebar .sidebar-collapse-toggle {
   color: var(--nav-muted);
-  background: rgba(255, 255, 255, 0.05);
-  border-color: rgba(255, 255, 255, 0.1);
+  background: transparent;
+  border-color: var(--nav-border);
 }
 .workspace-app > .sidebar .sidebar-collapse-toggle:hover {
-  color: #ffffff;
-  background: rgba(255, 255, 255, 0.12);
+  color: var(--nav-ink);
+  background: var(--nav-hover);
 }
 
 /* Align mobile/tablet breakpoint with styles.css (900px) so sidebar and tabbar never overlap */
@@ -90,15 +97,15 @@
 }
 
 .workspace-app > .sidebar .sidebar-nav-list {
-  gap: 4px;
+  gap: 3px;
 }
 
 .sidebar-section-label {
   padding: 12px 11px 4px;
   font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  color: #64748b;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--nav-muted);
   text-transform: uppercase;
 }
 .workspace-app > .sidebar.collapsed .sidebar-section-label {
@@ -117,8 +124,8 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  border-radius: 10px;
-  transition: background-color 0.16s ease, box-shadow 0.16s ease;
+  border-radius: 9px;
+  transition: background-color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .nav-item-row:hover {
@@ -126,19 +133,12 @@
 }
 
 .nav-item-row.is-active {
-  background: linear-gradient(90deg, rgba(59, 130, 246, 0.24) 0%, rgba(59, 130, 246, 0.1) 100%);
-  box-shadow: inset 0 0 0 1px rgba(96, 165, 250, 0.28);
+  background: var(--nav-active-bg);
+  box-shadow: inset 0 0 0 1px var(--nav-active-border), var(--nav-active-shadow);
 }
 
 .nav-item-row.is-active::before {
-  content: '';
-  position: absolute;
-  left: -2px;
-  top: 9px;
-  bottom: 9px;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: #60a5fa;
+  display: none;
 }
 
 .workspace-app .sidebar a.nav.nav-primary-link,
@@ -148,20 +148,20 @@
   gap: 10px;
   flex: 1;
   min-width: 0;
-  height: 40px;
-  min-height: 40px;
+  height: 38px;
+  min-height: 38px;
   padding: 0 11px;
-  border-radius: 10px;
+  border-radius: 9px;
   background: transparent;
   color: var(--nav-muted);
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 500;
   text-decoration: none;
   border: none;
   cursor: pointer;
   text-align: left;
   font-family: inherit;
-  transition: color 0.15s ease, background-color 0.15s ease;
+  transition: color 0.14s ease, background-color 0.14s ease;
 }
 
 .workspace-app .sidebar.collapsed a.nav.nav-primary-link,
@@ -173,28 +173,28 @@
 
 .workspace-app .sidebar a.nav.nav-primary-link svg,
 .workspace-app .sidebar button.nav.nav-primary-link svg {
-  width: 18px;
-  height: 18px;
+  width: 17px;
+  height: 17px;
   flex-shrink: 0;
   color: var(--nav-muted);
-  transition: color 0.15s ease;
+  transition: color 0.14s ease;
 }
 
 .nav-item-row:hover a.nav.nav-primary-link,
 .nav-item-row:hover button.nav.nav-primary-link {
   background: transparent;
-  color: #ffffff;
+  color: var(--nav-ink);
 }
 
 .nav-item-row:hover a.nav.nav-primary-link svg,
 .nav-item-row:hover button.nav.nav-primary-link svg {
-  color: #e2e8f0;
+  color: var(--nav-ink);
 }
 
 .nav-item-row.is-active a.nav.nav-primary-link,
 .nav-item-row.is-active button.nav.nav-primary-link {
   background: transparent !important;
-  color: #ffffff;
+  color: var(--nav-ink);
   font-weight: 600;
 }
 
@@ -204,16 +204,16 @@
 }
 
 .workspace-app > .sidebar .sidebar-footer-account {
-  color: #f8fafc;
+  color: var(--nav-ink);
 }
 .workspace-app > .sidebar .sidebar-footer-account:hover,
 .workspace-app > .sidebar .sidebar-footer-account.is-active {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--nav-hover);
 }
 .workspace-app > .sidebar .workspace-avatar {
-  background: rgba(59, 130, 246, 0.25);
-  color: #93c5fd;
-  border: 1px solid rgba(96, 165, 250, 0.35);
+  background: var(--nav-soft);
+  color: var(--nav-primary);
+  border: 1px solid color-mix(in srgb, var(--nav-primary) 24%, transparent);
 }
 
 .nav-inline-chevron {
@@ -240,12 +240,12 @@
   color: var(--nav-muted);
   cursor: pointer;
   flex-shrink: 0;
-  transition: background-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+  transition: background-color 0.14s ease, color 0.14s ease, transform 0.14s ease;
 }
 
 .nav-chevron-btn:hover {
-  background: rgba(255, 255, 255, 0.12);
-  color: #ffffff;
+  background: var(--nav-hover);
+  color: var(--nav-ink);
 }
 
 .nav-chevron-btn svg {
@@ -266,7 +266,7 @@
   gap: 2px;
   margin: 2px 0 4px 19px;
   padding-left: 11px;
-  border-left: 1px solid rgba(148, 163, 184, 0.2);
+  border-left: 1px solid var(--nav-border);
 }
 
 .nav-sub-link {
@@ -295,13 +295,14 @@
 
 .nav-sub-link:hover {
   background: var(--nav-hover);
-  color: #f8fafc;
+  color: var(--nav-ink);
 }
 
 .nav-sub-link.is-active {
-  background: rgba(59, 130, 246, 0.18);
-  color: #ffffff;
+  background: var(--nav-active-bg);
+  color: var(--nav-ink);
   font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--nav-active-border);
 }
 
 .nav-sub-link.is-active svg {

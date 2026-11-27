@@ -319,12 +319,12 @@ export function AzotaLogo({ size = 32 }: { size?: number }) {
     <svg width={size} height={size} viewBox="0 0 36 36" fill="none" aria-hidden="true" style={{ flexShrink: 0 }}>
       <rect width="36" height="36" rx="9" fill="url(#azotaGrad)" />
       <path d="M8 27L28 9L19 28L15 20L8 27Z" fill="#ffffff" />
-      <path d="M19 28L15 20L28 9L19 28Z" fill="#dbeafe" opacity="0.92" />
-      <path d="M28 9L15 20L17 12L28 9Z" fill="#93c5fd" opacity="0.95" />
+      <path d="M19 28L15 20L28 9L19 28Z" fill="#ccfbf1" opacity="0.92" />
+      <path d="M28 9L15 20L17 12L28 9Z" fill="#5eead4" opacity="0.95" />
       <defs>
         <linearGradient id="azotaGrad" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#2563eb" />
-          <stop offset="1" stopColor="#1e3a8a" />
+          <stop stopColor="#0f766e" />
+          <stop offset="1" stopColor="#134e4a" />
         </linearGradient>
       </defs>
     </svg>
