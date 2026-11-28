@@ -23,6 +23,7 @@ after(() => {
 
 async function login(username, b = base) {
   const r = await fetch(b + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username, password: SAMPLE_PASSWORD }) });
+  assert.equal(r.status, 200, `Login failed for ${username}`);
   const cookie = r.headers.get('set-cookie').split(';')[0];
   return async (method, p, body, raw) => {
     const x = await fetch(b + p, { method, headers: { cookie, 'content-type': raw ? 'application/octet-stream' : 'application/json', 'x-smartexam': '1' }, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)) });
@@ -57,7 +58,7 @@ test('Đề lưu theo bảng đề–câu và mã đề; nội dung câu không 
 });
 
 test('Sửa câu sau khi ra đề: đề cũ giữ nội dung cũ, tra ngược báo đề dùng nội dung cũ', async () => {
-  const admin = await login('quanly');
+  const admin = await login('admin');
   const q = (await admin('POST', '/api/questions', { type: 'mcq', stem: 'Câu tra ngược bản 1', options: ['1', '2', '3', '4'], answer: 0, topic: 'T11.DAOHAM', level: 1 })).data.id;
   await admin('POST', '/api/questions/approve', { ids: [q] });
   const e1 = (await admin('POST', '/api/exams', { title: 'Đề có câu tra ngược', items: [{ qid: q }] })).data.id;
@@ -79,7 +80,7 @@ test('Sửa câu sau khi ra đề: đề cũ giữ nội dung cũ, tra ngược 
 });
 
 test('Nhập gói kèm đề gốc: lưu file, tải lại được, không lưu trùng, chỉ trong trường', async () => {
-  const admin = await login('quanly');
+  const admin = await login('admin');
   const pdf = Buffer.from('%PDF-1.4\n% đề gốc thử\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF');
   const mk = async (title) => {
     const zip = new JSZip();
