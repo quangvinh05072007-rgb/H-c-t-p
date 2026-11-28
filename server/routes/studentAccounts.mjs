@@ -23,7 +23,9 @@ export function registerStudentAccountRoutes(ctx) {
   function ownedClass(user, id) {
     const classId = Number(id);
     if (!Number.isSafeInteger(classId) || !teacherClassIds(user).includes(classId)) fail(403, 'Bạn không phụ trách lớp này.');
-    return db.get('SELECT id, name FROM classes WHERE id = ? AND school_id = ?', classId, user.school_id);
+    const cls = db.get('SELECT id, name, archived_at FROM classes WHERE id = ? AND school_id = ?', classId, user.school_id);
+    if (cls?.archived_at) fail(409, 'Lớp đã lưu trữ. Mở lại lớp để cấp tài khoản.');
+    return cls;
   }
 
   function checkRate(user) {
