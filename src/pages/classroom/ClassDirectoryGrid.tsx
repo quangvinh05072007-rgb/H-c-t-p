@@ -196,6 +196,7 @@ export function ClassDirectoryGrid({
             </button>
           )}
 
+          {role === 'teacher' && <a className="btn" href="#/bao-cao">Báo cáo định kỳ</a>}
           {role !== 'student' && onCreateClass && (
             <button
               type="button"

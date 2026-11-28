@@ -242,6 +242,7 @@ export function App() {
 
   // Teacher 3 focused pillars: Tổng quan · Lớp học · Kho đề & Ra bài
   const isTeacherClassesActive = pathMatchesAny(path, [
+    '/bao-cao',
     '/lop-hoc', '/lop', '/danh-sach-lop', '/tat-ca-lop', '/hoc-sinh',
     '/bai-giao', '/bai-tap', '/bai-lam', '/khieu-nai', '/tien-bo',
   ]);
@@ -283,15 +284,6 @@ export function App() {
           { path: '/thu-vien', label: 'Kho đề', icon: FolderOpen, active: isTeacherExamsActive },
         ];
 
-  // Only list truly standalone tools not already represented as hub tabs in primary pages
-  const secondaryNavItems =
-    user.role === 'teacher'
-      ? [
-          { path: '/bao-cao', label: 'Báo cáo định kỳ', icon: BarChart3, active: pathMatchesAny(path, ['/bao-cao']) },
-          { path: '/cham-phieu', label: 'Chấm phiếu OMR', icon: ClipboardList, active: pathMatchesAny(path, ['/cham-phieu']) },
-        ]
-      : [];
-
   const utilitySubItems: SubItem[] = [
     { path: '/tai-khoan', label: 'Hồ sơ & Tài khoản', icon: UserIcon },
     ...(user.role === 'admin'
@@ -301,10 +293,7 @@ export function App() {
           { path: '/can-sua', label: 'Câu hỏi cần sửa', icon: ListChecks },
         ]
       : user.role === 'teacher'
-      ? [
-          { path: '/bao-cao', label: 'Báo cáo định kỳ', icon: BarChart3 },
-          { path: '/cham-phieu', label: 'Chấm phiếu OMR', icon: ClipboardList },
-        ]
+      ? []
       : [
           { path: '/khieu-nai', label: 'Khiếu nại điểm', icon: ListChecks },
         ]),
@@ -436,31 +425,6 @@ export function App() {
                 );
               })}
 
-              {secondaryNavItems.length > 0 && (
-                <>
-                  {!sidebarCollapsed && <div className="sidebar-section-label">Công cụ</div>}
-                  {sidebarCollapsed && <div className="sidebar-mini-divider" />}
-                  {secondaryNavItems.map((item) => {
-                    const IconComp = item.icon;
-                    return (
-                      <div key={item.path} className="nav-item-group">
-                        <div className={`nav-item-row ${item.active ? 'is-active' : ''}`}>
-                          <a
-                            href={`#${item.path}`}
-                            aria-label={item.label}
-                            title={sidebarCollapsed ? item.label : undefined}
-                            aria-current={item.active ? 'page' : undefined}
-                            className="nav nav-primary-link"
-                          >
-                            <IconComp size={15} strokeWidth={1.75} />
-                            {!sidebarCollapsed && <span className="rail-label">{item.label}</span>}
-                          </a>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </>
-              )}
             </nav>
 
             <div className="spacer" />
@@ -688,7 +652,7 @@ export function App() {
                   type="text"
                   autoFocus
                   className="input"
-                  placeholder="Gõ tên trang, đề thi, OMR, ngân hàng…"
+                  placeholder="Gõ tên trang, đề thi hoặc ngân hàng…"
                   value={searchFilter}
                   onChange={(e) => setSearchFilter(e.target.value)}
                   style={{ width: '100%', paddingLeft: 34, fontSize: 14 }}

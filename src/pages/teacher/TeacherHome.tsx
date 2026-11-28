@@ -23,16 +23,14 @@ function remainingLabel(closeAt: number, now: number): { label: string; dot: str
 export function TeacherHome() {
   const { user } = useApp();
   const { data, error, loading, reload } = useAsync(async () => {
-    const [classes, assignments, exams, todo] = await Promise.all([
+    const [classes, assignments, todo] = await Promise.all([
       get<{ classes: any[] }>('/api/classes?limit=50'),
       get<{ assignments: any[] }>('/api/assignments'),
-      get<{ exams: any[] }>('/api/exams').catch(() => ({ exams: [] })),
       get<{ items: TodoItem[] }>('/api/teacher/todo').catch(() => ({ items: [] })),
     ]);
     return {
       classes: classes.classes ?? [],
       assignments: assignments.assignments ?? [],
-      exams: exams.exams ?? [],
       todo: todo.items ?? [],
     };
   }, []);
@@ -56,41 +54,7 @@ export function TeacherHome() {
   const running = data.assignments.filter((a: any) => a.open_at <= now && a.close_at >= now);
   const upcoming = data.assignments.filter((a: any) => a.open_at > now);
   const closed = data.assignments.filter((a: any) => a.close_at < now);
-  const totalStudents = data.classes.reduce((sum: number, c: any) => sum + Number(c.students ?? 0), 0);
   const list = tab === 'open' ? [...running, ...upcoming] : closed;
-
-  const focusBanner = (() => {
-    if (data.todo.length > 0) {
-      const first = data.todo[0];
-      return {
-        kicker: `Ưu tiên xử lý · ${data.todo.length} việc cần xem`,
-        title: first.label,
-        meta: first.meta,
-        cta: first.kind === 'appeal' ? 'Trả lời ngay' : first.kind === 'drafts' ? 'Duyệt ngay' : 'Xem chi tiết',
-        onAction: () => go(first.href),
-      };
-    }
-    if (running.length > 0) {
-      const first = running[0];
-      const rem = remainingLabel(first.close_at, now);
-      return {
-        kicker: `Đang mở trên lớp · ${running.length} bài thi/bài tập`,
-        title: first.title,
-        meta: `Lớp ${first.class_name} · ${first.submitted ?? 0}/${first.students ?? 0} học sinh đã nộp · ${rem.label}`,
-        cta: 'Xem bảng điểm',
-        onAction: () => go(`/lop/${first.class_id}/ket-qua/${first.id}`),
-      };
-    }
-    return {
-      kicker: `Bàn làm việc · ${data.classes.length} lớp · ${totalStudents} học sinh`,
-      title: 'Tất cả lớp đều đang ổn định, không có việc tồn đọng',
-      meta: 'Chọn đề trong kho để giao bài mới hoặc soạn nhanh một đề kiểm tra theo ma trận chuẩn.',
-      cta: 'Giao đề từ kho',
-      onAction: () => go('/thu-vien'),
-    };
-  })();
-
-  const remainingTodos = data.todo.length > 1 ? data.todo.slice(1) : [];
 
   return (
     <div className="su-page sh-page">
@@ -104,69 +68,22 @@ export function TeacherHome() {
           </p>
         </div>
         <div className="nx-header-actions">
-          <button type="button" className="btn ghost sm" onClick={() => go('/cham-phieu')}>
-            Chấm phiếu OMR
-          </button>
-          <button type="button" className="btn sm" onClick={() => go('/ra-de')}>
-            <FilePlus2 size={14} aria-hidden="true" /> Tạo đề mới
+          <button type="button" className="btn primary" onClick={() => go('/ra-de')}>
+            <FilePlus2 size={14} aria-hidden="true" /> Soạn đề
           </button>
         </div>
       </header>
 
-      {/* Priority Focus Strip (Single Dominant CTA, Zero Decorative Dots) */}
-      <section className="nx-spotlight is-teacher" aria-label="Tiêu điểm giảng dạy">
-        <div className="nx-spotlight-body">
-          <span className="nx-spotlight-kicker">{focusBanner.kicker}</span>
-          <h2 className="nx-spotlight-title">{focusBanner.title}</h2>
-          <span className="nx-spotlight-meta">{focusBanner.meta}</span>
-        </div>
-        <button type="button" className="btn primary" onClick={focusBanner.onAction}>
-          {focusBanner.cta} <ArrowRight size={15} aria-hidden="true" />
-        </button>
-      </section>
-
-      {/* Unified Single-Container 4-Column Hairline KPI Strip */}
-      <section className="sh-kpi-strip" aria-label="Tóm tắt nhanh">
-        <button type="button" className="sh-kpi-cell is-interactive" onClick={() => go('/lop-hoc')}>
-          <span className="nx-stats-label">Lớp phụ trách</span>
-          <strong className="nx-stats-value mono-num">{data.classes.length}</strong>
-          <span className="nx-stats-sub"><span className="mono-num">{totalStudents}</span> học sinh</span>
-        </button>
-
-        <div className="sh-kpi-cell">
-          <span className="nx-stats-label">Bài đang mở</span>
-          <strong className="nx-stats-value mono-num">{running.length}</strong>
-          <span className="nx-stats-sub">
-            {upcoming.length > 0 ? <><span className="mono-num">{upcoming.length}</span> sắp mở</> : <><span className="mono-num">{closed.length}</span> bài đã đóng</>}
-          </span>
-        </div>
-
-        <button type="button" className="sh-kpi-cell is-interactive" onClick={() => go('/thu-vien')}>
-          <span className="nx-stats-label">Đề trong kho</span>
-          <strong className="nx-stats-value mono-num">{data.exams.length}</strong>
-          <span className="nx-stats-sub">Sẵn sàng giao lớp →</span>
-        </button>
-
-        <div className="sh-kpi-cell">
-          <span className="nx-stats-label">Cần xử lý</span>
-          <strong className="nx-stats-value mono-num" style={{ color: data.todo.length > 0 ? 'var(--warn)' : 'var(--good)' }}>
-            {data.todo.length}
-          </strong>
-          <span className="nx-stats-sub">{data.todo.length > 0 ? 'Cần phản hồi' : 'Không tồn đọng'}</span>
-        </div>
-      </section>
-
-      {/* Balanced 7:5 Workspace: Operations Left, Classes & Shortcuts Right */}
       <div className="su-split th-balanced-split">
         <div className="su-col" style={{ gap: 14 }}>
-          {remainingTodos.length > 0 && (
+          {data.todo.length > 0 && (
             <section className="nx-panel" aria-label="Việc cần xử lý tiếp theo">
               <div className="nx-panel-head">
                 <h2>Cần xử lý tiếp</h2>
-                <span className="tiny muted mono-num">{remainingTodos.length} mục</span>
+                <span className="tiny muted mono-num">{data.todo.length} mục</span>
               </div>
               <div className="nx-row-list">
-                {remainingTodos.slice(0, 4).map((t, i) => (
+                {data.todo.slice(0, 4).map((t, i) => (
                   <div key={i} className="nx-row-item">
                     <div className="nx-row-copy">
                       <div className="nx-row-title">{t.label}</div>
@@ -268,34 +185,6 @@ export function TeacherHome() {
                 ))}
               </div>
             )}
-            <div className="sh-bento-foot">
-              <span className="tiny muted">Tổng hợp điểm &amp; tiến độ</span>
-              <a className="nx-inline-link" href="#/bao-cao">
-                Báo cáo định kỳ <ArrowRight size={13} aria-hidden="true" />
-              </a>
-            </div>
-          </section>
-
-          <section className="nx-panel th-quick-panel" aria-label="Lối tắt giảng dạy">
-            <div className="nx-panel-head">
-              <h2>Lối tắt nhanh</h2>
-            </div>
-            <div className="nx-row-list">
-              <a className="nx-row-item is-link" href="#/thu-vien">
-                <div className="nx-row-copy">
-                  <div className="nx-row-title">Kho đề &amp; Trộn mã đề</div>
-                  <div className="nx-row-sub"><span className="mono-num">{data.exams.length}</span> đề sẵn sàng giao hoặc xuất in</div>
-                </div>
-                <span className="nx-row-action">Mở <ArrowRight size={13} aria-hidden="true" /></span>
-              </a>
-              <a className="nx-row-item is-link" href="#/cham-phieu">
-                <div className="nx-row-copy">
-                  <div className="nx-row-title">Chấm phiếu tô OMR</div>
-                  <div className="nx-row-sub">Nhận diện phiếu trắc nghiệm bằng OpenCV</div>
-                </div>
-                <span className="nx-row-action">Mở <ArrowRight size={13} aria-hidden="true" /></span>
-              </a>
-            </div>
           </section>
         </div>
       </div>

@@ -160,7 +160,7 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
               </span>
               <div>
                 <strong>Quản lý lớp học &amp; Ra đề linh hoạt</strong>
-                <span>Giáo viên giao bài, trộn mã đề in A4, chấm phiếu OMR và theo dõi tiến độ từng học sinh.</span>
+                <span>Giáo viên giao bài, trộn mã đề in A4 và theo dõi tiến độ từng học sinh.</span>
               </div>
             </div>
           </div>

@@ -20,7 +20,6 @@ import { ClassView } from './ClassView';
 import { ClassHeatmapPanel } from '../../ui/teacher/ClassHeatmapPanel';
 import { Assignments, Report } from './Report';
 import { Appeals } from './Appeals';
-import { PeriodicReports } from './PeriodicReports';
 import { ClassroomHeaderAndTabs } from '../classroom/ClassroomHeaderAndTabs';
 import { ModuleTimeline } from '../classroom/ModuleTimeline';
 import { AssessmentTab } from '../classroom/AssessmentTab';
@@ -54,21 +53,20 @@ export function ClassWorkspace({
   const [activeTab, setActiveTab] = useState<ClassroomTab>(() => normalizeTab(tab));
   const [busyAction, setBusyAction] = useState(false);
 
-  const initialView = query.get('view');
-  const [resultTab, setResultTab] = useState<string>(
-    initialView && ['scores', 'analysis', 'support', 'period', 'appeals'].includes(initialView) ? initialView : 'scores',
-  );
+  const view = query.get('view');
+  const [resultTab, setResultTab] = useState('scores');
 
   useEffect(() => {
     setActiveTab(normalizeTab(tab));
   }, [tab, id]);
 
   useEffect(() => {
-    const v = query.get('view');
-    if (v && ['scores', 'analysis', 'support', 'period', 'appeals'].includes(v)) {
-      setResultTab(v);
+    if (view === 'period') {
+      window.location.replace(`#/bao-cao/lop/${id}`);
+      return;
     }
-  }, [query]);
+    setResultTab(view === 'support' || view === 'analysis' ? 'analysis' : view === 'appeals' ? 'appeals' : 'scores');
+  }, [view, id]);
 
   const { data, error, loading, reload } = useAsync(() => get<TeacherClassPayload>(`/api/classes/${id}`), [id]);
   const { data: listData } = useAsync(() => get<{ classes: ClassroomSummary[] }>('/api/classes?limit=50'), []);
@@ -255,8 +253,8 @@ export function ClassWorkspace({
           </section>
           <section className="cc-section">
             <div className="cc-section-head"><h2>Cần theo dõi</h2></div>
-            <button className="cc-follow-row" type="button" onClick={() => { setResultTab('support'); setActiveTab('grades'); }}><span>Chuyên đề cần củng cố</span><strong>{weakGroups.length}</strong><ArrowRight size={15} /></button>
-            <button className="cc-follow-row" type="button" onClick={() => { setResultTab('support'); setActiveTab('grades'); }}><span>Học sinh đến hạn hoặc quá hạn ôn</span><strong>{overdueStudents.length}</strong><ArrowRight size={15} /></button>
+            <button className="cc-follow-row" type="button" onClick={() => { setResultTab('analysis'); setActiveTab('grades'); }}><span>Chuyên đề cần củng cố</span><strong>{weakGroups.length}</strong><ArrowRight size={15} /></button>
+            <button className="cc-follow-row" type="button" onClick={() => { setResultTab('analysis'); setActiveTab('grades'); }}><span>Học sinh đến hạn hoặc quá hạn ôn</span><strong>{overdueStudents.length}</strong><ArrowRight size={15} /></button>
             <button className="cc-follow-row" type="button" onClick={() => { setResultTab('appeals'); setActiveTab('grades'); }}><span>Khiếu nại cần xử lý</span><strong>{data?.appealsCount ?? 0}</strong><ArrowRight size={15} /></button>
           </section>
         </div>
@@ -288,9 +286,7 @@ export function ClassWorkspace({
               <div className="cls-segmented" role="group" aria-label="Loại thống kê điểm">
                 {[
                   ['scores', 'Bảng điểm'],
-                  ['analysis', 'Năng lực'],
-                  ['support', 'Hỗ trợ học sinh'],
-                  ['period', 'Báo cáo định kỳ'],
+                  ['analysis', 'Phân tích'],
                   ['appeals', `Khiếu nại${(data?.appealsCount ?? 0) > 0 ? ` (${data?.appealsCount})` : ''}`],
                 ].map(([value, label]) => (
                   <button
@@ -304,6 +300,7 @@ export function ClassWorkspace({
                   </button>
                 ))}
               </div>
+              <a className="btn sm" href={`#/bao-cao/lop/${id}`}>Báo cáo định kỳ</a>
             </div>
 
             <div className="cls-surface-card">
@@ -314,7 +311,7 @@ export function ClassWorkspace({
                   <ClassView id={id} embedded />
                 </div>
               )}
-              {resultTab === 'support' && <div className="cc-support">            {/* Weak Topics & Action Recommendations */}
+              {resultTab === 'analysis' && <div className="cc-support">
             {(weakGroups.length > 0 || (data?.actions?.length ?? 0) > 0) && (
               <section className="cls-surface-card">
                 <div className="cls-card-head">
@@ -510,7 +507,6 @@ export function ClassWorkspace({
             </section>
 
 </div>}
-              {resultTab === 'period' && <PeriodicReports classId={id} />}
               {resultTab === 'appeals' && <Appeals classId={id} />}
             </div>
           </div>

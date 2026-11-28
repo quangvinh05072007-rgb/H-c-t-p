@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react';
 import { ChevronDown, Copy, Download, Info, Sparkles, X } from 'lucide-react';
-import { download, get, post, printHtmlFromApi } from '../../api';
+import { download, get, post } from '../../api';
 import { MathText } from '../../ui/MathText';
 import { Comments } from '../../ui/Comments';
-import { OmrModal } from '../../ui/OmrModal';
 import { ErrorBox, go, LevelBadge, Icon, Loading, topicName, useApp, useAsync, useRoute } from '../../ui/kit';
 import { VariantShuffler } from './VariantShuffler';
 import { ExamLibrary, ExamMetaPanel } from './ExamLibrary';
@@ -46,7 +45,6 @@ export function ExamDetail({ id }: { id: number }) {
       setShowResult(next === 'exam' ? 'score_only_until_close' : 'after_submit');
     }
   };
-  const [showOmr, setShowOmr] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [showMetaInfo, setShowMetaInfo] = useState(false);
   const [variantMode, setVariantMode] = useState('per_student');
@@ -55,12 +53,12 @@ export function ExamDetail({ id }: { id: number }) {
   const [variantList, setVariantList] = useState<Record<string, string>>({});
   const roster = useAsync(async () => (variantMode === 'list' ? (await Promise.all(classIds.map((c) => get(`/api/classes/${c}`)))).flatMap((r) => r.students) : []), [variantMode, classIds.join(',')]);
   const tabParam = query.get('tab');
-  const [activeTab, setActiveTab] = useState<'overview' | 'shuffler' | 'assign' | 'omr'>(
-    tabParam === 'shuffler' || tabParam === 'assign' || tabParam === 'omr' ? tabParam : 'overview',
+  const [activeTab, setActiveTab] = useState<'overview' | 'shuffler' | 'assign'>(
+    tabParam === 'shuffler' || tabParam === 'assign' ? tabParam : 'overview',
   );
 
   useEffect(() => {
-    if (tabParam === 'shuffler' || tabParam === 'assign' || tabParam === 'omr' || tabParam === 'overview') {
+    if (tabParam === 'shuffler' || tabParam === 'assign' || tabParam === 'overview') {
       setActiveTab(tabParam);
     }
   }, [tabParam]);
@@ -252,7 +250,6 @@ export function ExamDetail({ id }: { id: number }) {
               ['overview', 'Nội dung đề'],
               ['shuffler', `Đảo mã & In (${exam.variants.length})`],
               ['assign', 'Giao bài'],
-              ['omr', 'Chấm OMR'],
             ] as const)
         ).map(([key, label]) => {
           const isAct = activeTab === key;
@@ -538,31 +535,6 @@ export function ExamDetail({ id }: { id: number }) {
         </div>
       )}
 
-      {/* TAB 4: CHẤM PHIẾU OMR */}
-      {activeTab === 'omr' && (
-        <div className="card stack">
-          <div className="card-head">
-            <h2>Thi trên giấy & Chấm phiếu trắc nghiệm (OMR)</h2>
-          </div>
-          <p className="small muted">In phiếu trả lời trắc nghiệm chuẩn A4 theo định dạng 2025 có 4 điểm định vị. Quét và chấm bài tự động bằng camera hoặc máy scan.</p>
-          <div className="row" style={{ gap: 10, marginTop: 10 }}>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => printHtmlFromApi(`/api/omr/template?examId=${id}`).catch((e: any) => toast(e?.message || 'Không tải được phiếu in A4.'))}
-            >
-              <Icon name="print" /> In phiếu trả lời A4
-            </button>
-            {meta.omrAvailable && (
-              <button className="btn primary" type="button" onClick={() => setShowOmr(true)}>
-                <Icon name="scan" /> Quét & Chấm phiếu thi
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {showOmr && <OmrModal exam={data} onClose={() => setShowOmr(false)} onGraded={() => toast('Đã chấm xong phiếu!')} />}
     </div>
   );
 }
