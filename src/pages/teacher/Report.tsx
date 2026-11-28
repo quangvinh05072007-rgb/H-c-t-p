@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { download, get, post } from '../../api';
 import { MathText } from '../../ui/MathText';
+import { TeacherWrittenWork } from '../../ui/WrittenWork';
 import { AssignmentExtension, AttemptActions } from '../../ui/StaffActions';
 import { Icon, Bar, ErrorBox, ErrorTypeBadge, fmtDateTime, fmtScore, Loading, pct, scoreColor, topicName, useApp, useAsync } from '../../ui/kit';
 
@@ -64,7 +65,7 @@ type StudentFilter = 'all' | 'doing' | 'signals' | 'late' | 'not_started';
 export function Report({ id, classId }: { id: number; classId?: number }) {
   const { meta, toast } = useApp();
   const { data, error, loading, reload, setData } = useAsync(() => get(`/api/assignments/${id}/report`), [id]);
-  const [tab, setTab] = useState<'students' | 'items' | 'topics'>('students');
+  const [tab, setTab] = useState<'students' | 'items' | 'topics' | 'written'>('students');
   const [liveOn, setLiveOn] = useState<boolean>(false);
   const [liveUserToggled, setLiveUserToggled] = useState<boolean>(false);
   const [syncing, setSyncing] = useState<boolean>(false);
@@ -320,6 +321,12 @@ export function Report({ id, classId }: { id: number; classId?: number }) {
             ))}
         </div>
       </div>
+      {s.submitted > 0 && <div className="card row wrap" style={{ gap: 18 }}>
+        <span className="small">Hoàn thành: <b>{s.students ? pct(s.submitted / s.students) : '—'}</b></span>
+        <span className="small">Đạt từ 5: <b>{s.hist.slice(5).reduce((a: number, b: number) => a + b, 0)}</b></span>
+        <span className="small">Từ 8: <b>{s.hist.slice(8).reduce((a: number, b: number) => a + b, 0)}</b></span>
+        <span className="small">Dưới 5: <b>{s.hist.slice(0, 5).reduce((a: number, b: number) => a + b, 0)}</b></span>
+      </div>}
       {flagged.length > 0 && (
         <div className="alert warn small">
           {flagged.length} câu có dấu hiệu bất thường (quá khó, quá dễ hoặc nghi sai đáp án). Xem thẻ "Phân tích câu hỏi".
@@ -332,10 +339,12 @@ export function Report({ id, classId }: { id: number; classId?: number }) {
         <button className={tab === 'items' ? 'on' : ''} onClick={() => setTab('items')}>
           Phân tích câu hỏi
         </button>
+        {data.assignment.writtenWork && <button className={tab === 'written' ? 'on' : ''} onClick={() => setTab('written')}>Chấm tự luận</button>}
         <button className={tab === 'topics' ? 'on' : ''} onClick={() => setTab('topics')}>
           Chuyên đề
         </button>
       </div>
+      {tab === 'written' && data.assignment.writtenWork && <TeacherWrittenWork assignmentId={id} />}
       {tab === 'students' && (
         <div className="card stack" style={{ gap: 12 }}>
           <div className="row between" style={{ flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
