@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Bell, Copy, Info, Layers, LogOut, MoreHorizontal, Plus, Users } from 'lucide-react';
 import { AzotaLogo } from '../../ui/kit';
 import '../../classroom-compact.css';
@@ -54,7 +55,13 @@ export function ClassroomHeaderAndTabs({
     };
     document.addEventListener('mousedown', onDocClick);
     document.addEventListener('keydown', onKey);
-    const mainTab = activeTab === 'assignments' ? 'quizzes' : activeTab;
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, []);
+  const switchableClasses = role === 'student' ? allClasses.filter(c => c.enrolled) : allClasses;
+  const mainTab = activeTab === 'assignments' ? 'quizzes' : activeTab;
   const tabs: { key: ClassroomTab; label: string; count?: number }[] = role === 'student'
     ? [{ key: 'quizzes', label: 'Bài được giao', count: (counts.openQuizzes ?? 0) + (counts.openHomework ?? 0) }, { key: 'grades', label: 'Kết quả' }]
     : [{ key: 'overview', label: 'Tổng quan' }, { key: 'quizzes', label: 'Bài giao', count: (counts.openQuizzes ?? 0) + (counts.openHomework ?? 0) }, { key: 'people', label: 'Học sinh' }, { key: 'grades', label: 'Kết quả', count: counts.appeals }];
