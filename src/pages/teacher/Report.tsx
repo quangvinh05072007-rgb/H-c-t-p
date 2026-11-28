@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { Bell, RefreshCw } from 'lucide-react';
 import { download, get, post } from '../../api';
 import { MathText } from '../../ui/MathText';
 import { AssignmentExtension, AttemptActions } from '../../ui/StaffActions';
@@ -59,7 +59,7 @@ export function Assignments({ classId, results = true }: { classId?: number; res
 
 const STATUS: Record<string, string> = { not_started: 'Chưa làm', in_progress: 'Đang làm', submitted: 'Đã nộp', auto_submitted: 'Tự nộp khi hết giờ' };
 
-type StudentFilter = 'all' | 'doing' | 'signals' | 'late' | 'not_started';
+type StudentFilter = 'all' | 'doing' | 'submitted' | 'signals' | 'late' | 'not_started';
 
 export function Report({ id, classId }: { id: number; classId?: number }) {
   const { meta, toast } = useApp();
@@ -71,6 +71,8 @@ export function Report({ id, classId }: { id: number; classId?: number }) {
   const [lastSyncAt, setLastSyncAt] = useState<number>(() => Date.now());
   const [studentFilter, setStudentFilter] = useState<StudentFilter>('all');
   const [searchTerm, setSearchTerm] = useState<string>('');
+  const [reminding, setReminding] = useState(false);
+  const [reminded, setReminded] = useState(false);
   const [releasing, setReleasing] = useState<boolean>(false);
 
   const assignmentOpenAt = data?.assignment?.openAt ?? 0;
@@ -131,6 +133,7 @@ export function Report({ id, classId }: { id: number; classId?: number }) {
     const q = searchTerm.trim().toLowerCase();
     return rows.filter((r: any) => {
       if (q && !String(r.name || '').toLowerCase().includes(q)) return false;
+      if (studentFilter === 'submitted') return r.status === 'submitted' || r.status === 'auto_submitted';
       if (studentFilter === 'doing') return r.status === 'in_progress';
       if (studentFilter === 'not_started') return r.status === 'not_started';
       if (studentFilter === 'late') return Boolean(r.late && !r.late.accepted);
@@ -160,7 +163,28 @@ export function Report({ id, classId }: { id: number; classId?: number }) {
   const flagged = data.items.filter((i: any) => i.flags.length);
   const showPolicy = data.assignment.showResult || 'after_submit';
   const answersLocked = showPolicy !== 'after_submit' && Date.now() <= data.assignment.closeAt;
+  const remindSubmission = async () => {
+    if (reminding || reminded || !isCurrentlyOpen || liveStats.notStarted + liveStats.doing === 0) return;
+    if (!window.confirm('Đăng lời nhắc nộp bài lên bảng tin lớp?')) return;
+    setReminding(true);
+    try {
+      await post(`/api/classes/${data.assignment.classId}/announcements`, {
+        title: `Nhắc nộp bài · ${data.assignment.title}`,
+        body: `Các em chưa nộp bài vui lòng hoàn thành và nộp trước ${fmtDateTime(data.assignment.closeAt)}.`,
+      });
+      setReminded(true);
+      toast('Đã đăng lời nhắc lên bảng tin lớp.');
+    } catch (error) {
+      toast(error instanceof Error ? error.message : 'Không thể đăng lời nhắc.');
+    } finally {
+      setReminding(false);
+    }
+  };
   const releaseResultsNow = async () => {
+    const message = isCurrentlyOpen
+      ? 'Bài vẫn đang mở. Công bố kết quả và đáp án cho học sinh đã nộp ngay bây giờ?'
+      : 'Công bố kết quả và đáp án cho học sinh đã nộp?';
+    if (!window.confirm(message)) return;
     setReleasing(true);
     try {
       await post(`/api/assignments/${id}/release-results`, {});
@@ -221,6 +245,11 @@ export function Report({ id, classId }: { id: number; classId?: number }) {
         </div>
 
         <div className="row mt" style={{ flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+          <button type="button" className="btn sm" onClick={remindSubmission}
+            disabled={reminding || reminded || !isCurrentlyOpen || liveStats.notStarted + liveStats.doing === 0}
+            title="Đăng lời nhắc lên bảng tin lớp">
+            <Bell size={14} aria-hidden="true" /> {reminding ? 'Đang đăng…' : reminded ? 'Đã đăng lời nhắc' : 'Nhắc nộp bài'}
+          </button>
           <AssignmentExtension id={id} onDone={silentRefresh} />
           {answersLocked && (
             <button
@@ -229,7 +258,7 @@ export function Report({ id, classId }: { id: number; classId?: number }) {
               disabled={releasing}
               onClick={releaseResultsNow}
             >
-              {releasing ? 'Đang mở…' : 'Công bố đáp án ngay'}
+              {releasing ? 'Đang mở…' : 'Công bố kết quả'}
             </button>
           )}
           <button className="btn sm" onClick={() => download(`/api/assignments/${id}/export.xlsx`, `diem-bai-giao-${id}.xlsx`).catch((e) => toast(e.message))}>
@@ -241,40 +270,7 @@ export function Report({ id, classId }: { id: number; classId?: number }) {
         </div>
       </div>
 
-      {/* Live Proctoring Status Strip */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
-          gap: 10,
-          padding: 12,
-          borderRadius: 12,
-          border: '1px solid var(--line)',
-          background: '#f8fafc',
-        }}
-      >
-        <div>
-          <div className="tiny muted">Chưa vào làm</div>
-          <div className="tabular-nums" style={{ fontSize: 18, fontWeight: 800, color: '#475569' }}>{liveStats.notStarted}</div>
-        </div>
-        <div>
-          <div className="tiny muted">Đang làm bài</div>
-          <div className="tabular-nums" style={{ fontSize: 18, fontWeight: 800, color: '#2563eb' }}>{liveStats.doing}</div>
-        </div>
-        <div>
-          <div className="tiny muted">Đã nộp</div>
-          <div className="tabular-nums" style={{ fontSize: 18, fontWeight: 800, color: '#16a34a' }}>{liveStats.submitted}</div>
-        </div>
-        <div>
-          <div className="tiny muted">Có tín hiệu cần xem</div>
-          <div className="tabular-nums" style={{ fontSize: 18, fontWeight: 800, color: liveStats.withSignals > 0 ? '#d97706' : '#64748b' }}>{liveStats.withSignals}</div>
-        </div>
-        <div>
-          <div className="tiny muted">Nộp muộn chờ duyệt</div>
-          <div className="tabular-nums" style={{ fontSize: 18, fontWeight: 800, color: liveStats.latePending > 0 ? '#dc2626' : '#64748b' }}>{liveStats.latePending}</div>
-        </div>
-      </div>
-
+      {tab !== 'students' && <>
       <div className="stat-widget-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
         <div className="stat-widget">
           <div className="stat-widget-icon blue">
@@ -325,6 +321,7 @@ export function Report({ id, classId }: { id: number; classId?: number }) {
           {flagged.length} câu có dấu hiệu bất thường (quá khó, quá dễ hoặc nghi sai đáp án). Xem thẻ "Phân tích câu hỏi".
         </div>
       )}
+      </>}
       <div className="seg">
         <button className={tab === 'students' ? 'on' : ''} onClick={() => setTab('students')}>
           Học sinh
@@ -340,27 +337,26 @@ export function Report({ id, classId }: { id: number; classId?: number }) {
         <div className="card stack" style={{ gap: 12 }}>
           <div className="row between" style={{ flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
             <div className="seg" role="group" aria-label="Lọc trạng thái học sinh">
-              <button type="button" className={studentFilter === 'all' ? 'on' : ''} onClick={() => setStudentFilter('all')}>
-                Tất cả ({rows.length})
-              </button>
-              <button type="button" className={studentFilter === 'doing' ? 'on' : ''} onClick={() => setStudentFilter('doing')}>
-                Đang làm ({liveStats.doing})
-              </button>
-              <button type="button" className={studentFilter === 'signals' ? 'on' : ''} onClick={() => setStudentFilter('signals')}>
-                Cần chú ý ({liveStats.withSignals})
-              </button>
-              <button type="button" className={studentFilter === 'late' ? 'on' : ''} onClick={() => setStudentFilter('late')}>
-                Nộp muộn ({liveStats.latePending})
-              </button>
-              <button type="button" className={studentFilter === 'not_started' ? 'on' : ''} onClick={() => setStudentFilter('not_started')}>
-                Chưa vào ({liveStats.notStarted})
-              </button>
+              {([
+                ['all', 'Tất cả', rows.length],
+                ['not_started', 'Chưa làm', liveStats.notStarted],
+                ['doing', 'Đang làm', liveStats.doing],
+                ['submitted', 'Đã nộp', liveStats.submitted],
+                ['signals', 'Cần chú ý', liveStats.withSignals],
+                ['late', 'Nộp muộn', liveStats.latePending],
+              ] as const).map(([filter, label, count]) => (
+                <button key={filter} type="button" aria-pressed={studentFilter === filter}
+                  className={studentFilter === filter ? 'on' : ''} onClick={() => setStudentFilter(filter)}>
+                  {label} ({count})
+                </button>
+              ))}
             </div>
             <input
               type="search"
               className="input sm"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
+              aria-label="Tìm tên học sinh"
               placeholder="Tìm tên học sinh…"
               style={{ maxWidth: 220 }}
             />
