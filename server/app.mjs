@@ -271,7 +271,7 @@ export function createApp(config = {}) {
     if (u.role === 'student' && cls && !enrolled.some((c) => c.id === cls.id)) {
       enrolled.unshift({ ...cls, teacher_name: null });
     }
-    return { id: u.id, role: u.role, username: u.username, displayName: u.display_name, class: cls, classes: enrolled, xp: u.xp, streak: u.streak };
+    return { id: u.id, role: u.role, username: u.username, displayName: u.display_name, class: cls, classes: enrolled, xp: u.xp, streak: u.streak, mustChangePassword: Boolean(u.must_change_password) };
   }
 
   function questionsMap(schoolId, ids) {
@@ -1003,6 +1003,9 @@ export function createApp(config = {}) {
       if (r.roles && !r.roles.includes(user.role)) {
         audit(user, 'denied', `${req.method} ${r.pattern}`, req.socket?.remoteAddress, { target: url.pathname, outcome: 'denied' });
         fail(403, 'Bạn không có quyền làm việc này.');
+      }
+      if (r.roles && user?.must_change_password && !['/api/me', '/api/me/password', '/api/logout'].includes(url.pathname)) {
+        fail(403, 'Vui lòng đổi mật khẩu tạm trước khi tiếp tục.');
       }
       let raw = null;
       let body = {};
