@@ -274,7 +274,7 @@ export function registerExamAndOmrRoutes(ctx) {
   };
   route('GET', '/api/teacher/exam-drafts/:key', STAFF, ({ user, params }) => {
     const row = db.get('SELECT body_json, updated_at FROM teacher_exam_drafts WHERE user_id = ? AND draft_key = ?', user.id, draftKey(params.key));
-    return { draft: row ? JSON.parse(row.body_json) : null, updatedAt: row?.updated_at ?? null };
+    return { draft: row?.body ?? null, updatedAt: row?.updated_at ?? null };
   });
   route('PUT', '/api/teacher/exam-drafts/:key', STAFF, ({ user, params, body }) => {
     const key = draftKey(params.key);
