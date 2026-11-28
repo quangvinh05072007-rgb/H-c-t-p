@@ -920,8 +920,8 @@ export function registerClassroomAndTeacherRoutes(ctx) {
         const modOk = requestedModuleId ? db.get('SELECT id FROM class_modules WHERE id = ? AND class_id = ?', requestedModuleId, c)?.id ?? null : null;
         return Number(
           db.run(
-            'INSERT INTO assignments (school_id, exam_id, class_id, mode, title, open_at, close_at, duration_min, show_result, created_by, created_at, variant_mode, variant_map_json, module_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-            user.school_id, exam.id, c, mode, String(body.title || exam.title), openAt, closeAt, duration, showResultPolicy, user.id, now(), variantMode, JSON.stringify(plans[i]), modOk,
+            'INSERT INTO assignments (school_id, exam_id, class_id, mode, title, open_at, close_at, duration_min, show_result, created_by, created_at, variant_mode, variant_map_json, module_id, written_work) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            user.school_id, exam.id, c, mode, String(body.title || exam.title), openAt, closeAt, duration, showResultPolicy, user.id, now(), variantMode, JSON.stringify(plans[i]), modOk, mode === 'homework' && body.writtenWork === true ? 1 : 0,
           ).lastInsertRowid,
         );
       }),
@@ -1011,6 +1011,38 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     return { assignments: rows };
   });
 
+  function writtenAssignment(user, id) {
+    const a = db.get('SELECT * FROM assignments WHERE id = ? AND school_id = ? AND written_work = 1 AND mode = ?', id, user.school_id, 'homework');
+    if (!a || !teacherClassIds(user).includes(a.class_id)) fail(404, 'Không tìm thấy bài tự luận.');
+    return a;
+  }
+  route('GET', '/api/assignments/:id/written-work', STAFF, ({ user, params }) => {
+    const a = writtenAssignment(user, params.id);
+    const submitted = db.all('SELECT w.student_id, u.display_name name, w.filename, w.submitted_at, w.score, w.feedback, w.graded_at FROM written_work_submissions w JOIN users u ON u.id=w.student_id WHERE w.assignment_id=? AND w.school_id=? ORDER BY w.submitted_at DESC', a.id, user.school_id);
+    const students = targeted(a, classStudents(a.class_id));
+    const byId = new Map(submitted.map(r => [r.student_id, r]));
+    return { rows: [...submitted, ...students.filter(s => !byId.has(s.id)).map(s => ({ student_id: s.id, name: s.display_name, submitted_at: null }))] };
+  });
+  route('GET', '/api/assignments/:id/written-work/:studentId/file', STAFF, ({ user, params, ip }) => {
+    const a = writtenAssignment(user, params.id);
+    const w = db.get('SELECT filename,mime,data FROM written_work_submissions WHERE assignment_id=? AND student_id=? AND school_id=?', a.id, Number(params.studentId), user.school_id);
+    if (!w) fail(404, 'Chưa có bài nộp.');
+    audit(user, 'written_work_download', `#${a.id}/${params.studentId}`, ip);
+    return { __file: { name: w.filename, type: w.mime, data: Buffer.from(w.data) } };
+  });
+  route('POST', '/api/assignments/:id/written-work/:studentId/grade', STAFF, ({ user, params, body, ip }) => {
+    const a = writtenAssignment(user, params.id);
+    const w = db.get('SELECT score,feedback FROM written_work_submissions WHERE assignment_id=? AND student_id=? AND school_id=?', a.id, Number(params.studentId), user.school_id);
+    if (!w) fail(404, 'Chưa có bài nộp.');
+    const score = Number(body.score);
+    if (body.score == null || body.score === '' || !Number.isFinite(score) || score < 0 || score > 10) fail(400, 'Điểm tự luận từ 0 đến 10.');
+    const feedback = String(body.feedback ?? '').trim().slice(0, 2000);
+    const rounded = Math.round(score * 100) / 100;
+    db.run('UPDATE written_work_submissions SET score=?, feedback=?, graded_by=?, graded_at=? WHERE assignment_id=? AND student_id=? AND school_id=?', rounded, feedback, user.id, now(), a.id, Number(params.studentId), user.school_id);
+    audit(user, 'written_work_grade', `#${a.id}/${params.studentId}`, ip, { old: { score: w.score }, new: { score: rounded } });
+    return { ok: true };
+  });
+
   route('GET', '/api/assignments/:id/report', STAFF, ({ user, params, ip }) => {
     const a = db.get('SELECT a.*, c.name class_name FROM assignments a JOIN classes c ON c.id = a.class_id WHERE a.id = ? AND a.school_id = ?', params.id, user.school_id);
     if (!a || !teacherClassIds(user).includes(a.class_id)) fail(404, 'Không tìm thấy bài giao.');
@@ -1077,7 +1109,7 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     for (const t of done) hist[Math.min(10, Math.floor(t.score10))]++;
     audit(user, 'report_view', `bài giao #${a.id}`, ip);
     return {
-      assignment: { id: a.id, classId: a.class_id, title: a.title, mode: a.mode, className: a.class_name, openAt: a.open_at, closeAt: a.close_at, durationMin: a.duration_min, examId: a.exam_id, showResult: a.show_result || 'after_submit' },
+      assignment: { id: a.id, classId: a.class_id, title: a.title, mode: a.mode, className: a.class_name, openAt: a.open_at, closeAt: a.close_at, durationMin: a.duration_min, examId: a.exam_id, writtenWork: Boolean(a.written_work), showResult: a.show_result || 'after_submit' },
       summary: {
         students: students.length,
         submitted: done.length,
