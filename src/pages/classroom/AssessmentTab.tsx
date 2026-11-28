@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
   ArrowRight,
-  Award,
   BookOpenCheck,
   Calendar,
   CheckCircle2,
@@ -9,18 +8,18 @@ import {
   Clock,
   HelpCircle,
   Lock,
-  Plus,
   Search,
   Timer,
   Users,
   X,
 } from 'lucide-react';
 import { fmtDateTime, fmtScore, go } from '../../ui/kit';
-import { formatDeadlineShort, getAssignmentStatusMeta, padWeek } from './classroomState';
+import { formatDeadlineShort, getAssignmentStatusMeta } from './classroomState';
 import type { ClassAssignment, ClassModule } from './types';
 
 interface AssessmentTabProps {
-  mode: 'exam' | 'homework';
+  mode: 'exam' | 'homework' | 'all';
+  initialType?: 'all' | 'exam' | 'homework';
   role: 'student' | 'teacher' | 'admin';
   classId: number;
   totalStudents: number;
@@ -34,6 +33,7 @@ type StatusFilter = 'all' | 'open' | 'upcoming' | 'done' | 'missed';
 
 export function AssessmentTab({
   mode,
+  initialType = 'all',
   role,
   classId,
   totalStudents,
@@ -42,6 +42,7 @@ export function AssessmentTab({
   onStartExam,
   busy,
 }: AssessmentTabProps) {
+  const [typeFilter, setTypeFilter] = useState(initialType);
   const [filter, setFilter] = useState<StatusFilter>('all');
   const [search, setSearch] = useState('');
 
@@ -49,8 +50,8 @@ export function AssessmentTab({
   const nowMs = Date.now();
 
   const scoped = useMemo(
-    () => assignments.filter((a) => a.mode === mode),
-    [assignments, mode],
+    () => assignments.filter((a) => mode === 'all' ? typeFilter === 'all' || a.mode === typeFilter : a.mode === mode),
+    [assignments, mode, typeFilter],
   );
 
   const getBucket = (a: ClassAssignment): Exclude<StatusFilter, 'all'> => {
@@ -78,31 +79,13 @@ export function AssessmentTab({
       if (filter !== 'all' && getBucket(a) !== filter) return false;
       if (q && !a.title.toLowerCase().includes(q)) return false;
       return true;
-    });
+    }).sort((a, b) => { const rank = (x: ClassAssignment) => ({ open: 0, upcoming: 1, missed: 2, done: 3 }[getBucket(x)]); return rank(a) - rank(b) || (getBucket(a) === 'done' ? b.close_at - a.close_at : a.close_at - b.close_at); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scoped, filter, search, role]);
 
-  const title = mode === 'exam' ? 'Bài kiểm tra & Đánh giá' : 'Bài tập về nhà';
-  const subtitle =
-    mode === 'exam'
-      ? 'Các bài kiểm tra tính giờ và khảo sát năng lực trong lớp.'
-      : 'Bài tập củng cố và phiếu luyện tập theo chuyên đề.';
-
   return (
     <div className="cls-assessment-wrap">
-      <div className="cls-section-head">
-        <div>
-          <h2 className="cls-section-title">{title}</h2>
-          <p className="cls-section-subtitle">{subtitle}</p>
-        </div>
-        {role !== 'student' && (
-          <a className="cls-btn cls-btn-primary" href={`#/thu-vien?classId=${classId}`}>
-            <Plus size={16} />
-            <span>{mode === 'exam' ? 'Giao đề kiểm tra' : 'Giao bài tập'}</span>
-          </a>
-        )}
-      </div>
-
+      {mode !== 'all' && <h2 className="cls-section-title">{mode === 'exam' ? 'Bài kiểm tra' : 'Bài tập'}</h2>}
       {/* Filter Toolbar */}
       <div className="cls-modules-toolbar">
         <div className="cls-segmented" role="group" aria-label="Lọc trạng thái bài">
@@ -125,11 +108,12 @@ export function AssessmentTab({
           )}
         </div>
 
+        {mode === 'all' && <select className="cls-select cc-type-filter" aria-label="Loại bài" value={typeFilter} onChange={ev => { setTypeFilter(ev.target.value as typeof typeFilter); setFilter('all'); }}><option value="all">Mọi loại bài</option><option value="exam">Kiểm tra</option><option value="homework">Bài tập</option></select>}
         <div className="cls-search-box cls-search-sm">
           <Search size={15} className="cls-search-icon" />
           <input
             type="search"
-            placeholder={mode === 'exam' ? 'Tìm bài kiểm tra…' : 'Tìm bài tập…'}
+            placeholder="Tìm bài giao…" aria-label="Tìm bài giao"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -148,9 +132,7 @@ export function AssessmentTab({
           </div>
           <h3>
             {scoped.length === 0
-              ? mode === 'exam'
-                ? 'Chưa có bài kiểm tra nào'
-                : 'Chưa có bài tập nào'
+              ? 'Chưa có bài giao nào'
               : 'Không có bài phù hợp bộ lọc'}
           </h3>
           <p>
@@ -179,7 +161,7 @@ export function AssessmentTab({
               <article key={a.id} className="cls-assessment-card">
                 <div className="cls-assessment-main">
                   <div className="cls-assessment-top-meta">
-                    {mod && <span className="cls-week-code">{padWeek(mod.week_no)}</span>}
+                    <span className="cc-assessment-type">{a.mode === 'exam' ? 'Kiểm tra' : 'Bài tập'}</span>
                     {role === 'student' ? (
                       <span className={`cls-status-tag is-${st.tone}`}>
                         {st.code === 'done' || st.code === 'graded' ? (
@@ -187,7 +169,7 @@ export function AssessmentTab({
                         ) : st.code === 'doing' || st.code === 'open' ? (
                           <Clock size={13} />
                         ) : null}
-                        <span>{st.label}</span>
+                        <span>{st.code === 'done' && !a.resultVisible ? 'Chờ công bố điểm' : st.label}</span>
                       </span>
                     ) : (
                       <span className={`cls-status-tag is-${teacherState.tone}`}>
@@ -210,10 +192,6 @@ export function AssessmentTab({
                         </span>
                       </>
                     ) : null}
-                    <span aria-hidden="true">·</span>
-                    <span>
-                      <Award size={14} /> Thang điểm 10
-                    </span>
                     <span aria-hidden="true">·</span>
                     <span className={dl.urgent && st.code !== 'done' && st.code !== 'graded' ? 'cls-text-warn' : ''}>
                       <Calendar size={14} /> Mở {fmtDateTime(a.open_at)} – Đóng {fmtDateTime(a.close_at)}
@@ -239,7 +217,7 @@ export function AssessmentTab({
 
                       {modLocked && a.state !== 'done' ? (
                         <span className="cls-locked-note">
-                          <Lock size={14} /> Học phần đang khóa
+                          <Lock size={14} /> Bài đang khóa
                         </span>
                       ) : a.state === 'doing' && a.attempt_id ? (
                         <button
@@ -274,7 +252,7 @@ export function AssessmentTab({
                         <div className="cls-teacher-submit-count tabular-nums">
                           <Users size={14} />
                           <span>
-                            <strong>{a.submitted ?? 0}</strong>/{totalStudents} đã nộp
+                            <strong>{a.submitted ?? 0}</strong> lượt nộp
                           </span>
                         </div>
                         {a.avg !== null && a.avg !== undefined && (

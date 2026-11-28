@@ -243,7 +243,7 @@ export function MembersView({
     <div className="cls-extra-wrap">
       <div className="cls-section-head">
         <div>
-          <h2 className="cls-section-title">Thành viên lớp học</h2>
+          <h2 className="cls-section-title">{role === 'teacher' ? 'Học sinh' : 'Thành viên lớp học'}</h2>
           <p className="cls-section-subtitle">
             1 giáo viên phụ trách · {members.length} học sinh đang theo học
           </p>
@@ -258,7 +258,7 @@ export function MembersView({
       </div>
 
       {/* Teacher Card */}
-      <div className="cls-surface-card cls-teacher-banner">
+      {role === 'student' && <div className="cls-surface-card cls-teacher-banner">
         <div className="cls-member-left">
           <div className="cls-avatar is-teacher">
             <GraduationCap size={18} />
@@ -269,7 +269,7 @@ export function MembersView({
           </div>
         </div>
         <span className="cls-status-tag is-primary">Giáo viên</span>
-      </div>
+      </div>}
 
       {/* Student Roster Search */}
       <div className="cls-modules-toolbar">
