@@ -2,10 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, BellRing, CircleCheck, ClipboardCheck, FilePlus2, FolderOpen, Users } from 'lucide-react';
 import { get } from '../../api';
 import { MathSignature, RoleActionStrip } from '../../ui/RoleWorkspace';
+import { AtlasMetric, AtlasSectionTitle } from '../../ui/Atlas';
+import { assignmentAudience } from '../../utils/assessmentHubHelpers';
 import { ErrorBox, fmtDateTime, fmtScore, go, Loading, scoreColor, useApp, useAsync } from '../../ui/kit';
 
 type TodoItem = {
-  kind: 'appeal' | 'closing' | 'review' | 'drafts' | 'import';
+  kind: 'appeal' | 'closing' | 'review' | 'drafts' | 'import' | 'late';
   label: string;
   meta: string;
   href: string;
@@ -27,8 +29,8 @@ export function TeacherHome() {
     const [classes, assignments, exams, todo] = await Promise.all([
       get<{ classes: any[] }>('/api/classes?limit=50'),
       get<{ assignments: any[] }>('/api/assignments'),
-      get<{ exams: any[] }>('/api/exams').catch(() => ({ exams: [] })),
-      get<{ items: TodoItem[] }>('/api/teacher/todo').catch(() => ({ items: [] })),
+      get<{ exams: any[] }>('/api/exams'),
+      get<{ items: TodoItem[] }>('/api/teacher/todo'),
     ]);
     return {
       classes: classes.classes ?? [],
@@ -57,6 +59,7 @@ export function TeacherHome() {
   const running = data.assignments.filter((a: any) => a.open_at <= now && a.close_at >= now);
   const upcoming = data.assignments.filter((a: any) => a.open_at > now);
   const closed = data.assignments.filter((a: any) => a.close_at < now);
+  const completion = running.reduce((sum, a) => { const m = assignmentAudience(a); return {current: sum.current + m.submitted, total: sum.total + m.students}; }, {current:0,total:0});
   const totalStudents = data.classes.reduce((sum: number, c: any) => sum + Number(c.students ?? 0), 0);
   const list = tab === 'open' ? [...running, ...upcoming] : closed;
 
@@ -77,7 +80,7 @@ export function TeacherHome() {
       return {
         kicker: `Đang mở trên lớp · ${running.length} bài thi/bài tập`,
         title: first.title,
-        meta: `Lớp ${first.class_name} · ${first.submitted ?? 0}/${first.students ?? 0} học sinh đã nộp · ${rem.label}`,
+        meta: `Lớp ${first.class_name} · ${assignmentAudience(first).submitted}/${assignmentAudience(first).students} học sinh đã nộp · ${rem.label}`,
         cta: 'Xem bảng điểm',
         onAction: () => go(`/lop/${first.class_id}/ket-qua/${first.id}`),
       };
@@ -92,10 +95,11 @@ export function TeacherHome() {
   })();
 
   return (
-    <div className="su-page sh-page" style={{ gap: 20 }}>
+    <div className="su-page sh-page atlas-dashboard atlas-teacher" style={{ gap: 20 }}>
       <header className="nx-header" style={{ borderBottom: 'none', paddingBottom: 0 }}>
         <div className="nx-header-main">
-          <h1>{greeting}, {user?.displayName || 'Thầy/Cô'}</h1>
+          <div className="atlas-kicker"><span className="atlas-kicker-dot" /> TEACHING ATLAS <span className="atlas-kicker-sep">/</span> ĐIỀU HÀNH</div>
+          <h1>{greeting}, <span>{user?.displayName || 'Thầy/Cô'}</span></h1>
           <p className="nx-header-sub">
             {data.todo.length > 0
               ? `Có ${data.todo.length} việc cần xem và ${running.length} bài đang mở trên lớp.`
@@ -110,7 +114,7 @@ export function TeacherHome() {
       </header>
 
       {/* Minimalist Focus Strip (Quiet Chrome 2026) */}
-      <section className="nx-spotlight is-teacher se-signature-hero" aria-label="Tiêu điểm giảng dạy">
+      <div className="atlas-teacher-lead"><section className="nx-spotlight is-teacher se-signature-hero" aria-label="Tiêu điểm giảng dạy">
         <MathSignature />
         <div className="nx-spotlight-body">
           <span className="nx-spotlight-kicker">
@@ -124,8 +128,10 @@ export function TeacherHome() {
         </button>
       </section>
 
-      {/* Single calm hairline summary strip */}
+      <AtlasMetric title="Tiến độ bài đang mở" current={completion.current} total={completion.total} detail="lượt nộp / lượt được giao" href="/danh-gia" linkText="Mở trung tâm đánh giá" /></div>
+      <AtlasSectionTitle index="01" title="Công cụ giảng dạy" description="Từ soạn đề đến đánh giá trong một không gian." />
       <RoleActionStrip role="teacher" />
+      <AtlasSectionTitle index="02" title="Toàn cảnh lớp học" description="Số liệu cập nhật từ dữ liệu của các lớp phụ trách." />
       <section className="nx-stats-strip" aria-label="Tóm tắt nhanh">
         <button type="button" className="nx-stats-cell" onClick={() => go('/lop-hoc')}>
           <div className="nx-stat-head">
@@ -168,6 +174,7 @@ export function TeacherHome() {
         </div>
       </section>
 
+      <AtlasSectionTitle index="03" title="Điều hành hôm nay" description="Ưu tiên công việc và theo dõi bài giao." />
       {/* Calm 2-column workspace: Operations left, Classes right */}
       <div className="su-split">
         <div className="su-col" style={{ gap: 16 }}>
@@ -237,9 +244,10 @@ export function TeacherHome() {
                       <div className="nx-row-copy">
                         <div className="nx-row-title">{a.title}</div>
                         <div className="nx-row-sub">
-                          Lớp {a.class_name} · <span className="mono-num">{a.submitted ?? 0}/{a.students ?? 0}</span> đã nộp ·{' '}
+                          Lớp {a.class_name} · <span className="mono-num">{assignmentAudience(a).submitted}/{assignmentAudience(a).students}</span> đã nộp ·{' '}
                           {isUpcoming ? `Mở ${fmtDateTime(a.open_at)}` : tab === 'open' ? rem.label : 'Đã chấm'}
                         </div>
+                        <progress className="atlas-inline-progress" max={100} value={assignmentAudience(a).percent} aria-label={'Tỷ lệ nộp bài '+a.title} />
                       </div>
                       {tab === 'closed' && a.avg !== null && a.avg !== undefined && (
                         <strong className="mono-num small" style={{ color: scoreColor(a.avg), flexShrink: 0 }}>
@@ -254,6 +262,7 @@ export function TeacherHome() {
                 })}
               </div>
             )}
+            <a className="atlas-panel-link" href="#/danh-gia">Xem toàn bộ bài giao <ArrowRight size={14}/></a>
           </section>
         </div>
 

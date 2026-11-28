@@ -49,7 +49,7 @@ export function startServer({ port, viteMiddleware, dataDir: dataDirOverride } =
     process.exit(1);
   });
   server.listen(p, '0.0.0.0', () => {
-    console.log(`\nSmartExam AI đang chạy.`);
+    console.log(`\nSmartExam đang chạy.`);
     console.log(`  Trên máy này:      http://localhost:${p}`);
     for (const ip of lanAddresses()) console.log(`  Máy khác cùng mạng: http://${ip}:${p}`);
     if (!app.db.get('SELECT id FROM schools LIMIT 1')) console.log('  Lần đầu chạy: mở trình duyệt để thiết lập trường.');

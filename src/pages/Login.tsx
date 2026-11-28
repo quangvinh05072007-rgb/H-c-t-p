@@ -127,7 +127,7 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
           </div>
 
           <div>
-            <h1>Học chắc lý thuyết. Luyện trúng từng dạng bài Toán THPT.</h1>
+            <div className="atlas-login-label">SMARTEXAM / ATLAS</div><h1>Hiểu bản chất.<br/>Làm chủ Toán học.</h1>
             <p className="lg-showcase-lead">
               Nền tảng tự học, luyện thi và giảng dạy Toán 10–11–12 theo chương trình GDPT 2018.
             </p>
