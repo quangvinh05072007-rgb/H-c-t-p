@@ -136,7 +136,7 @@ export function registerStudentRoutes(ctx) {
 
     const rawClasses = enrolledIds.length
       ? db.all(
-          `SELECT c.id, c.name, c.grade, u.display_name teacher,
+          `SELECT c.id, c.name, c.grade, c.academic_year, c.archived_at, u.display_name teacher,
                   (SELECT COUNT(DISTINCT s.id) FROM users s WHERE s.role = 'student' AND s.active = 1 AND (s.id IN (SELECT student_id FROM class_members WHERE class_id = c.id) OR s.class_id = c.id)) students,
                   (SELECT COUNT(*) FROM class_modules cm WHERE cm.class_id = c.id) module_count,
                   (SELECT COUNT(*) FROM assignments a WHERE a.class_id = c.id AND (a.target_json IS NULL OR EXISTS (SELECT 1 FROM json_each(a.target_json) j WHERE j.value = ?))) assignment_count,
@@ -169,8 +169,8 @@ export function registerStudentRoutes(ctx) {
         progressPct,
         enrolled: true,
         active: c.id === classId,
-        status: c.assignment_count > 0 && c.active_assignments === 0 && c.upcoming_assignments === 0 ? 'ended' : 'active',
-        academicYear: '2026–2027',
+        status: c.archived_at || (c.assignment_count > 0 && c.active_assignments === 0 && c.upcoming_assignments === 0) ? 'ended' : 'active',
+        academicYear: c.academic_year,
         subject: 'Toán học',
       };
     });
@@ -190,7 +190,7 @@ export function registerStudentRoutes(ctx) {
     }
 
     const cls = db.get(
-      `SELECT c.id, c.name, c.grade, u.display_name teacher,
+      `SELECT c.id, c.name, c.grade, c.academic_year, c.archived_at, u.display_name teacher,
               (SELECT COUNT(DISTINCT s.id) FROM users s WHERE s.role = 'student' AND s.active = 1 AND (s.id IN (SELECT student_id FROM class_members WHERE class_id = c.id) OR s.class_id = c.id)) students
        FROM classes c
        LEFT JOIN users u ON u.id = c.teacher_id
@@ -315,12 +315,13 @@ export function registerStudentRoutes(ctx) {
     if (!targetId) fail(400, 'Thiếu thông tin lớp cần chuyển.');
     const enrolled = studentClassIds(user.id).includes(targetId);
     if (!enrolled) checkJoinCodeRate(user);
-    const cls = db.get('SELECT id, name, grade, code FROM classes WHERE id = ? AND school_id = ?', targetId, user.school_id);
+    const cls = db.get('SELECT id, name, grade, code, archived_at FROM classes WHERE id = ? AND school_id = ?', targetId, user.school_id);
     if (!cls) {
       if (!enrolled) joinCodeLimiter.fail(joinCodeKey(user), now());
       fail(404, 'Không tìm thấy lớp học.');
     }
     if (!enrolled) {
+      if (cls.archived_at) fail(409, 'Lớp đã lưu trữ.');
       const providedCode = String(body?.code ?? '').trim().toUpperCase();
       if (!providedCode || providedCode !== String(cls.code ?? '').trim().toUpperCase()) {
         joinCodeLimiter.fail(joinCodeKey(user), now());
@@ -387,7 +388,7 @@ export function registerStudentRoutes(ctx) {
       `SELECT c.id, c.name, c.grade, c.code, u.display_name teacher
        FROM classes c
        LEFT JOIN users u ON u.id = c.teacher_id
-       WHERE UPPER(c.code) = ? AND c.school_id = ?`,
+       WHERE UPPER(c.code) = ? AND c.school_id = ? AND c.archived_at IS NULL`,
       code,
       user.school_id,
     );
