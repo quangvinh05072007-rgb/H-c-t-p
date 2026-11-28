@@ -529,9 +529,8 @@ export function InfiniteQuestionBank({
                   <div className="su-bank-stem">
                     <MathText text={q.stem.replace(/\[\[img:\d+\]\]/g, '[hình]').replace(/\s+/g, ' ')} />
                   </div>
-                  <div className="su-row-meta tabular-nums" style={{ gap: 8 }}>
-                    <span className="nx-status" style={{ fontSize: 12, color: 'var(--ink-3)' }}>
-                      <span className={`nx-dot ${q.status === 'approved' ? 'is-good' : 'is-warn'}`} aria-hidden="true" />
+                  <div className="su-row-meta tabular-nums" style={{ gap: 6 }}>
+                    <span className={q.status === 'approved' ? 'nx-state-good' : 'nx-state-warn'}>
                       {q.status === 'approved' ? 'Đã duyệt' : 'Nháp'}
                     </span>
                     <span>{'· '}{quietMeta.join(' · ')}</span>
@@ -550,9 +549,9 @@ export function InfiniteQuestionBank({
                 </div>
                 <div className="su-bank-actions" onClick={(e) => e.stopPropagation()}>
                   {onEdit ? (
-                    <button type="button" className="btn sm" onClick={() => onEdit(q)}>Sửa</button>
+                    <button type="button" className="nx-row-action" onClick={() => onEdit(q)}>Sửa</button>
                   ) : (
-                    <button type="button" className="btn sm" onClick={() => setPreviewQuestion(q)}>Xem</button>
+                    <button type="button" className="nx-row-action" onClick={() => setPreviewQuestion(q)}>Xem</button>
                   )}
                   <div className="nx-menu-anchor">
                     <button

@@ -544,29 +544,15 @@ export function registerStudentRoutes(ctx) {
     if (body?.times && JSON.stringify(body.times).length > 131072) fail(400, 'Dữ liệu thời gian vượt quá giới hạn.');
   }
 
-  // Recovery is evidence for teacher review, never a second official submission.
-  function recoverClosedAttempt(att, body, t) {
-    const version = Number(body.version);
-    if (att.kind !== 'assignment' || att.status !== 'auto_submitted' || !att.deadline_at ||
-        !Number.isSafeInteger(version) || version <= att.version || !body.responses) return false;
-    if (att.late && att.late.version === version) return true; // idempotent receipt
-    if (t > att.deadline_at + LATE_WINDOW_MS || att.late?.accepted || version <= (att.late?.version ?? -1)) return false;
-    db.run('UPDATE attempts SET late_json = ?, events_json = ? WHERE id = ?',
-      JSON.stringify({ responses: body.responses, times: body.times ?? {}, at: t, version }),
-      JSON.stringify(mergeEvents(att, body, body.clientId)), att.id);
-    return true;
-  }
-
   route('PUT', '/api/attempts/:id/save', ['student'], ({ user, params, body }) => {
     const att = ownAttempt(user, params.id);
     validateAttemptPayload(body);
     const t = now();
-    if (att.status !== 'in_progress') return { closed: true, late: recoverClosedAttempt(att, body, t), status: att.status, serverNow: t, version: att.version };
+    if (att.status !== 'in_progress') return { closed: true, status: att.status, serverNow: t, version: att.version };
     const version = Number(body.version) || 0;
-    if (!Number.isSafeInteger(version) || version < 0) fail(400, 'Phiên bản bài làm không hợp lệ.');
     const events = mergeEvents(att, body, body.clientId);
     if (att.deadline_at && t > att.deadline_at + SAVE_GRACE_MS) {
-      if (att.kind === 'assignment' && t <= att.deadline_at + LATE_WINDOW_MS && Number.isSafeInteger(version) && version > att.version && body.responses) {
+      if (t <= att.deadline_at + LATE_WINDOW_MS && version > att.version) {
         db.tx(() => {
           db.run('UPDATE attempts SET late_json = ?, events_json = ? WHERE id = ?', JSON.stringify({ responses: body.responses ?? {}, times: body.times ?? {}, at: t, version }), JSON.stringify(events), att.id);
           finalize({ ...att, events }, att.responses, att.times, 'auto_submitted');
@@ -604,23 +590,21 @@ export function registerStudentRoutes(ctx) {
     const att = ownAttempt(user, params.id);
     validateAttemptPayload(body);
     const t = now();
-    if (att.status !== 'in_progress') return { ...attemptView(att), recoveryReceived: recoverClosedAttempt(att, body, t) };
+    if (att.status !== 'in_progress') return attemptView(att);
     const version = Number(body.version) || 0;
-    if (!Number.isSafeInteger(version) || version < 0) fail(400, 'Phiên bản bài làm không hợp lệ.');
     const inTime = !att.deadline_at || t <= att.deadline_at + SAVE_GRACE_MS;
     const useBody = inTime && version >= att.version && body.responses;
     const events = mergeEvents(att, body, body.clientId);
     db.run('UPDATE attempts SET events_json = ? WHERE id = ?', JSON.stringify(events), att.id);
-    const recoveryReceived = Boolean(att.kind === 'assignment' && !inTime && body.responses && version > att.version && t <= att.deadline_at + LATE_WINDOW_MS);
     const done = db.tx(() => {
-      if (recoveryReceived) {
+      if (!inTime && body.responses && version > att.version && t <= att.deadline_at + LATE_WINDOW_MS) {
         db.run('UPDATE attempts SET late_json = ? WHERE id = ?', JSON.stringify({ responses: body.responses, times: body.times ?? {}, at: t, version }), att.id);
       }
       return finalize({ ...att, events }, useBody ? body.responses : att.responses, useBody ? body.times ?? {} : att.times, inTime ? 'submitted' : 'auto_submitted');
     });
     saveFlaggedToNotebook(user, att, body.flagged);
     audit(user, 'attempt_submit', `bài làm #${att.id}${inTime ? '' : ' (quá giờ, chốt bằng bản lưu)'}`, ip);
-    return { ...attemptView(done), recoveryReceived };
+    return attemptView(done);
   });
 
   route('GET', '/api/attempts/:id/result', ['student'], ({ user, params }) => {
@@ -1054,11 +1038,13 @@ export function registerStudentRoutes(ctx) {
         best: scored.length ? Math.max(...scored) : null,
         streak: progress.streak,
         weeklyGoal: progress.weeklyGoal,
+        totalAnswered: progress.totalAnswered,
         reviewDue,
         appealsOpen,
       },
       target: goal.target,
       forecast: goal.forecast,
+      trend: progress.trend,
       scores,
       history: history.slice(0, 60),
       topics,

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { FileDown, ScanLine } from 'lucide-react';
+import { ArrowRight, FileDown } from 'lucide-react';
 import { get, printHtmlFromApi } from '../../api';
 import { ErrorBox, fmtDateTime, go, Loading, useApp, useAsync } from '../../ui/kit';
 import { OmrModal } from '../../ui/OmrModal';
@@ -36,7 +36,7 @@ export function OmrPage() {
         <div className="nx-header-main">
           <h1>Chấm phiếu tô OMR</h1>
           <p className="nx-header-sub">
-            Chọn bài đã giao, chụp hoặc tải ảnh phiếu trả lời, kiểm tra ô nhận diện và lưu điểm trực tiếp vào bảng điểm lớp.
+            Chụp hoặc tải ảnh phiếu trả lời trắc nghiệm để chấm tự động và lưu điểm vào lớp.
           </p>
         </div>
         <div className="nx-header-actions">
@@ -62,21 +62,18 @@ export function OmrPage() {
           </button>
         </div>
       ) : (
-        <section className="su-card" style={{ padding: '4px 16px' }} aria-label="Bài đã giao">
-          <div className="su-list">
+        <section className="nx-panel" style={{ padding: '4px 16px' }} aria-label="Bài đã giao">
+          <div className="nx-row-list">
             {list.map((a: any) => (
-              <div key={a.id} className="su-row">
-                <div className="su-row-icon"><ScanLine size={17} aria-hidden="true" /></div>
-                <div className="su-row-main">
-                  <div className="su-row-title" style={{ fontSize: 13.5 }}>{a.title}</div>
-                  <div className="su-row-meta tabular-nums">
-                    <span>Lớp {a.class_name}</span>
-                    <span>· {a.submitted ?? 0}/{a.students ?? 0} đã có điểm</span>
-                    <span>· mở {fmtDateTime(a.open_at)}</span>
+              <div key={a.id} className="nx-row-item">
+                <div className="nx-row-copy">
+                  <div className="nx-row-title">{a.title}</div>
+                  <div className="nx-row-sub tabular-nums">
+                    Lớp {a.class_name} · {a.submitted ?? 0}/{a.students ?? 0} đã có điểm · mở {fmtDateTime(a.open_at)}
                   </div>
                 </div>
-                <button type="button" className="btn sm" disabled={opening === a.id} onClick={() => open(a)}>
-                  {opening === a.id ? 'Đang mở…' : 'Chấm phiếu'}
+                <button type="button" className="nx-row-action" disabled={opening === a.id} onClick={() => open(a)}>
+                  {opening === a.id ? 'Đang mở…' : <>Chấm phiếu <ArrowRight size={13} aria-hidden="true" /></>}
                 </button>
               </div>
             ))}

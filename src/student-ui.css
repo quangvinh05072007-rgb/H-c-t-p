@@ -3237,5 +3237,2174 @@ a.btn.primary:hover {
   }
 }
 
+/* ==========================================================================
+   SMARTEXAM 2026 — PRECISION CHROME & COMPACT WORKSPACE OVERHAUL
+   Linear / Attio / Raycast-grade hierarchy:
+   - 48px Contextual Desktop Topbar (Breadcrumb + Cmd+K + Theme + Alerts)
+   - Slim borderless Linear Sidebar (228px) with Tools section & 1-row footer
+   - Unified Hairline KPI Strip (1 container, 3 dividers, zero icon clutter)
+   - Crisp 3-tier Button & Ghost Row Action Hierarchy
+   - Underline Sub-Navigation Rail & Flat Hairline Data Lists
+   ========================================================================== */
+
+:root {
+  --sidebar-w: 228px;
+  --sidebar-w-collapsed: 60px;
+}
+
+/* 1. Contextual 48px Desktop Topbar */
+.workspace-app > .main.workspace-main:not(.class-management-main) {
+  padding: 0;
+}
+
+.nx-desktop-bar {
+  position: sticky;
+  top: 0;
+  z-index: 25;
+  height: 48px;
+  min-height: 48px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 max(28px, calc((100% - 1120px) / 2 + 28px));
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+
+.nx-breadcrumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  min-width: 0;
+}
+
+.nx-breadcrumb-root {
+  color: var(--ink-3);
+  text-decoration: none;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: color 0.14s ease;
+}
+
+.nx-breadcrumb-root:hover {
+  color: var(--ink);
+}
+
+.nx-breadcrumb-sep {
+  color: var(--line);
+  user-select: none;
+}
+
+.nx-breadcrumb-curr {
+  color: var(--ink);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nx-desktop-bar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.nx-cmd-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 8px 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-3);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
+  white-space: nowrap;
+}
+
+.nx-cmd-trigger:hover {
+  border-color: var(--ink-3);
+  color: var(--ink);
+}
+
+.nx-cmd-trigger kbd {
+  margin-left: 10px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+  color: var(--ink-3);
+}
+
+.nx-desktop-bar .se-icon-btn,
+.nx-desktop-bar .topbar-bell-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-3);
+  margin-right: 0;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: none;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.nx-desktop-bar .se-icon-btn:hover,
+.nx-desktop-bar .topbar-bell-btn:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+  border-color: transparent;
+}
+
+/* 2. Refined Slim Linear-Style Sidebar */
+.workspace-app > .sidebar {
+  width: var(--sidebar-w);
+  padding: 0 10px 10px 10px;
+  background: var(--sidebar-bg);
+  border-right: 1px solid var(--line);
+}
+
+.workspace-app > .sidebar .sidebar-header {
+  height: 48px;
+  min-height: 48px;
+  box-sizing: border-box;
+  margin: 0 -10px 10px -10px;
+  padding: 0 12px 0 16px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+}
+
+.workspace-app > .sidebar.collapsed .sidebar-header {
+  flex-direction: column;
+  height: auto;
+  min-height: 48px;
+  gap: 6px;
+  margin: 0 -10px 10px -10px;
+  padding: 8px 6px 10px 6px;
+}
+
+.workspace-app > .sidebar.collapsed .sidebar-collapse-toggle {
+  display: inline-flex;
+}
+
+.sidebar-nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sidebar-section-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-3);
+  padding: 14px 10px 5px;
+  letter-spacing: 0.01em;
+}
+
+.sidebar-mini-divider {
+  height: 1px;
+  width: 24px;
+  background: var(--line);
+  margin: 10px auto;
+}
+
+.workspace-app > .sidebar .nav-item-row {
+  position: relative;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  transition: background-color 0.12s ease;
+}
+
+.workspace-app > .sidebar .nav-item-row:hover {
+  background: var(--sidebar-hover);
+}
+
+.workspace-app > .sidebar .nav-item-row.is-active {
+  background: rgba(9, 9, 11, 0.06);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+[data-theme='dark'] .workspace-app > .sidebar .nav-item-row.is-active {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.workspace-app > .sidebar .nav-item-row.is-active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 2.5px;
+  border-radius: 2px;
+  background: var(--primary);
+}
+
+.workspace-app > .sidebar .nav-item-row a.nav.nav-primary-link {
+  min-height: 34px;
+  padding: 6px 10px;
+  gap: 9px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--sidebar-text);
+  white-space: nowrap;
+}
+
+.workspace-app > .sidebar .nav-item-row.is-active a.nav.nav-primary-link {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.workspace-app > .sidebar .nav-item-row.is-active a.nav.nav-primary-link svg {
+  color: var(--primary);
+}
+
+.workspace-app > .sidebar .sidebar-footer-group {
+  padding-top: 8px;
+  border-top: 1px solid var(--line-subtle);
+}
+
+.workspace-app > .sidebar .sidebar-footer-account {
+  padding: 7px 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  transition: background-color 0.12s ease;
+}
+
+.workspace-app > .sidebar .sidebar-footer-account:hover,
+.workspace-app > .sidebar .sidebar-footer-account.is-active {
+  background: var(--sidebar-hover);
+  border-color: transparent;
+}
+
+/* 3. Workspace Main Content Rhythm */
+.workspace-main:not(.class-management-main) > .workspace-content {
+  max-width: 1120px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 22px 28px 40px;
+}
+
+.su-page {
+  gap: 14px;
+}
+
+.nx-header {
+  padding: 0;
+  margin-bottom: 2px;
+  align-items: flex-end;
+  gap: 16px;
+}
+
+.nx-header h1 {
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+.nx-header-kicker {
+  font-size: 12px;
+  color: var(--ink-3);
+  margin-bottom: 3px;
+}
+
+.nx-header-sub {
+  font-size: 13px;
+  color: var(--ink-3);
+  margin-top: 2px;
+}
+
+.nx-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* 4. Unified 3-Tier Button & Ghost Row Action System */
+.btn,
+.btn.sm {
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-weight: 550;
+  letter-spacing: -0.01em;
+  border-radius: 5px;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
+}
+
+.btn.sm {
+  height: 30px;
+  padding: 0 11px;
+  font-size: 12.5px;
+}
+
+.btn.primary {
+  height: 34px;
+  padding: 0 14px;
+  font-size: 13px;
+  font-weight: 600;
+  background: var(--cta-bg);
+  color: var(--cta-ink);
+  border: 1px solid var(--cta-bg);
+}
+
+.btn.primary:hover:not(:disabled) {
+  background: var(--cta-bg-hover);
+  border-color: var(--cta-bg-hover);
+}
+
+.btn.ghost,
+[data-theme='dark'] .btn.ghost:not(.primary):not(.danger):not(.good) {
+  background: transparent;
+  border-color: transparent;
+  color: var(--ink-2);
+}
+
+.btn.ghost:hover:not(:disabled),
+[data-theme='dark'] .btn.ghost:not(.primary):not(.danger):not(.good):hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: transparent;
+  color: var(--ink);
+}
+
+/* Quiet Ghost Row Action (Eliminates bordered button clutter inside lists/tables) */
+.nx-row-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 550;
+  text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.nx-row-action:hover:not(:disabled),
+.nx-row-item:hover .nx-row-action {
+  background: var(--surface-subtle);
+  color: var(--ink);
+}
+
+.nx-row-action:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.nx-inline-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--primary);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.nx-inline-link:hover {
+  text-decoration: underline;
+}
+
+/* 5. Priority Focus Bar (Sleek Single-Band Action Anchor) */
+.nx-spotlight,
+.nx-spotlight.is-teacher,
+.widget-card.sh-bento-focus {
+  padding: 15px 18px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: none;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.nx-spotlight-kicker {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--primary);
+  letter-spacing: 0;
+}
+
+.nx-spotlight-title {
+  font-size: 15.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  margin: 2px 0;
+}
+
+.nx-spotlight-meta {
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+
+/* 6. Unified Single-Container 4-Column Hairline KPI Strip */
+.sh-kpi-strip {
+  grid-column: span 12;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.sh-kpi-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  background: transparent;
+  border: 0;
+  border-right: 1px solid var(--line-subtle);
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  min-width: 0;
+  transition: background-color 0.14s ease;
+}
+
+.sh-kpi-cell:last-child {
+  border-right: 0;
+}
+
+.sh-kpi-cell.is-interactive {
+  cursor: pointer;
+}
+
+.sh-kpi-cell.is-interactive:hover {
+  background: var(--surface-subtle);
+}
+
+.sh-kpi-cell .nx-stats-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-3);
+}
+
+.sh-kpi-cell .nx-stats-value {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.sh-kpi-cell .nx-stats-value small {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-3);
+}
+
+.sh-kpi-cell .nx-stats-sub {
+  font-size: 12px;
+  color: var(--ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 7. Refined Bento Panels, Rows & Teacher Balanced Split */
+.sh-bento-grid {
+  gap: 14px;
+  align-items: start;
+}
+
+.sh-bento-left-stack {
+  grid-column: 1 / span 7;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.sh-bento-left-stack > .sh-bento-assignments,
+.sh-bento-left-stack > .sh-bento-tests {
+  grid-column: auto;
+}
+
+.sh-bento-grid > .sh-bento-progress {
+  grid-column: 8 / span 5;
+  grid-row: auto;
+  align-self: start;
+}
+
+.sh-bento-cell,
+.widget-card.sh-bento-cell,
+.nx-panel {
+  border-radius: 8px;
+  padding: 16px 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: none;
+}
+
+.nx-panel-head,
+.sh-bento-head {
+  padding-bottom: 10px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid var(--line-subtle);
+}
+
+.nx-panel-head h2,
+.sh-bento-title-wrap h2 {
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+
+.nx-row-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.nx-row-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 6px;
+  margin: 0 -6px;
+  border-radius: 5px;
+  border-bottom: 1px solid var(--line-subtle);
+  text-decoration: none;
+  color: inherit;
+  transition: background-color 0.12s ease;
+}
+
+.nx-row-item:last-child {
+  border-bottom: 0;
+}
+
+.nx-row-item:hover {
+  background: var(--surface-subtle);
+}
+
+.nx-row-title {
+  font-size: 13.5px;
+  font-weight: 550;
+  color: var(--ink);
+  line-height: 1.35;
+}
+
+.nx-row-sub {
+  font-size: 12px;
+  color: var(--ink-3);
+  margin-top: 2px;
+}
+
+.th-balanced-split {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  gap: 14px;
+  align-items: start;
+}
+
+/* 8. Redesigned Sleek 7-Day Activity Sparkline Bars (No fat gray battery blocks) */
+.su-week.sh-bento-week {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 8px;
+  padding: 8px 4px 2px;
+  align-items: end;
+}
+
+.su-week.sh-bento-week .su-week-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.su-week.sh-bento-week .su-week-bar {
+  width: 100%;
+  height: 52px;
+  background: transparent;
+  border-radius: 0;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 2px;
+}
+
+.su-week.sh-bento-week .su-week-bar span {
+  width: 14px;
+  border-radius: 3px 3px 1px 1px;
+  transition: height 0.2s ease, opacity 0.14s ease;
+}
+
+.su-week.sh-bento-week .su-week-bar span.is-zero {
+  background: var(--line);
+  opacity: 0.7;
+}
+
+.su-week.sh-bento-week .su-week-day small {
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+/* Custom Clean Select Chrome */
+.nx-select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-color: var(--surface);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 0 26px 0 9px;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.nx-select:hover {
+  border-color: var(--ink-3);
+}
+
+/* 9. Clean Linear/GitHub Underline Sub-Navigation Tabs */
+.nx-underline-tabs {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  border-bottom: 1px solid var(--line);
+  margin: -4px 0 2px;
+  overflow-x: auto;
+}
+
+.nx-underline-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 2px 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-3);
+  text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: color 0.14s ease;
+}
+
+.nx-underline-tab:hover {
+  color: var(--ink);
+}
+
+.nx-underline-tab.is-active {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.nx-underline-tab.is-active svg {
+  color: var(--primary);
+}
+
+.nx-underline-tab.is-active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--primary);
+  border-radius: 2px 2px 0 0;
+}
+
+/* 10. Flat High-Density Question Bank List (No card-in-card nesting, no green dot scatter) */
+.su-card.su-bank-list {
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.su-card.su-bank-list .su-bank-row {
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--line-subtle);
+  padding: 12px 16px;
+  margin: 0;
+  background: transparent;
+  box-shadow: none;
+  transition: background-color 0.12s ease;
+}
+
+.su-card.su-bank-list .su-bank-row:last-child {
+  border-bottom: 0;
+}
+
+.su-card.su-bank-list .su-bank-row:hover,
+.su-card.su-bank-list .su-bank-row.is-preview {
+  background: var(--surface-subtle);
+}
+
+.su-card.su-bank-list .su-bank-row.is-checked {
+  background: var(--primary-subtle);
+}
+
+.nx-state-good {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--good);
+}
+
+.nx-state-warn {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--warn);
+}
+
+.su-bank-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.su-bank-actions .nx-more-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-3);
+}
+
+.su-bank-actions .nx-more-btn:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+
+/* 11. Responsive Reflow for Overhaul */
+@media (max-width: 1040px) {
+  .th-balanced-split {
+    grid-template-columns: 1fr;
+  }
+  .sh-bento-left-stack,
+  .sh-bento-grid > .sh-bento-progress {
+    grid-column: span 12;
+  }
+  .sh-kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sh-kpi-cell:nth-child(2n) {
+    border-right: 0;
+  }
+  .sh-kpi-cell:nth-child(-n+2) {
+    border-bottom: 1px solid var(--line-subtle);
+  }
+}
+
+@media (max-width: 900px) {
+  .nx-desktop-bar {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .workspace-main:not(.class-management-main) > .workspace-content {
+    padding: 14px 14px 88px;
+  }
+  .nx-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .nx-header-main {
+    flex: 0 0 auto;
+    width: 100%;
+  }
+  .nx-spotlight,
+  .nx-spotlight.is-teacher,
+  .widget-card.sh-bento-focus {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 14px 15px;
+  }
+  .nx-spotlight .btn.primary,
+  .nx-spotlight.is-teacher .btn.primary,
+  .widget-card.sh-bento-focus .btn.primary {
+    width: 100%;
+    justify-content: center;
+  }
+  .sh-kpi-cell {
+    padding: 12px 13px;
+  }
+  .sh-kpi-cell .nx-stats-value {
+    font-size: 19px;
+  }
+}
+
+/* ==========================================================================
+   12. GLOBAL PAGE-TOP, TOOLBAR & CLASSROOM DE-CLUTTERING (ZERO BOX-IN-BOX)
+   - Remove redundant bottom borders under .nx-header (no double lines)
+   - Flatten outer white wrapper frames around filter bars onto main canvas
+   - Remove dated colored icon boxes inside KPI strips & insights
+   - Unify Classroom Header & Tabs into crisp borderless underline chrome
+   ========================================================================== */
+
+/* Strip redundant horizontal rule under every page header */
+.nx-header {
+  border-bottom: 0;
+  padding-bottom: 0;
+  margin-bottom: 0;
+  align-items: center;
+}
+
+.su-page {
+  gap: 12px;
+}
+
+/* Flatten outer boxed wrapper frames around filter/search bars across ALL pages */
+.nx-filter-bar,
+.cls-toolbar,
+.su-filterbar,
+.ip-filter-row {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  box-shadow: none;
+  gap: 8px;
+}
+
+.nx-filter-bar .nx-search-wrap input,
+.nx-toolbar .nx-search-wrap input,
+.cls-toolbar .cls-search-box,
+.nx-filter-bar .nx-select,
+.nx-toolbar .nx-select,
+.nx-toolbar .nx-filter-btn,
+.ip-filter-row select,
+.ip-filter-row .nx-select {
+  height: 32px;
+  min-height: 32px;
+  background-color: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  box-shadow: none;
+}
+
+.nx-filter-bar .nx-seg,
+.nx-toolbar .nx-seg {
+  height: 32px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+}
+
+.nx-filter-bar .nx-seg button,
+.nx-toolbar .nx-seg button {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 4px;
+  font-size: 12.5px;
+}
+
+/* Remove dated colored icon squares from KPI strips & insight cards globally */
+.nx-stats-strip .nx-stat-ico,
+.nx-kpi-row .nx-kpi-icon,
+.pf-insight-ico {
+  display: none;
+}
+
+.nx-stats-strip .nx-stat-item {
+  padding: 13px 16px;
+  gap: 3px;
+}
+
+.nx-stats-strip .nx-stat-head {
+  margin-bottom: 0;
+}
+
+.sh-kpi-strip.cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* Sleek single-row inline report filter bar (no giant boxed form) */
+.nx-report-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+}
+
+.nx-report-dates {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.nx-report-date-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 8px 0 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.nx-report-date-field input[type='date'] {
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  padding: 0;
+  height: 28px;
+  outline: none;
+}
+
+.nx-report-sep {
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+.nx-report-classes {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.nx-report-class-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
+}
+
+.nx-report-class-chip input {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  accent-color: var(--primary);
+}
+
+.nx-report-class-chip.is-active {
+  border-color: var(--primary);
+  color: var(--ink);
+}
+
+/* Classroom Workspace: De-box header, flatten tabs into crisp underline rail, unify focus card */
+.cls-scope.cls-workspace {
+  padding-top: 18px;
+}
+
+.cls-scope .cls-header-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.cls-scope .cls-breadcrumb-row {
+  margin-bottom: 0;
+}
+
+.cls-scope .cls-back-link {
+  padding: 0;
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+
+.cls-scope .cls-back-link:hover {
+  color: var(--ink);
+  background: transparent;
+}
+
+.cls-scope .cls-course-header {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  box-shadow: none;
+  min-height: auto;
+}
+
+.cls-scope .cls-course-header .cls-subject-tile-lg {
+  display: none;
+}
+
+.cls-scope .cls-course-title {
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.25;
+}
+
+.cls-scope .cls-course-meta {
+  font-size: 13px;
+  color: var(--ink-3);
+  margin-top: 2px;
+}
+
+.cls-scope .cls-tabs-bar {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  padding: 0;
+  box-shadow: none;
+  margin-top: 2px;
+}
+
+.cls-scope .cls-tabs-scroll {
+  gap: 18px;
+  padding: 0;
+}
+
+.cls-scope .cls-tab {
+  position: relative;
+  border-radius: 0;
+  border: 0;
+  background: transparent;
+  padding: 8px 2px 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-3);
+  gap: 6px;
+}
+
+.cls-scope .cls-tab:hover {
+  background: transparent;
+  color: var(--ink);
+}
+
+.cls-scope .cls-tab.is-active {
+  background: transparent;
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: none;
+}
+
+.cls-scope .cls-tab.is-active svg {
+  color: var(--primary);
+}
+
+.cls-scope .cls-tab.is-active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--primary);
+  border-radius: 2px 2px 0 0;
+}
+
+.cls-scope .cls-tab-count {
+  font-size: 11px;
+  padding: 0 5px;
+  height: 17px;
+  min-width: 17px;
+  border-radius: 4px;
+  background: var(--surface-subtle);
+  color: var(--ink-3);
+}
+
+.cls-scope .cls-tab-count.is-accent {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+/* Flatten 4 scattered mini-pills inside Classroom Overview into 1 sleek hairline strip */
+.cls-scope .su-stats {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.cls-scope .su-stats .su-stat {
+  border: 0;
+  border-right: 1px solid var(--line-subtle);
+  border-radius: 0;
+  background: transparent;
+  padding: 7px 12px;
+  font-size: 12.5px;
+  box-shadow: none;
+}
+
+.cls-scope .su-stats .su-stat:last-child {
+  border-right: 0;
+}
+
+/* Unify Classroom Focus Card (no green tinted banner fill) */
+.cls-scope .cls-focus-card,
+[data-theme='dark'] .cls-scope .cls-focus-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 15px 18px;
+  box-shadow: none;
+}
+
+.cls-scope .cls-focus-kicker {
+  font-size: 11.5px;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--primary);
+}
+
+.cls-scope .cls-focus-title {
+  font-size: 15.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+@media (max-width: 720px) {
+  .sh-kpi-strip.cols-3 {
+    grid-template-columns: 1fr;
+  }
+  .sh-kpi-strip.cols-3 .sh-kpi-cell {
+    border-right: 0;
+    border-bottom: 1px solid var(--line-subtle);
+  }
+  .sh-kpi-strip.cols-3 .sh-kpi-cell:last-child {
+    border-bottom: 0;
+  }
+}
+
+/* ===================== KẾT QUẢ & TIẾN ĐỘ (PF2 — Pure Progress & Growth) ===================== */
+.pf2-page {
+  gap: 14px;
+}
+
+.pf2-goal-wrap {
+  position: relative;
+}
+
+.pf2-goal-btn.is-open {
+  border-color: var(--primary);
+  color: var(--ink);
+}
+
+.pf2-goal-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 30;
+  width: 244px;
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+[data-theme='dark'] .pf2-goal-pop {
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.pf2-goal-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.pf2-icon-x {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-3);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.pf2-icon-x:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.pf2-goal-presets {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.pf2-preset {
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease, color 0.12s ease;
+}
+
+.pf2-preset:hover:not(:disabled) {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.pf2-preset.is-on {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.pf2-goal-clear {
+  border: 0;
+  border-top: 1px solid var(--line-subtle);
+  padding: 8px 0 0;
+  background: transparent;
+  color: var(--ink-3);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pf2-goal-clear:hover {
+  color: var(--bad);
+}
+
+/* 4-column unified progress strip */
+.pf2-kpi-strip .sh-kpi-cell {
+  gap: 6px;
+  padding: 15px 18px;
+}
+
+.pf2-kpi-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pf2-kpi-val {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.pf2-kpi-val small {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-3);
+}
+
+.pf2-kpi-tag {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.pf2-delta {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.pf2-delta.is-up {
+  background: var(--good-soft);
+  color: var(--good);
+}
+
+.pf2-delta.is-down {
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+
+.pf2-delta.is-flat {
+  background: var(--surface-2);
+  color: var(--ink-3);
+}
+
+.pf2-bar {
+  height: 4px;
+  width: 100%;
+  border-radius: 99px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.pf2-bar.is-md {
+  height: 6px;
+}
+
+.pf2-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  transition: width 0.28s ease;
+}
+
+.pf2-bar > span.is-strong { background: var(--good); }
+.pf2-bar > span.is-ok { background: var(--primary); }
+.pf2-bar > span.is-weak { background: var(--bad); }
+.pf2-bar > span.is-warn { background: var(--warn); }
+.pf2-bar > span.is-none { background: transparent; }
+
+/* Panels */
+.pf2-panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.pf2-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+}
+
+.pf2-panel-head-inline {
+  flex-wrap: nowrap;
+}
+
+.pf2-panel-title-wrap {
+  min-width: 0;
+  flex: 1;
+}
+
+.pf2-panel-head.is-tight {
+  align-items: baseline;
+}
+
+.pf2-panel-head h2 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.pf2-panel-sub {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--ink-3);
+  line-height: 1.4;
+}
+
+.pf2-panel-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.pf2-count-meta {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-3);
+}
+
+.pf2-trend-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.pf2-trend-pill.is-up { background: var(--good-soft); color: var(--good); }
+.pf2-trend-pill.is-down { background: var(--bad-soft); color: var(--bad); }
+.pf2-trend-pill.is-flat { background: var(--surface-2); color: var(--ink-2); }
+
+/* 7:5 Main visual analytics split */
+.pf2-analytics-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr);
+  gap: 14px;
+  align-items: stretch;
+}
+
+/* Score Chart */
+.pf2-chart,
+.pf2-chart-empty {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+  justify-content: space-between;
+}
+
+.pf2-chart-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-subtle);
+}
+
+.pf2-cs-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pf2-cs-item span {
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.pf2-cs-item b {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.pf2-chart svg,
+.pf2-chart-empty svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+
+.pf2-grid {
+  stroke: var(--line-subtle);
+  stroke-width: 1;
+}
+
+.pf2-axis {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  fill: var(--ink-3);
+}
+
+.pf2-target-line {
+  stroke: var(--warn);
+  stroke-width: 1.2;
+  stroke-dasharray: 4 4;
+  opacity: 0.9;
+}
+
+.pf2-target-lbl {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  fill: var(--warn);
+}
+
+.pf2-line {
+  fill: none;
+  stroke: var(--primary);
+  stroke-width: 2.25;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.pf2-dot {
+  fill: var(--primary);
+  stroke: var(--surface);
+  stroke-width: 2;
+  transition: r 0.12s ease;
+}
+
+.pf2-dot-halo {
+  fill: var(--primary);
+  opacity: 0.14;
+}
+
+.pf2-single-val {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  fill: var(--ink);
+}
+
+.pf2-cross {
+  stroke: var(--ink-3);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+  opacity: 0.7;
+}
+
+.pf2-chart-note {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ink-3);
+  text-align: center;
+}
+
+.pf2-chart-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid var(--line-subtle);
+  font-size: 12px;
+}
+
+.pf2-chart-foot-title {
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.pf2-chart-foot-hint {
+  color: var(--ink-3);
+}
+
+.pf2-tip {
+  position: absolute;
+  top: 4px;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 4;
+  min-width: 164px;
+  max-width: 240px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.12);
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.pf2-tip-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pf2-tip-top strong {
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.pf2-tip-top span {
+  font-size: 11px;
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.pf2-tip-title {
+  color: var(--ink);
+  margin-top: 3px;
+  line-height: 1.35;
+  font-weight: 500;
+}
+
+.pf2-tip small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+/* Right analytics panel: Strands + 4-week rhythm */
+.pf2-side-panel {
+  gap: 14px;
+}
+
+.pf2-side-block {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.pf2-divider {
+  height: 1px;
+  background: var(--line-subtle);
+}
+
+.pf2-strands {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.pf2-strand-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.pf2-strand-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pf2-strand-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.pf2-strand-val {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.pf2-strand-sub {
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
+/* 4-week rhythm mini bar chart */
+.pf2-rhythm {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  align-items: end;
+  padding-top: 4px;
+}
+
+.pf2-rhythm-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.pf2-rhythm-q {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.pf2-rhythm-track {
+  width: 100%;
+  max-width: 44px;
+  height: 62px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-subtle);
+  display: flex;
+  align-items: flex-end;
+  padding: 2px;
+  box-sizing: border-box;
+}
+
+.pf2-rhythm-bar {
+  width: 100%;
+  border-radius: 2px;
+  transition: height 0.25s ease;
+}
+
+.pf2-rhythm-bar.is-strong { background: var(--good); }
+.pf2-rhythm-bar.is-ok { background: var(--primary); }
+.pf2-rhythm-bar.is-weak { background: var(--warn); }
+.pf2-rhythm-bar.is-neutral { background: var(--primary); opacity: 0.65; }
+.pf2-rhythm-bar.is-empty { background: var(--line); opacity: 0.5; }
+
+.pf2-rhythm-acc {
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.pf2-rhythm-lbl {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-3);
+}
+
+.pf2-rhythm-col.is-current .pf2-rhythm-lbl {
+  color: var(--ink);
+}
+
+/* Mastery Explorer */
+.pf2-mastery-panel {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+
+.pf2-mastery-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--line);
+  min-height: 46px;
+}
+
+.pf2-tabs {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.pf2-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 13px 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-3);
+  cursor: pointer;
+  transition: color 0.14s ease;
+}
+
+.pf2-tab:hover {
+  color: var(--ink);
+}
+
+.pf2-tab.is-active {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.pf2-tab.is-active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--primary);
+}
+
+.pf2-tab em {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--ink-3);
+}
+
+.pf2-tab.is-active em {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.pf2-mastery-body {
+  padding: 14px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pf2-summary-rail {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.pf2-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pf2-legend-item b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.pf2-legend-item i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+.pf2-legend-item i.is-strong { background: var(--good); }
+.pf2-legend-item i.is-ok { background: var(--primary); }
+.pf2-legend-item i.is-weak { background: var(--bad); }
+.pf2-legend-item i.is-none { background: var(--line); }
+
+.pf2-topic-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.pf2-grade-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pf2-grade-group + .pf2-grade-group {
+  padding-top: 14px;
+  border-top: 1px solid var(--line-subtle);
+}
+
+.pf2-grade-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-3);
+}
+
+.pf2-topic-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 14px;
+}
+
+.pf2-form-grid,
+.pf2-error-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+}
+
+.pf2-topic-row {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--line-subtle);
+  background: var(--surface-2);
+}
+
+.pf2-topic-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pf2-topic-name {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--ink);
+}
+
+.pf2-form-title-col {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pf2-form-topic {
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
+.pf2-topic-nums {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-shrink: 0;
+  font-size: 12.5px;
+}
+
+.pf2-topic-nums strong.is-strong { color: var(--good); }
+.pf2-topic-nums strong.is-ok { color: var(--primary); }
+.pf2-topic-nums strong.is-weak { color: var(--bad); }
+.pf2-topic-nums strong.is-none { color: var(--ink-3); font-weight: 500; }
+.pf2-topic-nums small { font-size: 11px; color: var(--ink-3); }
+
+.pf2-empty-inline {
+  padding: 12px 0;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+
+/* History Stripe-style table */
+.pf2-history-panel {
+  padding: 16px 18px 12px;
+}
+
+.pf2-table {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line);
+}
+
+.pf2-table-head {
+  display: grid;
+  grid-template-columns: minmax(220px, 2.2fr) minmax(130px, 1fr) 82px 136px;
+  gap: 12px;
+  padding: 8px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-3);
+  border-bottom: 1px solid var(--line-subtle);
+}
+
+.pf2-col-right {
+  text-align: right;
+}
+
+.pf2-trow {
+  display: grid;
+  grid-template-columns: minmax(220px, 2.2fr) minmax(130px, 1fr) 82px 136px;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 6px;
+  margin: 0 -6px;
+  border-radius: 6px;
+  border-top: 1px solid var(--line-subtle);
+  text-decoration: none;
+  color: var(--ink);
+  transition: background 0.12s ease;
+}
+
+.pf2-table-head + .pf2-trow {
+  border-top: 0;
+}
+
+.pf2-trow:hover {
+  background: var(--surface-2);
+}
+
+.pf2-tcell-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pf2-row-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pf2-row-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.pf2-type-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--primary);
+}
+
+.pf2-type-dot.is-assignment { background: var(--primary); }
+.pf2-type-dot.is-timed { background: var(--bad); }
+.pf2-type-dot.is-practice { background: var(--good); }
+.pf2-type-dot.is-mock { background: var(--warn); }
+
+.pf2-tcell-date,
+.pf2-tcell-qty {
+  font-size: 12px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.pf2-tcell-score {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.pf2-mini-meter {
+  width: 38px;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.pf2-mini-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+}
+
+.pf2-row-chev {
+  color: var(--ink-3);
+  transition: transform 0.14s ease, color 0.14s ease;
+}
+
+.pf2-trow:hover .pf2-row-chev {
+  transform: translateX(2px);
+  color: var(--primary);
+}
+
+.pf2-table-more {
+  padding-top: 10px;
+  margin-top: 4px;
+  border-top: 1px solid var(--line-subtle);
+  text-align: center;
+}
+
+@media (max-width: 1040px) {
+  .pf2-analytics-grid {
+    grid-template-columns: 1fr;
+  }
+  .pf2-topic-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .pf2-table-head {
+    display: none;
+  }
+  .pf2-trow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 12px;
+  }
+  .pf2-tcell-date,
+  .pf2-tcell-qty {
+    grid-column: 1;
+    font-size: 11.5px;
+  }
+  .pf2-tcell-qty {
+    display: none;
+  }
+  .pf2-tcell-score {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+  .pf2-mini-meter {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .pf2-panel-head-inline {
+    flex-wrap: wrap;
+  }
+  .pf2-topic-grid,
+  .pf2-form-grid,
+  .pf2-error-grid {
+    grid-template-columns: 1fr;
+  }
+  .pf2-goal-pop {
+    right: auto;
+    left: 0;
+  }
+}
+
+/* Fix mobile 100dvh column shell: prevent .app flex-wrap + .pwa-controls flex-basis:100% from hijacking mobile viewport height */
+.app.workspace-app {
+  flex-wrap: nowrap;
+}
+.app.workspace-app > .pwa-controls {
+  display: none;
+}
+
+
+
+
+
 
 

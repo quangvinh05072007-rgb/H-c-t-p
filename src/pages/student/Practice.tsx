@@ -1,4 +1,3 @@
-import { AtlasPageKicker, AtlasFilterBoard } from '../../ui/AtlasWorkflows';
 import { matchesSearch } from '../../../shared/search.mjs';
 import { CATEGORY_LABEL, CATEGORY_SHORT, EXAM_CATEGORIES } from '../../../shared/examCategory.mjs';
 import { useEffect, useMemo, useState } from 'react';
@@ -175,17 +174,16 @@ export function PracticeHub() {
   const totalCount = data?.totalCount ?? exams.length;
 
   return (
-    <div className="su-page ex-page atlas-domain">
+    <div className="su-page ex-page">
       <header className="nx-header">
         <div className="nx-header-main">
-          <AtlasPageKicker text="ASSESSMENT / KHO ĐỀ LUYỆN"/><h1>Luyện đề</h1>
+          <h1>Luyện đề</h1>
           <p className="nx-header-sub">
             <span className="mono-num">{totalCount}</span> đề thi thử, kiểm tra định kỳ và ôn tập.
           </p>
         </div>
       </header>
 
-      {!loading && !error && <AtlasFilterBoard label="Chọn mục đích luyện tập" items={[{key:'all',label:'Tất cả đề',count:exams.length,hint:'Toàn bộ thư viện'},{key:'thpt',label:'Thi thử THPT',count:catCounts.thpt??0,hint:'Luyện theo đề thi'},{key:'on-tap',label:'Ôn tập',count:catCounts['on-tap']??0,hint:'Củng cố kiến thức'},{key:'giua-ky',label:'Giữa kỳ',count:catCounts['giua-ky']??0,hint:'Kiểm tra định kỳ'},{key:'cuoi-ky',label:'Cuối kỳ',count:catCounts['cuoi-ky']??0,hint:'Tổng hợp học kỳ'},{key:'kiem-tra',label:'Kiểm tra',count:catCounts['kiem-tra']??0,hint:'Đánh giá ngắn'}]} active={cat} onSelect={setCat}/>}
       {!loading && !error && (
         <div className="nx-toolbar" role="search" aria-label="Bộ lọc đề thi">
           <label className="nx-search-wrap">
@@ -342,24 +340,19 @@ export function PracticeHub() {
               <div className="ex-card-top">
                 <span className="ex-card-cat">{CATEGORY_SHORT[exam.category] ?? exam.categoryLabel}</span>
                 {exam.inProgress ? (
-                  <span className="ex-status is-warn">
-                    <span className="nx-dot is-warn" aria-hidden="true" /> Đang làm
-                  </span>
+                  <span className="ex-status is-warn">Đang làm</span>
                 ) : exam.bestScore !== null ? (
                   <span className="ex-best mono-num" style={{ color: scoreColor(exam.bestScore) }}>
                     <Trophy size={12} aria-hidden="true" /> {fmtScore(exam.bestScore)}
                   </span>
                 ) : (
-                  <span className="ex-new">
-                    <span className="nx-dot is-neutral" aria-hidden="true" /> Chưa làm
-                  </span>
+                  <span className="ex-new">Chưa làm</span>
                 )}
               </div>
-              <div className="atlas-exam-paper" aria-hidden="true"><span>TOÁN {exam.grade??'THPT'}</span><i/><i/><i/><i/><div className="atlas-paper-formula">∫ f(x) dx</div></div>
               <div className="ex-card-title">{exam.title}</div>
               <div className="ex-card-bottom">
-                <span className="ex-card-specs mono-num">
-                  <span>{exam.durationMin}p</span>
+                <span className="ex-card-specs tabular-nums">
+                  <span>{exam.durationMin} phút</span>
                   <span className="ex-dot" aria-hidden="true">·</span>
                   <span>{exam.questionCount} câu</span>
                   {exam.grade ? (
@@ -370,7 +363,7 @@ export function PracticeHub() {
                   ) : null}
                 </span>
                 <span className="ex-card-right">
-                  {exam.attemptCount ? <span className="ex-attempts mono-num">{exam.attemptCount} lần</span> : null}
+                  {exam.attemptCount ? <span className="ex-attempts tabular-nums">{exam.attemptCount} lần</span> : null}
                   <ChevronRight size={14} aria-hidden="true" />
                 </span>
               </div>
@@ -400,27 +393,23 @@ export function PracticeHub() {
                   {exam.attemptCount ? (
                     <>
                       <span className="ex-dot" aria-hidden="true">·</span>
-                      <span className="mono-num">{exam.attemptCount} lần làm</span>
+                      <span className="tabular-nums">{exam.attemptCount} lần làm</span>
                     </>
                   ) : null}
                 </div>
               </div>
-              <div className="ex-row-spec mono-num" role="cell">
+              <div className="ex-row-spec tabular-nums" role="cell">
                 {exam.questionCount} câu · {exam.durationMin} phút
               </div>
               <div className="ex-row-side" role="cell">
                 {exam.inProgress ? (
-                  <span className="ex-status is-warn">
-                    <span className="nx-dot is-warn" aria-hidden="true" /> Đang làm
-                  </span>
+                  <span className="ex-status is-warn">Đang làm</span>
                 ) : exam.bestScore !== null ? (
                   <span className="ex-best mono-num" style={{ color: scoreColor(exam.bestScore) }}>
                     <Trophy size={12} aria-hidden="true" /> {fmtScore(exam.bestScore)}
                   </span>
                 ) : (
-                  <span className="ex-new">
-                    <span className="nx-dot is-neutral" aria-hidden="true" /> Chưa làm
-                  </span>
+                  <span className="ex-new">Chưa làm</span>
                 )}
               </div>
               <ChevronRight size={14} className="ex-row-chevron" aria-hidden="true" />

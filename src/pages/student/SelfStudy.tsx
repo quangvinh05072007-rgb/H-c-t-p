@@ -1,5 +1,3 @@
-import { AtlasFilterBoard, AtlasPageKicker } from '../../ui/AtlasWorkflows';
-import { matchesSearch } from '../../../shared/search.mjs';
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Layers, Search, SlidersHorizontal, X } from 'lucide-react';
 import { get, post } from '../../api';
@@ -10,6 +8,7 @@ import {
   StudyStatusIcon,
 } from '../../ui/selfstudy/TopicStudyHelpers';
 import { StudyTopic, TopicStudyWorkspace } from './TopicStudyWorkspace';
+import { StudentLearnHubTabs } from '../../ui/HubSwitchers';
 
 // App chỉ dạy Toán THPT.
 const SUBJECTS = [{ id: 'math', name: 'Toán học' }];
@@ -125,7 +124,7 @@ export function SelfStudy() {
       }
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
-        if (!matchesSearch(t.name,q) && !matchesSearch(t.code,q)) return false;
+        if (!t.name.toLowerCase().includes(q) && !t.code.toLowerCase().includes(q)) return false;
       }
 
       if (statusFilter !== 'all') {
@@ -239,10 +238,10 @@ export function SelfStudy() {
   }
 
   return (
-    <div className="selfstudy-shell su-page atlas-domain atlas-study">
+    <div className="selfstudy-shell su-page">
       <header className="nx-header">
         <div className="nx-header-main">
-          <AtlasPageKicker text="LEARNING / BẢN ĐỒ KIẾN THỨC"/><h1>Khám phá kiến thức</h1>
+          <h1>Tự học theo chuyên đề</h1>
           <p className="nx-header-sub tabular-nums">
             Lớp {selectedGrade} · {stats.mastered}/{stats.total} chuyên đề thành thạo
           </p>
@@ -270,17 +269,8 @@ export function SelfStudy() {
         </div>
       </header>
 
-      <AtlasFilterBoard label={'Tiến độ kiến thức lớp '+selectedGrade} items={[
-        {key:'all',label:'Tất cả',count:stats.total,hint:'Toàn bộ chuyên đề'},
-        {key:'mastered',label:'Thành thạo',count:stats.mastered,hint:'Từ 75% trở lên'},
-        {key:'learning',label:'Đang học',count:stats.learning,hint:'Từ 50% đến dưới 75%'},
-        {key:'weak',label:'Cần củng cố',count:stats.weak,hint:'Dưới 50%'},
-        {key:'unattempted',label:'Chưa học',count:stats.unattempted,hint:'Chưa có minh chứng'}
-      ]} active={statusFilter} onSelect={v=>setStatusFilter(v as typeof statusFilter)} />
-      <div className="atlas-strand-tabs" role="group" aria-label="Mạch kiến thức">
-        {[['all','Tất cả mạch'],['DS','Đại số & Giải tích'],['HH','Hình học'],['TK','Xác suất & Thống kê']].map(([k,label])=><button key={k} type="button" aria-pressed={selectedStrand===k} onClick={()=>setSelectedStrand(k)}>{label}</button>)}
-        <a href="#/math-lab" className="atlas-strand-lab">Mở Math Lab ↗</a>
-      </div>
+      <StudentLearnHubTabs active="study" />
+
       <div className="nx-toolbar" role="search" aria-label="Lọc chuyên đề tự học">
         <label className="nx-search-wrap">
           <Search size={14} aria-hidden="true" />
@@ -421,10 +411,9 @@ export function SelfStudy() {
                 type="button"
                 role="listitem"
                 aria-pressed={picking ? isPicked : undefined}
-                className={`su-card su-topic atlas-topic atlas-strand-${strandCode} ${isPicked ? 'is-picked' : ''}`}
+                className={`su-card su-topic ${isPicked ? 'is-picked' : ''}`}
                 onClick={() => (picking ? toggle(topic.code) : openTopicByCode(topic.code))}
               >
-                <span className="atlas-topic-mark" aria-hidden="true">{strandCode==='HH'?'△':strandCode==='TK'?'σ':'ƒ(x)'}</span>
                 <div className="su-exam-top" style={{ alignItems: 'flex-start' }}>
                   <div style={{ minWidth: 0, textAlign: 'left' }}>
                     <div className="tiny muted" style={{ marginBottom: 2 }}>{strandText}</div>
@@ -447,8 +436,11 @@ export function SelfStudy() {
                 </div>
                 <div className="su-topic-foot">
                   <span className="tabular-nums">
-                    {pctVal !== null ? `${pctVal}% thành thạo` : 'Chưa học'}
-                    {formCount > 0 ? ` · ${formCount} dạng bài` : ''}
+                    {pctVal !== null
+                      ? `${pctVal}% thành thạo${formCount > 0 ? ` · ${formCount} dạng bài` : ''}`
+                      : formCount > 0
+                      ? `${formCount} dạng bài`
+                      : 'Sẵn sàng học'}
                   </span>
                   {selectedSubject === 'math' && bankNode ? (
                     <span className="tabular-nums">{bankNode.questionCount} câu</span>

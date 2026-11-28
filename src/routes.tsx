@@ -33,7 +33,6 @@ export const Account = lazyNamed(() => import('./pages/Account'), 'Account');
 export const StudentHome = lazyNamed(() => import('./pages/student/StudentHome'), 'StudentHome');
 export const StudentClass = lazyNamed(() => import('./pages/student/StudentClass'), 'StudentClass');
 export const SelfStudy = lazyNamed(() => import('./pages/student/SelfStudy'), 'SelfStudy');
-export const MathLabStudio = lazyNamed(() => import('./pages/student/MathLabStudio'), 'MathLabStudio');
 export const PracticeHub = lazyNamed(() => import('./pages/student/Practice'), 'PracticeHub');
 export const ExamRoom = lazyNamed(() => import('./pages/student/ExamRoom'), 'ExamRoom');
 export const ResultPage = lazyNamed(() => import('./pages/student/Result'), 'ResultPage');
@@ -48,8 +47,6 @@ export const EndlessPracticeStream = lazyNamed(
 
 // Teacher pages
 export const TeacherHome = lazyNamed(() => import('./pages/teacher/TeacherHome'), 'TeacherHome');
-export const AssessmentHub = lazyNamed(() => import('./pages/teacher/AssessmentHub'), 'AssessmentHub');
-export const TeacherAppeals = lazyNamed(() => import('./pages/teacher/Appeals'), 'Appeals');
 export const Exams = lazyNamed(() => import('./pages/teacher/Exams'), 'Exams');
 export const ExamDetail = lazyNamed(() => import('./pages/teacher/Exams'), 'ExamDetail');
 export const ExamBuilder = lazyNamed(() => import('./pages/teacher/ExamBuilder'), 'ExamBuilder');
@@ -94,7 +91,6 @@ export function buildRoutes(role: User['role'], logout: () => void): RouteEntry[
       ['/nhiem-vu', () => <EndlessPracticeStream />],
       ['/ban-do-tri-thuc', () => <SelfStudy />],
       ['/tu-hoc', () => <SelfStudy />],
-      ['/math-lab', () => <MathLabStudio />],
       ['/mon-hoc', () => <SelfStudy />],
       ['/hoc-phan', () => <SelfStudy />],
       ['/on-tap', () => <SelfStudy />],
@@ -169,9 +165,8 @@ export function buildRoutes(role: User['role'], logout: () => void): RouteEntry[
     ['/de-thi-moi', () => <ExamBuilder />],
     ['/de-thi', () => <Exams />],
     ['/de-thi/:id', ([id]) => <ExamDetail key={id} id={Number(id)} />],
-    ['/danh-gia', () => <AssessmentHub />],
-    ['/bai-giao', () => <AssessmentHub />],
-    ['/khieu-nai', () => <TeacherAppeals />],
+    ['/bai-giao', () => <Classes />],
+    ['/khieu-nai', () => <Classes />],
     ['/bao-cao', () => <PeriodicReports />],
     ['/lop', () => <Classes />],
     ['/lop-hoc', () => <Classes />],
@@ -197,8 +192,7 @@ export function getSearchItems(role: User['role']) {
   if (role === 'student') {
     return [
       { title: 'Trang chủ', desc: 'Bài cần làm hôm nay & gợi ý ôn tập', path: '/', icon: Home },
-      { title: 'Tự học', desc: 'Chuyên đề lý thuyết và bài tập', path: '/tu-hoc', icon: BookOpen },
-      { title: 'Math Lab', desc: 'Khám phá hàm số, đạo hàm, tích phân và lượng giác tương tác', path: '/math-lab', icon: LineChart },
+      { title: 'Tự học', desc: 'Chuyên đề lý thuyết, phòng thí nghiệm đồ thị & bài tập', path: '/tu-hoc', icon: BookOpen },
       { title: 'Luyện nhanh', desc: 'Chấm ngay từng câu, gợi ý từng bước & sinh biến thể mới', path: '/luyen-vo-han', icon: ListChecks },
       { title: 'Luyện đề', desc: 'Kho đề kiểm tra, thi thử THPT & ôn tập tính giờ', path: '/luyen-tap', icon: ClipboardList },
       { title: 'Lớp học', desc: 'Lớp tham gia, học phần & bài thầy cô giao', path: '/lop-hoc', icon: GraduationCap },
@@ -224,8 +218,6 @@ export function getSearchItems(role: User['role']) {
   return [
     { title: 'Tổng quan giảng dạy', desc: 'Lớp học đang mở, bài giao & việc cần xử lý', path: '/', icon: Home },
     { title: 'Lớp học của tôi', desc: 'Quản lý học phần, bài giao, bảng điểm & Heatmap', path: '/lop-hoc', icon: GraduationCap },
-    { title: 'Trung tâm đánh giá', desc: 'Theo dõi bài giao, số bài nộp và kết quả các lớp', path: '/danh-gia', icon: ClipboardList },
-    { title: 'Phản hồi điểm', desc: 'Xử lý khiếu nại điểm từ học sinh', path: '/khieu-nai', icon: BookmarkCheck },
     { title: 'Kho đề & Ra bài', desc: 'Tham khảo đề có sẵn, giao lớp & quản lý đề của tôi', path: '/thu-vien', icon: FolderOpen },
     { title: 'Soạn đề mới', desc: 'Ghép đề từ ngân hàng câu hỏi trong Xưởng A4', path: '/ra-de', icon: FilePlus2 },
     { title: 'Đảo đề & In A4', desc: 'Trộn mã đề, xuất Word/PDF & bảng đáp án chéo', path: '/dao-de', icon: Shuffle },

@@ -1,14 +1,14 @@
 {
   "id": "/",
-  "name": "SmartExam — Học và kiểm tra Toán",
-  "short_name": "SmartExam",
+  "name": "SmartExam AI — Học và kiểm tra Toán",
+  "short_name": "SmartExam AI",
   "description": "Luyện tập, kiểm tra và theo dõi tiến bộ môn Toán THPT.",
   "lang": "vi",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#f3f6f7",
-  "theme_color": "#101e30",
+  "background_color": "#f9f9f8",
+  "theme_color": "#0d9488",
   "icons": [
     { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }

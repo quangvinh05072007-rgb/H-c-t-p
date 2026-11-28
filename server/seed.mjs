@@ -284,9 +284,6 @@ export function seedSample(app) {
 
 async function runCli() {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-  const envFile = path.join(root, '.env');
-  if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
-  if (process.env.NODE_ENV === 'production') throw new Error('Không được seed hoặc reset dữ liệu mẫu trong production.');
   const dbFile = path.join(root, 'data', 'smartexam.db');
   if (process.argv.includes('--reset')) {
     for (const f of [dbFile, dbFile + '-wal', dbFile + '-shm']) if (fs.existsSync(f)) fs.rmSync(f);

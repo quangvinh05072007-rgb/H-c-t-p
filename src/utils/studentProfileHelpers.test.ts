@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   clampTooltipPercent,
+  computeOverallMasteryPct,
+  computeScoreTrend,
   computeTargetProgress,
   summarizeTopicMastery,
   type TopicMasteryCell,
@@ -63,4 +65,35 @@ test('clampTooltipPercent prevents edge overflow', () => {
   assert.equal(clampTooltipPercent(0, 560), 14);
   assert.equal(clampTooltipPercent(560, 560), 86);
   assert.equal(clampTooltipPercent(280, 560), 50);
+});
+
+test('computeScoreTrend evaluates growth direction across attempts', () => {
+  assert.deepEqual(computeScoreTrend([]), { delta: null, direction: null, first: null, latest: null });
+  assert.deepEqual(computeScoreTrend([{ score10: 6.5 }]), { delta: null, direction: null, first: 6.5, latest: 6.5 });
+  assert.deepEqual(computeScoreTrend([{ score10: 6.0 }, { score10: 7.25 }]), {
+    delta: 1.25,
+    direction: 'up',
+    first: 6.0,
+    latest: 7.25,
+  });
+  assert.deepEqual(computeScoreTrend([{ score10: 7.5 }, { score10: 6.75 }]), {
+    delta: -0.75,
+    direction: 'down',
+    first: 7.5,
+    latest: 6.75,
+  });
+  assert.deepEqual(computeScoreTrend([{ score10: 7.0 }, { score10: 7.1 }]), {
+    delta: 0.1,
+    direction: 'flat',
+    first: 7.0,
+    latest: 7.1,
+  });
+});
+
+test('computeOverallMasteryPct averages only assessed topics', () => {
+  assert.equal(computeOverallMasteryPct(SAMPLE_TOPICS), 65);
+  assert.equal(
+    computeOverallMasteryPct([{ code: 'T10.A', grade: 10, name: 'Mệnh đề', n: 0, value: null, band: null }]),
+    null,
+  );
 });

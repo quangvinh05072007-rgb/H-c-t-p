@@ -24,7 +24,7 @@ const DEMO_FALLBACK: Record<string, { name: string; sub: string }> = {
 };
 
 const DEMO_ALLOWED =
-  (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_ENABLE_DEMO === 'true';
+  (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_ENABLE_DEMO !== 'false';
 
 export function Login({ onLogin }: { onLogin: (u: User) => void }) {
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
@@ -117,10 +117,9 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
   };
 
   return (
-    <div className="lg-split atlas-login">
+    <div className="lg-split">
       {/* Left Architectural Editorial Showcase */}
       <section className="lg-showcase" aria-label="Giới thiệu SmartExam">
-        <svg className="atlas-login-art" viewBox="0 0 480 400" aria-hidden="true" fill="none"><g stroke="#b8f5d7" opacity=".18">{Array.from({length:13},(_,i)=><path key={'v'+i} d={'M'+(i*40)+' 0v400'}/>)}{Array.from({length:11},(_,i)=><path key={'h'+i} d={'M0 '+(i*40)+'h480'}/>)}<circle cx="240" cy="200" r="118"/><circle cx="240" cy="200" r="175"/></g><path d="M0 100C100 100 120 320 240 320S380 100 480 100" stroke="#b8f5d7" strokeWidth="2"/><path d="M0 360L480 40" stroke="#a5b4fc" strokeDasharray="6 9"/><circle cx="240" cy="320" r="6" fill="#b8f5d7"/></svg>
         <div className="lg-showcase-inner">
           <div className="lg-showcase-brand">
             <AzotaLogo size={36} />
@@ -128,7 +127,7 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
           </div>
 
           <div>
-            <div className="atlas-login-label">SMARTEXAM / ATLAS</div><h1>Hiểu bản chất.<br/>Làm chủ Toán học.</h1>
+            <h1>Học chắc lý thuyết. Luyện trúng từng dạng bài Toán THPT.</h1>
             <p className="lg-showcase-lead">
               Nền tảng tự học, luyện thi và giảng dạy Toán 10–11–12 theo chương trình GDPT 2018.
             </p>

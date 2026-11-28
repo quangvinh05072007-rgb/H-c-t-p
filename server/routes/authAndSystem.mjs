@@ -254,7 +254,6 @@ export function registerAuthAndSystemRoutes(ctx) {
 
   // ---- tài khoản mẫu (3 vai trò: Quản trị nội dung, Giáo viên, Học sinh) ----
   route('GET', '/api/demo', null, () => {
-    if (process.env.NODE_ENV === 'production') return { sample: false, accounts: [] };
     const isSample = !!db.get("SELECT id FROM users WHERE username = 'hs.an.nm' AND school_id IN (SELECT id FROM schools WHERE sample = 1)");
     return {
       sample: isSample,

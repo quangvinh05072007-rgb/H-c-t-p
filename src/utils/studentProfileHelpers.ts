@@ -54,3 +54,32 @@ export function clampTooltipPercent(xPx: number, widthPx: number): number {
   const raw = (xPx / widthPx) * 100;
   return Math.max(14, Math.min(86, Math.round(raw * 10) / 10));
 }
+
+export type ScoreTrendSummary = {
+  delta: number | null;
+  direction: 'up' | 'down' | 'flat' | null;
+  first: number | null;
+  latest: number | null;
+};
+
+export function computeScoreTrend(points: { score10: number }[]): ScoreTrendSummary {
+  if (points.length === 0) {
+    return { delta: null, direction: null, first: null, latest: null };
+  }
+  const first = points[0].score10;
+  const latest = points[points.length - 1].score10;
+  if (points.length < 2) {
+    return { delta: null, direction: null, first, latest };
+  }
+  const delta = Math.round((latest - first) * 100) / 100;
+  const direction = delta >= 0.25 ? 'up' : delta <= -0.25 ? 'down' : 'flat';
+  return { delta, direction, first, latest };
+}
+
+export function computeOverallMasteryPct(topics: TopicMasteryCell[]): number | null {
+  const assessed = topics.filter((t) => t.value !== null);
+  if (!assessed.length) return null;
+  const sum = assessed.reduce((acc, t) => acc + (t.value ?? 0), 0);
+  return Math.round((sum / assessed.length) * 100);
+}
+

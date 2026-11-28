@@ -1,4 +1,3 @@
-import { AtlasPageKicker, AtlasWorkflowRail } from '../../ui/AtlasWorkflows';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Copy,
@@ -362,10 +361,10 @@ export function ExamLibrary() {
       : 'all';
 
   return (
-    <div className="su-page kl-page atlas-domain" style={{ gap: 18 }}>
+    <div className="su-page kl-page" style={{ gap: 18 }}>
       <header className="nx-header">
         <div className="nx-header-main">
-          <AtlasPageKicker text="EXAM STUDIO / THƯ VIỆN"/><h1>{isAdmin ? 'Đề thi có sẵn' : 'Xưởng đề'}</h1>
+          <h1>{isAdmin ? 'Đề thi có sẵn' : 'Kho đề & Ra bài'}</h1>
           <p className="nx-header-sub tabular-nums">
             {isAdmin
               ? `${counts.all} đề trong hệ thống · ${counts.official} đề chính thức mở cho giáo viên & học sinh`
@@ -373,11 +372,6 @@ export function ExamLibrary() {
           </p>
         </div>
         <div className="nx-header-actions">
-          {!isAdmin && (
-            <a className="btn ghost sm" href="#/cham-phieu">
-              Chấm phiếu OMR
-            </a>
-          )}
           {isAdmin && (
             <button
               type="button"
@@ -405,12 +399,7 @@ export function ExamLibrary() {
           </a>
         </div>
       </header>
-      {!isAdmin && <AtlasWorkflowRail label="Quy trình kiểm tra" steps={[
-        {label:'Soạn đề',description:'Ma trận và câu hỏi',href:'/ra-de'+suffix},
-        {label:'Thư viện',description:'Chọn đề phù hợp',href:'/thu-vien'+suffix,current:true},
-        {label:'Trộn & in',description:'Tạo mã đề',href:'/dao-de'},
-        {label:'Đánh giá',description:'Theo dõi kết quả',href:'/danh-gia'}
-      ]}/>}
+
       {loading ? (
         <Loading text="Đang mở kho đề…" />
       ) : error ? (
@@ -597,23 +586,22 @@ export function ExamLibrary() {
                     </div>
 
                     <div className="kl-tcell kl-tcell-spec" role="cell">
-                      <div className="kl-trow-primary mono-num">{e.questionCount} câu · {e.durationMin} phút</div>
-                      <div className="kl-trow-sub mono-num">{e.variantCount} mã đề</div>
+                      <div className="kl-trow-primary tabular-nums">{e.questionCount} câu · {e.durationMin} phút</div>
+                      <div className="kl-trow-sub tabular-nums">{e.variantCount} mã đề</div>
                     </div>
 
                     <div className="kl-tcell kl-tcell-usage" role="cell">
-                      <div className="nx-status">
-                        <span className={`nx-dot ${e.status === 'used' ? 'is-warn' : 'is-good'}`} aria-hidden="true" />
+                      <div className={`nx-status ${e.status === 'used' ? 'nx-state-warn' : 'nx-state-good'}`}>
                         <span>
                           {e.classes.length > 0
                             ? `${e.classes.slice(0, 2).join(', ')}${e.classes.length > 2 ? ` +${e.classes.length - 2}` : ''}`
                             : STATUS_LABEL[e.status]}
                         </span>
                       </div>
-                      <div className="kl-trow-sub mono-num">
+                      <div className="kl-trow-sub tabular-nums">
                         {e.avgScore !== null ? (
                           <>
-                            TB <b style={{ color: scoreColor(e.avgScore) }}>{fmtScore(e.avgScore)}</b> · {e.submissions} bài
+                            TB <b className="mono-num" style={{ color: scoreColor(e.avgScore) }}>{fmtScore(e.avgScore)}</b> · {e.submissions} bài
                           </>
                         ) : e.classes.length > 0 ? (
                           `${e.submissions} bài nộp`
@@ -625,12 +613,12 @@ export function ExamLibrary() {
 
                     <div className="kl-tcell kl-tcell-actions" role="cell">
                       {isAdmin ? (
-                        <a className="btn sm" href={`#/de-thi/${e.id}${suffix}`}>
-                          Chi tiết
+                        <a className="nx-row-action" href={`#/de-thi/${e.id}${suffix}`}>
+                          Chi tiết →
                         </a>
                       ) : (
-                        <button type="button" className="btn sm" onClick={() => setAssignTarget(e)}>
-                          Giao bài
+                        <button type="button" className="nx-row-action" onClick={() => setAssignTarget(e)}>
+                          Giao bài →
                         </button>
                       )}
                       {renderMoreMenu(e)}

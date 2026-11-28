@@ -1,6 +1,5 @@
-import { AtlasPageKicker } from '../../ui/AtlasWorkflows';
 import { FormEvent, useState } from 'react';
-import { Award, CheckSquare, Download, Users } from 'lucide-react';
+import { Download } from 'lucide-react';
 import { api, download, get, post } from '../../api';
 import { Bar, ErrorBox, fmtDateTime, fmtScore, Loading, pct, useApp, useAsync } from '../../ui/kit';
 
@@ -79,13 +78,13 @@ export function PeriodicReports({ classId }: { classId?: number }) {
   }
 
   return (
-    <div className="su-page atlas-domain">
+    <div className="su-page">
       <header className="nx-header">
         <div className="nx-header-main">
           {classId ? (
             <h2 style={{ margin: 0, fontSize: 19, fontWeight: 700 }}>Báo cáo định kỳ của lớp</h2>
           ) : (
-            <><AtlasPageKicker text="ANALYTICS / BÁO CÁO"/><h1>Báo cáo định kỳ</h1></>
+            <h1>Báo cáo định kỳ</h1>
           )}
           <p className="nx-header-sub">
             Theo dõi mức tham gia và điểm trung bình {classId ? 'lớp đang mở' : 'các lớp phụ trách'}, đối chiếu trực tiếp với kỳ trước.
@@ -112,39 +111,64 @@ export function PeriodicReports({ classId }: { classId?: number }) {
         </div>
       </header>
 
-      <form className="su-card stack" onSubmit={submit} style={{ gap: 12 }}>
-        <div className="grid-2">
-          <div className="field">
-            <label htmlFor="report-from">Từ ngày (giờ Việt Nam)</label>
+      <form className="nx-report-toolbar" onSubmit={submit} aria-label="Bộ lọc kỳ báo cáo">
+        <div className="nx-report-dates">
+          <label className="nx-report-date-field" htmlFor="report-from">
+            <span>Từ</span>
             <input id="report-from" type="date" min="2000-01-01" max="2100-12-31" required value={from} onChange={(e) => setFrom(e.target.value)} />
-          </div>
-          <div className="field">
-            <label htmlFor="report-to">Đến hết ngày</label>
+          </label>
+          <span className="nx-report-sep" aria-hidden="true">→</span>
+          <label className="nx-report-date-field" htmlFor="report-to">
+            <span>Đến</span>
             <input id="report-to" type="date" min={from} max="2100-12-31" required value={to} onChange={(e) => setTo(e.target.value)} />
-          </div>
+          </label>
         </div>
-        {options.loading && <Loading text="Đang tải danh sách lớp…" />}
-        {options.error && <ErrorBox error={options.error} onRetry={options.reload} />}
-        {!classId && options.data && (
-          <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
-            <legend className="label">Lớp so sánh · bỏ chọn để xem tất cả lớp phụ trách</legend>
-            <div className="row" style={{ flexWrap: 'wrap' }}>
-              {options.data.classes.map((c) => (
-                <label key={c.id} className="row" style={{ minHeight: 36, gap: 8, paddingRight: 16, cursor: 'pointer' }}>
+
+        {!classId && options.data && options.data.classes.length > 0 && (
+          <div className="nx-report-classes" role="group" aria-label="Chọn lớp so sánh">
+            {options.data.classes.map((c) => {
+              const checked = selected.includes(c.id);
+              return (
+                <label key={c.id} className={`nx-report-class-chip ${checked ? 'is-active' : ''}`}>
                   <input
                     type="checkbox"
-                    checked={selected.includes(c.id)}
+                    checked={checked}
                     onChange={(e) => setSelected((ids) => (e.target.checked ? [...ids, c.id] : ids.filter((id) => id !== c.id)))}
                   />
-                  {c.name}
+                  <span>{c.name}</span>
                 </label>
-              ))}
-            </div>
-            {options.data.classes.length === 0 && <p className="muted small">Chưa có lớp nào. Tạo lớp mới ở mục Lớp học để lập báo cáo.</p>}
-          </fieldset>
+              );
+            })}
+          </div>
+        )}
+
+        {report && (
+          <button
+            type="button"
+            className="btn ghost sm"
+            style={{ marginLeft: 'auto' }}
+            disabled={busy || !!savedId || !report.classIds.length}
+            onClick={() =>
+              act(async () => {
+                const saved = await post<{ id: number; report: Period }>('/api/reports/snapshots', {
+                  from: report.from,
+                  to: report.to,
+                  classIds: report.classIds,
+                });
+                result.setData(saved.report);
+                setSavedId(saved.id);
+                history.reload();
+                toast('Đã lưu bản báo cáo.');
+              })
+            }
+          >
+            {savedId ? 'Đã lưu kỳ này' : 'Lưu bản báo cáo'}
+          </button>
         )}
       </form>
 
+      {options.loading && <Loading text="Đang tải danh sách lớp…" />}
+      {options.error && <ErrorBox error={options.error} onRetry={options.reload} />}
       {actionError && <ErrorBox error={actionError} />}
       {result.loading ? (
         <Loading text="Đang tổng hợp báo cáo…" />
@@ -153,65 +177,31 @@ export function PeriodicReports({ classId }: { classId?: number }) {
       ) : (
         report && (
           <>
-            <div className="row between" style={{ flexWrap: 'wrap', gap: 12 }}>
-              <div>
-                <h2 style={{ margin: 0, fontSize: 16 }} className="tabular-nums">
-                  {report.from} — {report.to}
-                </h2>
-                <p className="small muted" style={{ margin: '2px 0 0' }}>
-                  {savedId ? 'Bản đã lưu' : 'Dữ liệu hiện tại'} · kỳ trước: {report.previous.from} — {report.previous.to}
-                </p>
-              </div>
-              <button
-                type="button"
-                className="btn sm"
-                disabled={busy || !!savedId || !report.classIds.length}
-                onClick={() =>
-                  act(async () => {
-                    const saved = await post<{ id: number; report: Period }>('/api/reports/snapshots', {
-                      from: report.from,
-                      to: report.to,
-                      classIds: report.classIds,
-                    });
-                    result.setData(saved.report);
-                    setSavedId(saved.id);
-                    history.reload();
-                    toast('Đã lưu bản báo cáo.');
-                  })
-                }
-              >
-                {savedId ? 'Đã lưu báo cáo' : 'Lưu bản báo cáo'}
-              </button>
-            </div>
-
-            <section className="nx-kpi-row cols-3" aria-label="Tổng hợp kỳ báo cáo">
-              <div className="nx-kpi-card">
-                <div className="nx-kpi-copy">
-                  <span className="nx-kpi-label">Học sinh tham gia</span>
-                  <strong className="nx-kpi-val">
-                    {report.summary.participants}/{report.summary.eligibleStudents}
-                  </strong>
-                  <span className="nx-kpi-meta">{pct(report.summary.participation)} · {delta(report.difference.participation, true)}</span>
-                </div>
-                <span className="nx-kpi-icon" aria-hidden="true"><Users size={17} /></span>
+            <section className="sh-kpi-strip cols-3" aria-label="Tổng hợp kỳ báo cáo">
+              <div className="sh-kpi-cell">
+                <span className="nx-stats-label">Học sinh tham gia</span>
+                <strong className="nx-stats-value mono-num">
+                  {report.summary.participants}/{report.summary.eligibleStudents}
+                </strong>
+                <span className="nx-stats-sub tabular-nums">
+                  {pct(report.summary.participation)} · {delta(report.difference.participation, true)}
+                </span>
               </div>
 
-              <div className="nx-kpi-card">
-                <div className="nx-kpi-copy">
-                  <span className="nx-kpi-label">Điểm trung bình / 10</span>
-                  <strong className="nx-kpi-val">{fmtScore(report.summary.averageScore)}</strong>
-                  <span className="nx-kpi-meta">{report.summary.scoreSamples} mẫu · {delta(report.difference.averageScore)}</span>
-                </div>
-                <span className="nx-kpi-icon" aria-hidden="true"><Award size={17} /></span>
+              <div className="sh-kpi-cell">
+                <span className="nx-stats-label">Điểm trung bình / 10</span>
+                <strong className="nx-stats-value mono-num">{fmtScore(report.summary.averageScore)}</strong>
+                <span className="nx-stats-sub tabular-nums">
+                  {report.summary.scoreSamples} mẫu · {delta(report.difference.averageScore)}
+                </span>
               </div>
 
-              <div className="nx-kpi-card">
-                <div className="nx-kpi-copy">
-                  <span className="nx-kpi-label">Bài đã nộp</span>
-                  <strong className="nx-kpi-val">{report.summary.submissions}</strong>
-                  <span className="nx-kpi-meta">{report.summary.assignments} bài giao · kỳ trước {report.previous.summary.submissions}</span>
-                </div>
-                <span className="nx-kpi-icon" aria-hidden="true"><CheckSquare size={17} /></span>
+              <div className="sh-kpi-cell">
+                <span className="nx-stats-label">Bài đã nộp</span>
+                <strong className="nx-stats-value mono-num">{report.summary.submissions}</strong>
+                <span className="nx-stats-sub tabular-nums">
+                  {report.summary.assignments} bài giao · kỳ trước {report.previous.summary.submissions}
+                </span>
               </div>
             </section>
 

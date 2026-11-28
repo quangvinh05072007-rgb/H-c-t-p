@@ -154,28 +154,6 @@ test('300 học sinh cùng bắt đầu, lưu, nộp (kể cả nộp lặp song
     const p95 = Math.round(pct(lat, 0.95));
     console.log(`[tải] ${N} học sinh, ${lat.length} yêu cầu, tổng ${Math.round(total)} ms, p50 ${p50} ms, p95 ${p95} ms, lớn nhất ${Math.round(Math.max(...lat))} ms`);
     assert.ok(p95 < 15000, `p95 ${p95} ms quá chậm`);
-
-    // Regression: student reconnects AFTER a GET has already auto-finalized the attempt.
-    const recoveryAssignment = (await call(tcookie, 'POST', '/api/assignments', { examId: exam, classId: cid, mode: 'exam', openAt: clock - 1000, closeAt: clock + 86400000, durationMin: 60 })).data.ids[0];
-    const recovery = (await call(tokens[0].cookie, 'POST', '/api/attempts/start', { assignmentId: recoveryAssignment, clientId: 'recover' })).data;
-    clock = recovery.deadlineAt + 31000;
-    const endpoint = `/api/attempts/${recovery.id}`;
-    const closed = await call(tokens[0].cookie, 'GET', endpoint);
-    assert.equal(closed.data.status, 'auto_submitted');
-    const original = app.db.get('SELECT score10 FROM attempts WHERE id = ?', recovery.id).score10;
-    const layout = app.db.get('SELECT layout_json FROM attempts WHERE id = ?', recovery.id).layout;
-    const recovered = { [layout[0].qid]: 0 };
-    const body = { responses: recovered, version: closed.data.version + 1, clientId: 'recover' };
-    const receipt = await call(tokens[0].cookie, 'PUT', endpoint + '/save', body);
-    assert.equal(receipt.data.late, true);
-    assert.equal((await call(tokens[0].cookie, 'POST', endpoint + '/submit', body)).data.recoveryReceived, true);
-    const row = app.db.get('SELECT score10, late_json FROM attempts WHERE id = ?', recovery.id);
-    assert.equal(row.score10, original, 'official score unchanged before review');
-    assert.deepEqual(row.late.responses, recovered);
-    const foreign = await call(tokens[1].cookie, 'PUT', endpoint + '/save', body);
-    assert.ok(foreign.status === 403 || foreign.status === 404);
-    clock = recovery.deadlineAt + 16 * 60000;
-    assert.equal((await call(tokens[0].cookie, 'PUT', endpoint + '/save', { ...body, version: body.version + 1 })).data.late, false);
   } finally {
     server.close();
   }

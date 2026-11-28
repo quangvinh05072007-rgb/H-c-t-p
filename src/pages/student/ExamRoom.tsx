@@ -49,9 +49,8 @@ function readLocal(id: number) {
 function writeLocal(id: number, v: unknown) {
   try {
     localStorage.setItem(LS(id), JSON.stringify(v));
-    return true;
   } catch {
-    return false;
+    /* bộ nhớ đầy: vẫn còn bản trên máy chủ */
   }
 }
 
@@ -74,7 +73,6 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
   const flagsRef = useRef<Record<string, boolean>>({});
   flagsRef.current = flags;
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'offline'>('saved');
-  const [localStorageFailed, setLocalStorageFailed] = useState(false);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [now, setNow] = useState(Date.now());
   const [confirm, setConfirm] = useState(false);
@@ -105,16 +103,8 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
   // ---- tải bài ----
   useEffect(() => {
     get<Attempt>(`/api/attempts/${attemptId}`)
-      .then(async (a) => {
+      .then((a) => {
         if (a.status !== 'in_progress') {
-          const draft = readLocal(a.id);
-          if (a.kind === 'assignment' && a.status === 'auto_submitted' && draft?.version > a.version && draft.responses) {
-            try {
-              const receipt = await api<{ late?: boolean }>('PUT', `/api/attempts/${a.id}/save`, { responses: draft.responses, times: draft.times ?? {}, version: draft.version, clientId: cid });
-              if (receipt.late) { localStorage.removeItem(LS(a.id)); toast('Đã gửi bản phục hồi để giáo viên xem xét.'); }
-              else toast('Chưa nhận bản phục hồi. Bản nháp vẫn giữ trên máy; hãy báo giáo viên.');
-            } catch { toast('Chưa gửi được bản phục hồi. Bản nháp vẫn giữ trên máy.'); }
-          }
           finished.current = true;
           setSubmittedKind(a.kind);
           setSubmittedView('summary');
@@ -156,8 +146,7 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
       offset.current = r.serverNow - Date.now();
       if (r.closed) {
         finished.current = true;
-        if (r.late && version.current === v) { try { localStorage.removeItem(LS(att.id)); } catch {} }
-        toast(r.late ? 'Đã hết giờ. Bài được chốt bằng bản lưu đúng hạn; phần làm khi mất mạng được gửi để giáo viên xem xét.' : 'Bài đã chốt bằng bản lưu cuối. Nếu còn bản nháp chưa gửi, hãy báo giáo viên.');
+        toast(r.late ? 'Đã hết giờ. Bài được chốt bằng bản lưu đúng hạn; phần làm khi mất mạng được gửi để giáo viên xem xét.' : 'Đã hết giờ. Bài được chốt bằng bản lưu cuối.');
         setSubmittedKind(att.kind);
         setSubmittedView('summary');
         return;
@@ -274,7 +263,7 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
     respRef.current = next;
     setResponses(next);
     version.current += 1;
-    setLocalStorageFailed(!writeLocal(att.id, { responses: next, times: times.current, version: version.current, flags, eliminations }));
+    writeLocal(att.id, { responses: next, times: times.current, version: version.current, flags });
     setSaveState('saving');
     scheduleSave();
   };
@@ -305,13 +294,10 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
       const url = att.kind === 'practice' ? `/api/practice/${att.id}/finish` : `/api/attempts/${att.id}/submit`;
       for (let i = 0; i < 6; i++) {
         try {
-          const receipt = await post<{ status?: string; recoveryReceived?: boolean }>(url, body);
+          await post(url, body);
           finished.current = true;
-          const keepDraft = att.kind === 'assignment' && receipt.status === 'auto_submitted' && !receipt.recoveryReceived && version.current > serverVersion.current;
-          if (keepDraft) toast('Bài đã chốt; bản nháp chưa được tiếp nhận vẫn giữ trên máy. Hãy báo giáo viên.');
-          if (receipt.recoveryReceived) toast('Đã gửi bản phục hồi để giáo viên xem xét.');
           try {
-            if (!keepDraft && version.current <= body.version) localStorage.removeItem(LS(att.id));
+            localStorage.removeItem(LS(att.id));
           } catch {
             /* bỏ qua */
           }
@@ -428,7 +414,7 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
   const unanswered = att.items.length - answered;
 
   return (
-    <div className={`exam-session exam-zen-mode atlas-exam-focus ${paletteOpen ? 'palette-open' : 'palette-closed'}`}>
+    <div className={`exam-session exam-zen-mode ${paletteOpen ? 'palette-open' : 'palette-closed'}`}>
       {/* 1. Focused Sticky Exam Header */}
       <header className="exam-top-bar" aria-label="Thanh trạng thái phòng thi">
         {/* Left: Test Identity */}
@@ -514,8 +500,6 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
             <span className="save-dot" aria-hidden="true" />
             <span>{saveState === 'offline' ? 'Mất mạng' : saveState === 'saving' ? 'Đang lưu…' : 'Đã lưu'}</span>
           </span>
-
-          {localStorageFailed && <span role="alert" className="exam-save-status is-offline">Không lưu được trên máy; giữ tab mở và kiểm tra mạng</span>}
 
           {/* Proctoring Tab-Switch Alert */}
           {tabSwitchCount > 0 && (

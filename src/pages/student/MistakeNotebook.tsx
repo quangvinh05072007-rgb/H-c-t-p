@@ -1,9 +1,9 @@
-import { AtlasPageKicker } from '../../ui/AtlasWorkflows';
 import { useMemo, useState } from 'react';
 import { ArrowLeft, Bookmark, BookOpen, Check, ChevronDown, Clock, Lightbulb, PenLine, RotateCcw, Search, TriangleAlert, X } from 'lucide-react';
 import { get, post } from '../../api';
 import { ErrorBox, go, Loading, useApp, useAsync } from '../../ui/kit';
 import { MathText } from '../../ui/MathText';
+import { StudentLearnHubTabs } from '../../ui/HubSwitchers';
 
 interface MistakeItem {
   qid: number;
@@ -184,12 +184,12 @@ export function MistakeNotebook() {
   };
 
   return (
-    <div className="su-page atlas-domain">
+    <div className="su-page">
       <header className="nx-header">
         <div className="nx-header-main">
-          <AtlasPageKicker text="LEARNING / ÔN TẬP GIÃN CÁCH"/><h1>Sổ tay lỗi sai</h1>
+          <h1>Sổ tay lỗi sai</h1>
           <p className="nx-header-sub">
-            Câu làm sai được hẹn ôn lại theo lịch nhắc thông minh; trả lời đúng nhiều lần sẽ tự rời sổ.
+            Tự động hẹn lịch ôn lại câu làm sai cho đến khi thành thạo.
           </p>
         </div>
         <div className="nx-header-actions">
@@ -199,6 +199,8 @@ export function MistakeNotebook() {
           </button>
         </div>
       </header>
+
+      <StudentLearnHubTabs active="mistakes" />
 
       <section className="nx-stats-strip" aria-label="Tổng quan sổ tay">
         <div className="nx-stat-item">
@@ -230,7 +232,20 @@ export function MistakeNotebook() {
             <span className="nx-stat-label">Hay sai nhất</span>
             <span className="nx-stat-ico is-rose" aria-hidden="true"><TriangleAlert size={15} /></span>
           </div>
-          <span className="nx-stat-val" style={{ fontSize: 16, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}>
+          <span
+            className="nx-stat-val"
+            style={{
+              fontFamily: 'var(--font-sans)',
+              fontSize: 15,
+              fontWeight: 650,
+              letterSpacing: '-0.015em',
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              maxWidth: '100%',
+            }}
+            title={topWeak?.name}
+          >
             {topWeak ? topWeak.name : '—'}
           </span>
           <span className="nx-stat-sub">{topWeak ? `${topWeak.wrongCount} lỗi ghi nhận` : 'Chưa có dữ liệu'}</span>

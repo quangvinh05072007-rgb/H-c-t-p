@@ -82,10 +82,3 @@ tools/          Công cụ chấm phiếu OMR OpenCV truyền thống và script
 tests/          Bộ kiểm thử tự động (node:test) cho bảo mật, toán học, nhập đề, chịu tải và độ tin cậy
 docs/quality/   Hồ sơ kiểm định & nghiệm thu chất lượng (16 tài liệu chuẩn hóa)
 ```
-
-### Vận hành production và kiểm thử
-
-- Sao chép `.env.example` thành `.env` (backend tự nạp khi khởi động); dùng `NODE_ENV=production` với dữ liệu thật và không chạy seed/reset mẫu. Bật demo giao diện chỉ bằng `VITE_ENABLE_DEMO=true` khi build bản thử nghiệm.
-- `npm test` và CI chạy cùng tập test hiện hành; `npm run test:all` chạy thêm test lịch sử, chưa được coi là quality gate.
-- CI tạm không dùng npm cache vì kho hiện chỉ có `bun.lock`; cần bổ sung lockfile npm được tạo/kiểm chứng hoặc thống nhất Bun để có cài đặt tái lập hoàn toàn.
-- Bản đồng bộ muộn của bài tự chốt trong cửa sổ 15 phút chỉ được lưu để giáo viên duyệt, không tự sửa điểm. Giữ bản nháp nếu chưa có biên nhận; PWA chưa hỗ trợ tải lại phòng thi hoàn toàn ngoại tuyến.
