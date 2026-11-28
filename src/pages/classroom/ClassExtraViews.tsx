@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { del, post } from '../../api';
 import { fmtDateTime, Modal, useApp } from '../../ui/kit';
+import { StudentAccounts } from './StudentAccounts';
 import { MathText } from '../../ui/MathText';
 import type { ClassAnnouncement, ClassInfo, ClassMember } from './types';
 
@@ -222,9 +223,11 @@ export function MembersView({
   cls,
   members,
   onCopyCode,
+  onChanged,
 }: {
   cls: ClassInfo;
   members: ClassMember[];
+  onChanged: () => void;
   onCopyCode: () => void;
 }) {
   const [search, setSearch] = useState('');
@@ -252,6 +255,8 @@ export function MembersView({
           </button>
         )}
       </div>
+
+      <StudentAccounts classId={cls.id} className={cls.name} members={members} onChanged={onChanged} />
 
       {/* Student Roster Search */}
       <div className="cls-modules-toolbar">

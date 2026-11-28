@@ -38,7 +38,7 @@ export function registerExamAndOmrRoutes(ctx) {
   } = ctx;
 
   route('POST', '/api/exams/generate', STAFF, ({ user, body }) => {
-    const pool = db.all("SELECT id, type, topic, form, level, status FROM questions WHERE school_id = ? AND status = 'approved'", user.school_id);
+    const pool = db.all("SELECT id, type, topic, form, level, status FROM questions WHERE school_id = ? AND status = 'approved' AND (scope IS NULL OR scope != 'private')", user.school_id);
     const recent = db.all('SELECT items_json FROM exams WHERE school_id = ? ORDER BY created_at DESC LIMIT 5', user.school_id).flatMap((e) => e.items.map((x) => x.qid));
     const bp = { ...OFFICIAL_BLUEPRINT, ...body, avoidIds: recent, seed: body.seed ?? `${user.id}-${now()}` };
     const res = generateExam(pool, bp);
@@ -99,7 +99,7 @@ export function registerExamAndOmrRoutes(ctx) {
   route('POST', '/api/exams/:id/equivalent', STAFF, ({ user, params, ip }) => {
     const e = visibleExam(user, params.id);
     const used = new Set(e.items.map((x) => x.qid));
-    const pool = db.all("SELECT id, type, topic, form, level, group_id FROM questions WHERE school_id = ? AND status = 'approved'", user.school_id)
+    const pool = db.all("SELECT id, type, topic, form, level, group_id FROM questions WHERE school_id = ? AND status = 'approved' AND (scope IS NULL OR scope != 'private')", user.school_id)
       .filter((q) => !used.has(q.id) && !q.group_id);
     const rng = makeRng(`eq-${e.id}-${now()}`);
     const take = (pred) => {
@@ -137,7 +137,7 @@ export function registerExamAndOmrRoutes(ctx) {
   });
 
   route('POST', '/api/exams/official', ADMIN, ({ user, body, ip }) => {
-    const pool = db.all("SELECT id, type, topic, level, status FROM questions WHERE school_id = ? AND status = 'approved'", user.school_id);
+    const pool = db.all("SELECT id, type, topic, level, status FROM questions WHERE school_id = ? AND status = 'approved' AND (scope IS NULL OR scope != 'private')", user.school_id);
     const grade = [10, 11, 12].includes(Number(body.grade)) ? Number(body.grade) : null;
     const topics = grade ? TOPICS.filter((t) => t.grade === grade).map((t) => t.code) : [];
     const g = generateExam(pool, { ...OFFICIAL_BLUEPRINT, topics, seed: `official-${user.id}-${now()}` });

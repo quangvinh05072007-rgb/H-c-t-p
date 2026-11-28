@@ -60,6 +60,7 @@ jobs:
             tests/search.test.mjs \
             tests/startup.test.mjs \
             tests/student-features.test.mjs \
+            tests/student-accounts.test.mjs \
             tests/word.test.mjs \
             tests/bench.test.mjs \
             tests/reliability.test.mjs \

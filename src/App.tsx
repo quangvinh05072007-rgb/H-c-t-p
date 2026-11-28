@@ -8,6 +8,7 @@ import {
   Compass,
   Database,
   FolderOpen,
+  FileUp,
   GraduationCap,
   History,
   Home,
@@ -227,7 +228,7 @@ export function App() {
 
   // Focus Mode: full-screen distraction-free canvas for taking exams & authoring A4 exams
   const inExam = path.startsWith('/thi/') || /^\/ket-qua\/\d+\/dap-an(?:\/|$)/.test(path);
-  const inAuthorFocus = user.role !== 'student' && pathMatchesAny(path, ['/ra-de', '/soan-de', '/de-thi-moi']);
+  const inAuthorFocus = user.role !== 'student' && pathMatchesAny(path, ['/ra-de', '/soan-de', '/de-thi-moi', '/tai-de', '/tao-de']);
   const hideChrome = inExam || inAuthorFocus;
   const classScreen = pathMatchesAny(path, ['/lop-hoc', '/lop', '/danh-sach-lop', '/tat-ca-lop']);
 
@@ -279,9 +280,11 @@ export function App() {
           { path: '/chuong-trinh', label: 'Chương trình', icon: ListChecks, active: isAdminCurriculumActive },
         ]
       : [
-          { path: '/', label: 'Tổng quan', icon: Home, active: isHomeActive },
+          { path: '/', label: 'Trang chủ', icon: Home, active: isHomeActive },
           { path: '/lop-hoc', label: 'Lớp học', icon: GraduationCap, active: isTeacherClassesActive },
           { path: '/thu-vien', label: 'Kho đề', icon: FolderOpen, active: isTeacherExamsActive },
+          { path: '/tai-de', label: 'Tải đề của tôi', icon: FileUp, active: path === '/tai-de' },
+          { path: '/tao-de', label: 'Tạo đề từ SmartExam', icon: Database, active: path === '/tao-de' },
         ];
 
   const utilitySubItems: SubItem[] = [
@@ -481,7 +484,7 @@ export function App() {
                 <a href="#/thu-vien" className="btn ghost sm">
                   <ArrowLeft size={14} aria-hidden="true" /> Quay lại Kho đề
                 </a>
-                <span className="tiny muted">Chế độ tập trung · Xưởng soạn đề A4</span>
+                <span className="tiny muted">Soạn đề</span>
               </div>
               <div className="row" style={{ gap: 6 }}>
                 <button

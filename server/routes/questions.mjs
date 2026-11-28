@@ -69,7 +69,7 @@ export function registerQuestionRoutes(ctx) {
   function insertQuestion(user, q, source, status = 'draft', extra = {}) {
     const t = now();
     const form = cleanForm(q.topic, q.form, [q.stem, ...(Array.isArray(q.options) ? q.options : [])].join(' '));
-    const scope = user.role === 'admin' ? null : 'private';
+    const scope = user.role === 'admin' && !extra.private ? null : 'private';
     const r = db.run(
       `INSERT INTO questions (school_id, type, stem, options_json, answer_json, explanation, topic, form, level, source, status, distractors_json, origin, parent_id, tag_confidence, created_by, approved_by, created_at, updated_at, group_id, ocr_text, source_stem, scope)
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -109,6 +109,7 @@ export function registerQuestionRoutes(ctx) {
   route('GET', '/api/questions', STAFF, ({ user, query }) => {
     const where = ['school_id = ?', VISIBLE_Q_SQL];
     const p = [user.school_id, user.id];
+    if (query.scope === 'shared') where.push("(scope IS NULL OR scope != 'private')");
     if (query.scope === 'mine') (where.push('created_by = ?'), p.push(user.id));
     if (query.status && query.status !== 'all') (where.push('status = ?'), p.push(query.status));
     else where.push("status != 'archived'");

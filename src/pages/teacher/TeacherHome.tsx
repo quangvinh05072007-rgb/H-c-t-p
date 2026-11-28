@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, FilePlus2 } from 'lucide-react';
+import { ArrowRight, BarChart3, ClipboardList, Database, FileUp, FolderOpen, GraduationCap, Sun } from 'lucide-react';
 import { get } from '../../api';
 import { ErrorBox, fmtDateTime, fmtScore, go, Loading, scoreColor, useApp, useAsync } from '../../ui/kit';
 
@@ -57,9 +57,10 @@ export function TeacherHome() {
   const list = tab === 'open' ? [...running, ...upcoming] : closed;
 
   return (
-    <div className="su-page sh-page">
-      <header className="nx-header" style={{ borderBottom: 'none', paddingBottom: 0 }}>
+    <div className="su-page sh-page teacher-home">
+      <header className="nx-header teacher-welcome" style={{ borderBottom: 'none', paddingBottom: 0 }}>
         <div className="nx-header-main">
+          <span className="teacher-greeting-icon" aria-hidden="true"><Sun size={22} /></span>
           <h1>{greeting}, {user?.displayName || 'Thầy/Cô'}</h1>
           <p className="nx-header-sub">
             {data.todo.length > 0
@@ -67,12 +68,33 @@ export function TeacherHome() {
               : `Mọi lớp đều ổn định · ${running.length} bài đang mở trên ${data.classes.length} lớp.`}
           </p>
         </div>
-        <div className="nx-header-actions">
-          <button type="button" className="btn primary" onClick={() => go('/ra-de')}>
-            <FilePlus2 size={14} aria-hidden="true" /> Soạn đề
-          </button>
-        </div>
+        <time className="teacher-home-date" dateTime={new Date(now).toISOString()}>
+          {new Date(now).toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+        </time>
       </header>
+
+      <section className="teacher-start-grid" aria-label="Tạo và quản lý đề">
+        {[
+          { href: '/thu-vien', title: 'Kho đề', description: 'Xem, sắp xếp và giao đề đã lưu.', icon: FolderOpen, tone: 'blue' },
+          { href: '/tai-de', title: 'Tải đề của tôi', description: 'Nhập Word, kiểm tra nội dung và đáp án.', icon: FileUp, tone: 'violet' },
+          { href: '/tao-de', title: 'Tạo đề từ SmartExam', description: 'Chọn câu hoặc sinh đề từ ngân hàng chung.', icon: Database, tone: 'teal' },
+        ].map(({ href, title, description, icon: Icon, tone }) => (
+          <a key={href} href={`#${href}`} className={`teacher-start-card is-${tone}`}>
+            <span className="teacher-start-icon"><Icon size={22} aria-hidden="true" /></span>
+            <strong>{title}</strong>
+            <span>{description}</span>
+            <ArrowRight size={16} className="teacher-start-arrow" aria-hidden="true" />
+          </a>
+        ))}
+      </section>
+      <nav className="teacher-quick-tags" aria-label="Chọn nhanh công việc">
+        <a href="#/lop-hoc"><GraduationCap size={15} aria-hidden="true" /> {data.classes.length} lớp phụ trách</a>
+        <button type="button" onClick={() => {
+          setTab('open');
+          document.getElementById('teacher-assignments')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }}><ClipboardList size={15} aria-hidden="true" /> {running.length} bài đang mở</button>
+        <a href="#/bao-cao"><BarChart3 size={15} aria-hidden="true" /> Báo cáo định kỳ</a>
+      </nav>
 
       <div className="su-split th-balanced-split">
         <div className="su-col" style={{ gap: 14 }}>
@@ -98,7 +120,7 @@ export function TeacherHome() {
             </section>
           )}
 
-          <section className="nx-panel" aria-label="Bài đã giao">
+          <section id="teacher-assignments" className="nx-panel" aria-label="Bài đã giao">
             <div className="nx-panel-head">
               <h2>Bài giao cho lớp</h2>
               <div className="nx-seg" role="tablist">
