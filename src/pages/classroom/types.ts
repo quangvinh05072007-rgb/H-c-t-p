@@ -40,6 +40,7 @@ export interface ClassroomSummary {
   mine?: boolean;
   status?: 'active' | 'ended';
   academicYear?: string;
+  archived_at?: number | null;
   subject?: string;
 }
 
@@ -52,6 +53,7 @@ export interface ClassInfo {
   teacher_id?: number | null;
   students: number;
   academicYear?: string;
+  archived_at?: number | null;
   subject?: string;
 }
 
