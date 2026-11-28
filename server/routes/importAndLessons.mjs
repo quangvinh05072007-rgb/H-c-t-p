@@ -8,6 +8,7 @@ import { sniffImage, readDocx, assertSafeZip } from '../../shared/docx.mjs';
 import { mapDocxImages } from '../../shared/docxImageMap.mjs';
 import { buildAiPrompt } from '../../shared/aiPrompt.mjs';
 import { repairPackageText } from '../../shared/packageRepair.mjs';
+import { PDFDocument } from 'pdf-lib';
 import { TOPICS, TOPIC_BY_CODE } from '../../shared/topics.mjs';
 import { cleanCategory } from '../../shared/examCategory.mjs';
 import { CSV_TEMPLATE } from '../../shared/sheet.mjs';
@@ -474,9 +475,52 @@ export function registerImportAndLessonRoutes(ctx) {
     }
   };
 
+  function detectMaterialMime(buf) {
+    if (!buf || buf.length < 5) return null;
+    if (buf.subarray(0, 5).toString('ascii') === '%PDF-') return 'application/pdf';
+    if (buf.length >= 8 && buf.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return 'image/png';
+    if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+    return null;
+  }
+
+  function cleanMaterialFilename(rawName, mime) {
+    const fallbackExt = mime === 'application/pdf' ? '.pdf' : mime === 'image/png' ? '.png' : '.jpg';
+    const base = String(rawName ?? '')
+      .replace(/[/\\:*?"<>|\r\n\0]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 150);
+    if (!base) return `tai-lieu-chuyen-de${fallbackExt}`;
+    const hasExt = /\.(pdf|png|jpe?g)$/i.test(base);
+    return hasExt ? base : `${base}${fallbackExt}`;
+  }
+
+  function serializeMaterial(row) {
+    if (!row) return null;
+    return {
+      id: row.id,
+      topic: row.topic,
+      documentId: row.document_id,
+      title: row.title,
+      fileName: row.file_name,
+      mime: row.mime,
+      size: row.size,
+      pageCount: row.page_count ?? null,
+      uploadedBy: userName(row.uploaded_by),
+      updatedAt: row.updated_at,
+      url: `/api/lessons/${encodeURIComponent(row.topic)}/material?v=${row.updated_at}`,
+    };
+  }
+
   const listLessonsHandler = ({ user }) => {
     const cur = Object.fromEntries(db.raw.prepare('SELECT topic, source, updated_by, updated_at FROM lessons WHERE school_id = ?').all(user.school_id).map((r) => [r.topic, r]));
     const counts = Object.fromEntries(db.raw.prepare('SELECT topic, COUNT(*) n FROM lesson_versions WHERE school_id = ? GROUP BY topic').all(user.school_id).map((r) => [r.topic, r.n]));
+    const mats = Object.fromEntries(
+      db.raw
+        .prepare('SELECT id, topic, document_id, title, file_name, mime, size, page_count, uploaded_by, updated_at FROM topic_materials WHERE school_id = ?')
+        .all(user.school_id)
+        .map((r) => [r.topic, serializeMaterial(r)]),
+    );
     return {
       topics: TOPICS.map((t) => {
         const c = cur[t.code];
@@ -484,6 +528,7 @@ export function registerImportAndLessonRoutes(ctx) {
           code: t.code, grade: t.grade, strand: t.strand, name: t.name,
           imported: c ? { source: c.source, updatedAt: c.updated_at, updatedBy: userName(c.updated_by) } : null,
           versions: counts[t.code] ?? 0,
+          material: mats[t.code] ?? null,
         };
       }),
     };
@@ -535,6 +580,103 @@ export function registerImportAndLessonRoutes(ctx) {
     audit(user, 'lesson_update', `${params.topic}`, ip);
     return { ok: true };
   });
+
+  route('GET', '/api/lessons/materials', ['admin', 'teacher', 'student'], ({ user }) => {
+    const rows = db.raw
+      .prepare('SELECT id, topic, document_id, title, file_name, mime, size, page_count, uploaded_by, updated_at FROM topic_materials WHERE school_id = ?')
+      .all(user.school_id);
+    return {
+      materials: Object.fromEntries(rows.map((r) => [r.topic, serializeMaterial(r)])),
+    };
+  });
+
+  route('GET', '/api/lessons/:topic/material', ['admin', 'teacher', 'student'], ({ user, params, query }) => {
+    if (!TOPIC_BY_CODE[params.topic]) fail(404, 'Không có chuyên đề này.');
+    const row = db.raw
+      .prepare(
+        `SELECT m.file_name, m.mime, d.data
+         FROM topic_materials m
+         JOIN documents d ON d.id = m.document_id
+         WHERE m.school_id = ? AND m.topic = ?`,
+      )
+      .get(user.school_id, params.topic);
+    if (!row) fail(404, 'Chuyên đề này chưa có tài liệu kiến thức.');
+    return {
+      __file: {
+        name: row.file_name,
+        type: row.mime,
+        data: Buffer.from(row.data),
+        inline: query.download !== '1',
+      },
+    };
+  });
+
+  const uploadTopicMaterialHandler = async ({ user, params, query, raw, ip }) => {
+    const topicMeta = TOPIC_BY_CODE[params.topic];
+    if (!topicMeta) fail(404, 'Không có chuyên đề này.');
+    if (!raw?.length) fail(400, 'Vui lòng chọn file tài liệu để tải lên.');
+    if (raw.length > 20 * 1024 * 1024) fail(400, 'Tài liệu vượt quá dung lượng tối đa 20 MB.');
+
+    const mime = detectMaterialMime(raw);
+    if (!mime) fail(400, 'Chỉ hỗ trợ tải lên tài liệu PDF hoặc hình ảnh PNG/JPG.');
+
+    const fileName = cleanMaterialFilename(query.filename, mime);
+    const titleRaw = String(query.title ?? '').trim().slice(0, 180);
+    const title = titleRaw || fileName.replace(/\.(pdf|png|jpe?g)$/i, '') || topicMeta.name;
+
+    let pageCount = mime === 'application/pdf' ? null : 1;
+    if (mime === 'application/pdf') {
+      try {
+        const pdfDoc = await PDFDocument.load(raw, { ignoreEncryption: true });
+        pageCount = pdfDoc.getPageCount();
+      } catch {
+        pageCount = null;
+      }
+    }
+
+    const updatedAt = now();
+    const docId = saveDocument(user, { name: fileName, mime, data: raw });
+    db.run(
+      `INSERT INTO topic_materials (school_id, topic, document_id, title, file_name, mime, size, page_count, uploaded_by, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(school_id, topic) DO UPDATE SET
+         document_id = excluded.document_id,
+         title = excluded.title,
+         file_name = excluded.file_name,
+         mime = excluded.mime,
+         size = excluded.size,
+         page_count = excluded.page_count,
+         uploaded_by = excluded.uploaded_by,
+         updated_at = excluded.updated_at`,
+      user.school_id,
+      params.topic,
+      docId,
+      title,
+      fileName,
+      mime,
+      raw.length,
+      pageCount,
+      user.id,
+      updatedAt,
+    );
+    const saved = db.raw
+      .prepare('SELECT id, topic, document_id, title, file_name, mime, size, page_count, uploaded_by, updated_at FROM topic_materials WHERE school_id = ? AND topic = ?')
+      .get(user.school_id, params.topic);
+    audit(user, 'topic_material_upload', `${params.topic}: ${fileName} (${raw.length} B)`, ip, { target: `topic:${params.topic}` });
+    return { ok: true, material: serializeMaterial(saved) };
+  };
+
+  const deleteTopicMaterialHandler = ({ user, params, ip }) => {
+    if (!TOPIC_BY_CODE[params.topic]) fail(404, 'Không có chuyên đề này.');
+    db.run('DELETE FROM topic_materials WHERE school_id = ? AND topic = ?', user.school_id, params.topic);
+    audit(user, 'topic_material_delete', `${params.topic}`, ip, { target: `topic:${params.topic}` });
+    return { ok: true };
+  };
+
+  route('POST', '/api/lessons/:topic/material', ADMIN, uploadTopicMaterialHandler);
+  route('DELETE', '/api/lessons/:topic/material', ADMIN, deleteTopicMaterialHandler);
+  route('POST', '/api/admin/lessons/:topic/material', ADMIN, uploadTopicMaterialHandler);
+  route('DELETE', '/api/admin/lessons/:topic/material', ADMIN, deleteTopicMaterialHandler);
 
   route('GET', '/api/lessons/manage', ADMIN, listLessonsHandler);
   route('GET', '/api/lessons/:topic/versions', ADMIN, lessonVersionsHandler);

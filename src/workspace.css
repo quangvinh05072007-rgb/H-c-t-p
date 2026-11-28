@@ -28,23 +28,23 @@
   --ink-2: #3f3f46;
   --ink-3: #71717a;
   --ink-muted: #71717a;
-  --primary: #0d9488;
-  --primary-hover: #0f766e;
-  --primary-soft: rgba(13, 148, 136, 0.1);
-  --primary-subtle: rgba(13, 148, 136, 0.05);
+  --primary: #4f46e5;
+  --primary-hover: #4338ca;
+  --primary-soft: rgba(79, 70, 229, 0.1);
+  --primary-subtle: rgba(79, 70, 229, 0.05);
   --cta-bg: #18181b;
   --cta-bg-hover: #27272a;
   --cta-ink: #ffffff;
   --purple: #6d28d9;
   --purple-soft: rgba(109, 40, 217, 0.08);
   --gradient-primary: #18181b;
-  --gradient-accent: #0d9488;
-  --good: #15803d;
-  --good-soft: rgba(21, 128, 61, 0.09);
-  --warn: #b45309;
-  --warn-soft: rgba(180, 83, 9, 0.1);
-  --bad: #be123c;
-  --bad-soft: rgba(190, 18, 60, 0.09);
+  --gradient-accent: #4f46e5;
+  --good: #059669;
+  --good-soft: rgba(5, 150, 105, 0.1);
+  --warn: #d97706;
+  --warn-soft: rgba(217, 119, 6, 0.1);
+  --bad: #dc2626;
+  --bad-soft: rgba(220, 38, 38, 0.09);
   --radius-lg: 8px;
   --radius: 6px;
   --radius-sm: 4px;
@@ -52,7 +52,7 @@
   --shadow: none;
 }
 
-/* Theme tokens - Dark mode (Quiet Obsidian Precision 2026) */
+/* Theme tokens - Dark mode (Premium Academic Minimalism) */
 [data-theme='dark'],
 :root[data-theme='dark'] {
   --sidebar-bg: #121215;
@@ -70,23 +70,23 @@
   --ink-2: #d4d4d8;
   --ink-3: #a1a1aa;
   --ink-muted: #71717a;
-  --primary: #2dd4bf;
-  --primary-hover: #5eead4;
-  --primary-soft: rgba(45, 212, 191, 0.14);
-  --primary-subtle: rgba(45, 212, 191, 0.07);
+  --primary: #818cf8;
+  --primary-hover: #a5b4fc;
+  --primary-soft: rgba(129, 140, 248, 0.16);
+  --primary-subtle: rgba(129, 140, 248, 0.08);
   --cta-bg: #fafafa;
   --cta-bg-hover: #e4e4e7;
   --cta-ink: #09090b;
   --purple: #a78bfa;
   --purple-soft: rgba(167, 139, 250, 0.14);
   --gradient-primary: #fafafa;
-  --gradient-accent: #2dd4bf;
-  --good: #4ade80;
-  --good-soft: rgba(74, 222, 128, 0.14);
+  --gradient-accent: #818cf8;
+  --good: #34d399;
+  --good-soft: rgba(52, 211, 153, 0.14);
   --warn: #fbbf24;
   --warn-soft: rgba(251, 191, 36, 0.14);
-  --bad: #fb7185;
-  --bad-soft: rgba(251, 113, 133, 0.14);
+  --bad: #f87171;
+  --bad-soft: rgba(248, 113, 113, 0.14);
   --shadow-sm: none;
   --shadow: none;
 }

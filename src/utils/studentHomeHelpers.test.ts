@@ -1,90 +1,104 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildUpcomingTests,
-  computeClassProgress,
-  computeGoalPercent,
-  computeNextExamCountdown,
-  computeWeeklyTotal,
-  formatDeadlineInfo,
-  partitionStudentAssignments,
+  buildWeeklyCalendar,
+  computeExamRingProgress,
+  selectHomeRecommendation,
 } from './studentHomeHelpers';
 
-test('formatDeadlineInfo classifies expired, urgent, today, and multi-day deadlines', () => {
-  const now = Date.UTC(2026, 10, 25, 10, 0, 0);
-  assert.deepEqual(formatDeadlineInfo(now - 1000, now), { label: 'Đã hết hạn', tone: '' });
-  assert.deepEqual(formatDeadlineInfo(now + 45 * 60_000, now), { label: 'Còn 45 phút', tone: 'bad' });
-  assert.deepEqual(formatDeadlineInfo(now + 5 * 3_600_000, now), { label: 'Hôm nay · còn 5 giờ', tone: 'warn' });
-  const multi = formatDeadlineInfo(now + 3 * 86_400_000, now, () => '10:00 28/11');
-  assert.deepEqual(multi, { label: 'Hạn 10:00 28/11 · còn 3 ngày', tone: 'info' });
-});
-
-test('computeNextExamCountdown rolls over to next year after June 26', () => {
-  const beforeExam = Date.parse('2026-05-01T00:00:00+07:00');
-  const resBefore = computeNextExamCountdown(beforeExam);
-  assert.equal(resBefore.year, 2026);
-  assert.ok(resBefore.days >= 50);
-
-  const afterExam = Date.parse('2026-07-01T00:00:00+07:00');
-  const resAfter = computeNextExamCountdown(afterExam);
-  assert.equal(resAfter.year, 2027);
-  assert.ok(resAfter.days > 300);
-});
-
-test('partitionStudentAssignments prioritizes in-progress then earliest deadline', () => {
-  const items = [
-    { id: 1, state: 'open', close_at: 300 },
-    { id: 2, state: 'done', close_at: 100 },
-    { id: 3, state: 'doing', close_at: 500 },
-    { id: 4, state: 'open', close_at: 200 },
-    { id: 5, state: 'upcoming', close_at: 900 },
-  ];
-  const { open, upcoming, done } = partitionStudentAssignments(items);
-  assert.deepEqual(open.map((x) => x.id), [3, 4, 1]);
-  assert.deepEqual(upcoming.map((x) => x.id), [5]);
-  assert.deepEqual(done.map((x) => x.id), [2]);
-});
-
-test('computeGoalPercent and computeClassProgress clamp values safely between 0 and 100', () => {
-  assert.equal(computeGoalPercent(0, 10), 0);
-  assert.equal(computeGoalPercent(5, 10), 50);
-  assert.equal(computeGoalPercent(18, 10), 100);
-  assert.equal(computeClassProgress(1, 6), 17);
-  assert.equal(computeClassProgress(0, 0), 0);
-  assert.equal(computeClassProgress(0, 0, 125), 100);
-});
-
-test('buildUpcomingTests orders scheduled tests, open timed exams, and THPT milestone', () => {
-  const now = Date.UTC(2026, 10, 27, 8, 0, 0);
-  const assignments = [
-    { id: 10, title: 'Kiểm tra 15p Hình học', state: 'upcoming', mode: 'exam', open_at: now + 48 * 3_600_000, duration_min: 15 },
-    { id: 11, title: 'Khảo sát Toán 12', state: 'open', mode: 'exam', close_at: now + 12 * 3_600_000, duration_min: 90 },
-    { id: 12, title: 'Bài tập tự luyện', state: 'open', mode: 'practice', close_at: now + 24 * 3_600_000 },
-    { id: 13, title: 'Kiểm tra đầu giờ', state: 'upcoming', mode: 'exam', open_at: now + 6 * 3_600_000, duration_min: 15 },
-  ];
-  const res = buildUpcomingTests(assignments, { year: 2027, days: 211 }, now, () => '14:00 27/11');
-  assert.deepEqual(
-    res.map((r) => [r.kind, r.id]),
+test('buildWeeklyCalendar generates Mon-Sun week in UTC+7 and marks active study days accurately', () => {
+  // 2026-11-28 is Saturday (T7) in Vietnam time
+  const satNoonVn = new Date('2026-11-28T12:00:00+07:00').getTime();
+  const cal = buildWeeklyCalendar(
     [
-      ['scheduled', 'upcoming-13'],
-      ['scheduled', 'upcoming-10'],
-      ['timed-exam', 'exam-11'],
-      ['milestone', 'thpt-2027'],
+      { day: '2026-11-23', questions: 5 }, // Mon T2
+      { day: '2026-11-25', questions: 0 }, // Wed T4 (0 questions -> inactive)
+      { day: '2026-11-28', questions: 12 }, // Sat T7 (today, active)
     ],
+    satNoonVn,
   );
-  assert.equal(res[2].tone, 'warn');
-  assert.equal(res[3].scheduleLabel, 'Còn 211 ngày');
+
+  assert.equal(cal.days.length, 7);
+  assert.deepEqual(
+    cal.days.map((d) => d.weekdayLabel),
+    ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'],
+  );
+  assert.equal(cal.days[0].dayKey, '2026-11-23');
+  assert.equal(cal.days[0].active, true);
+  assert.equal(cal.days[2].active, false);
+  assert.equal(cal.days[5].dayKey, '2026-11-28');
+  assert.equal(cal.days[5].isToday, true);
+  assert.equal(cal.days[5].active, true);
+  assert.equal(cal.days[6].dayKey, '2026-11-29');
+  assert.equal(cal.days[6].isFuture, true);
+  assert.equal(cal.activeDaysCount, 2);
+  assert.equal(cal.summaryText, 'Đã học 2/7 ngày trong tuần này.');
+
+  const emptyCal = buildWeeklyCalendar([], satNoonVn);
+  assert.equal(emptyCal.activeDaysCount, 0);
+  assert.equal(emptyCal.summaryText, 'Chưa có hoạt động trong tuần.');
 });
 
-test('computeWeeklyTotal sums non-negative daily question counts', () => {
-  assert.equal(computeWeeklyTotal(undefined), 0);
-  assert.equal(
-    computeWeeklyTotal([
-      { day: '2026-11-21', questions: 4 },
-      { day: '2026-11-22', questions: -2 },
-      { day: '2026-11-23', questions: 11 },
-    ]),
-    15,
-  );
+test('selectHomeRecommendation follows academic priority without removed mistake/instant features', () => {
+  const now = new Date('2026-11-28T10:00:00+07:00').getTime();
+
+  const rec1 = selectHomeRecommendation({
+    practiceInProgress: { id: 9, title: 'Đề luyện Tích phân' },
+    openAssignments: [{ id: 1, title: 'Kiểm tra 15p', state: 'open', close_at: now + 3_600_000 }],
+    lastStudiedTopic: { code: 'T12.KSHS', name: 'Khảo sát hàm số', grade: 12 },
+    weakTopics: [{ code: 'T12.OXYZ', name: 'Oxyz', pct: 40, n: 6 }],
+    nowMs: now,
+  });
+  assert.equal(rec1.kind, 'practice-in-progress');
+  assert.equal(rec1.attemptId, 9);
+
+  const rec2 = selectHomeRecommendation({
+    practiceInProgress: null,
+    openAssignments: [{ id: 2, title: 'Kiểm tra giữa kỳ', state: 'open', close_at: now + 7_200_000 }],
+    lastStudiedTopic: { code: 'T12.KSHS', name: 'Khảo sát hàm số', grade: 12 },
+    weakTopics: [],
+    nowMs: now,
+  });
+  assert.equal(rec2.kind, 'class-assignment');
+  assert.equal(rec2.assignmentId, 2);
+
+  const rec3 = selectHomeRecommendation({
+    practiceInProgress: null,
+    openAssignments: [],
+    lastStudiedTopic: { code: 'T12.KSHS', name: 'Khảo sát hàm số', grade: 12 },
+    weakTopics: [{ code: 'T12.OXYZ', name: 'Oxyz', pct: 40, n: 6 }],
+    nowMs: now,
+  });
+  assert.equal(rec3.kind, 'continue-topic');
+  assert.equal(rec3.topicCode, 'T12.KSHS');
+
+  const rec4 = selectHomeRecommendation({
+    practiceInProgress: null,
+    openAssignments: [],
+    lastStudiedTopic: null,
+    weakTopics: [
+      { code: 'T12.TP', name: 'Tích phân', pct: 55, n: 8 },
+      { code: 'T12.OXYZ', name: 'Oxyz', pct: 35, n: 6 },
+    ],
+    nowMs: now,
+  });
+  assert.equal(rec4.kind, 'weak-topic');
+  assert.equal(rec4.topicCode, 'T12.OXYZ');
+
+  const rec5 = selectHomeRecommendation({
+    practiceInProgress: null,
+    openAssignments: [],
+    lastStudiedTopic: null,
+    weakTopics: [],
+    starterTopic: { code: 'T12.KSHS', name: 'Ứng dụng đạo hàm', grade: 12, formCount: 6 },
+    nowMs: now,
+  });
+  assert.equal(rec5.kind, 'start-topic');
+  assert.equal(rec5.topicCode, 'T12.KSHS');
 });
 
+test('computeExamRingProgress clamps cleanly within visual range', () => {
+  assert.ok(computeExamRingProgress(210) > 0.3 && computeExamRingProgress(210) < 0.6);
+  assert.equal(computeExamRingProgress(400), 0.12);
+  assert.equal(computeExamRingProgress(0), 0.95);
+});

@@ -404,11 +404,11 @@ export function createApp(config = {}) {
       score10: att.score10,
       points: att.points,
       max: att.max_points,
-      byPart: att.result?.byPart,
-      errorCount: att.diagnosis?.errorCount,
-      topics: att.diagnosis?.topics,
-      forms: att.diagnosis?.forms ?? [],
-      dominantError: att.diagnosis?.dominantError,
+      byPart: includeItems ? att.result?.byPart : null,
+      errorCount: includeItems ? att.diagnosis?.errorCount : null,
+      topics: includeItems ? att.diagnosis?.topics : [],
+      forms: includeItems ? (att.diagnosis?.forms ?? []) : [],
+      dominantError: includeItems ? att.diagnosis?.dominantError : null,
       late: att.late ? { at: att.late.at, accepted: !!att.late.accepted } : null,
       items: includeItems
         ? att.layout.map((it) => {
@@ -418,6 +418,39 @@ export function createApp(config = {}) {
           })
         : [],
     };
+  }
+
+  /** Trả về danh sách attempt_id và qid thuộc bài giao chưa được phép công bố đáp án. */
+  function lockedAnswerData(studentId) {
+    const tNow = now();
+    const rows = db.all(
+      `SELECT a.id, a.layout_json, a.status, s.show_result, s.close_at
+       FROM attempts a
+       JOIN assignments s ON s.id = a.assignment_id
+       WHERE a.student_id = ? AND a.kind = 'assignment'`,
+      studentId,
+    );
+    const attemptIds = new Set();
+    const questionIds = new Set();
+    for (const r of rows) {
+      const policy = r.show_result || 'score_only_until_close';
+      const closed = !r.close_at || tNow > r.close_at;
+      const answersVisible = r.status !== 'in_progress' && (policy === 'after_submit' || closed);
+      if (!answersVisible) {
+        attemptIds.add(r.id);
+        let layout = Array.isArray(r.layout) ? r.layout : [];
+        if (!layout.length && typeof r.layout_json === 'string') {
+          try {
+            const parsed = JSON.parse(r.layout_json);
+            if (Array.isArray(parsed)) layout = parsed;
+          } catch {}
+        }
+        for (const it of layout) {
+          if (it?.qid != null) questionIds.add(Number(it.qid));
+        }
+      }
+    }
+    return { attemptIds, questionIds };
   }
 
   // ---------------- chấm và ghi bằng chứng học tập ----------------
@@ -549,20 +582,33 @@ export function createApp(config = {}) {
   }
 
   // ---------------- năng lực học sinh ----------------
-  function studentMastery(studentId) {
-    const ev = db.all('SELECT topic, level, score, at FROM evidence WHERE student_id = ? AND topic IS NOT NULL', studentId);
+  function studentMastery(studentId, opts = {}) {
+    const excludeLocked = opts.excludeLocked !== false;
+    const locked = excludeLocked ? lockedAnswerData(studentId).attemptIds : null;
+    let ev = db.all('SELECT topic, level, score, attempt_id, at FROM evidence WHERE student_id = ? AND topic IS NOT NULL', studentId);
+    if (locked && locked.size) ev = ev.filter((r) => r.attempt_id == null || !locked.has(r.attempt_id));
     return computeMastery(ev, now());
   }
 
-  function studentFormMastery(studentId) {
-    const ev = db.all('SELECT topic, form, level, score, at FROM evidence WHERE student_id = ? AND form IS NOT NULL', studentId);
+  function studentFormMastery(studentId, opts = {}) {
+    const excludeLocked = opts.excludeLocked !== false;
+    const locked = excludeLocked ? lockedAnswerData(studentId).attemptIds : null;
+    let ev = db.all('SELECT topic, form, level, score, attempt_id, at FROM evidence WHERE student_id = ? AND form IS NOT NULL', studentId);
+    if (locked && locked.size) ev = ev.filter((r) => r.attempt_id == null || !locked.has(r.attempt_id));
     return computeFormMastery(ev, now());
   }
 
-  function studentErrorCount(studentId, sinceMs = 60 * 86400000) {
-    const rows = db.all('SELECT error_type, COUNT(*) n FROM evidence WHERE student_id = ? AND correct = 0 AND error_type IS NOT NULL AND at > ? GROUP BY error_type', studentId, now() - sinceMs);
+  function studentErrorCount(studentId, sinceMs = 60 * 86400000, opts = {}) {
+    const excludeLocked = opts.excludeLocked !== false;
+    const locked = excludeLocked ? lockedAnswerData(studentId).attemptIds : null;
+    let rows = db.all(
+      'SELECT error_type, attempt_id FROM evidence WHERE student_id = ? AND correct = 0 AND error_type IS NOT NULL AND at > ?',
+      studentId,
+      now() - sinceMs,
+    );
+    if (locked && locked.size) rows = rows.filter((r) => r.attempt_id == null || !locked.has(r.attempt_id));
     const out = { concept: 0, formula: 0, transform: 0, careless: 0, blank: 0 };
-    for (const r of rows) out[r.error_type] = r.n;
+    for (const r of rows) out[r.error_type] = (out[r.error_type] ?? 0) + 1;
     return out;
   }
 
@@ -653,8 +699,10 @@ export function createApp(config = {}) {
 
   function studentProfile(studentId, forStaff = false) {
     const u = db.get('SELECT * FROM users WHERE id = ?', studentId);
-    const mastery = studentMastery(studentId);
-    const errorCount = studentErrorCount(studentId);
+    const excludeLocked = !forStaff;
+    const locked = excludeLocked ? lockedAnswerData(studentId) : { attemptIds: new Set(), questionIds: new Set() };
+    const mastery = studentMastery(studentId, { excludeLocked });
+    const errorCount = studentErrorCount(studentId, 60 * 86400000, { excludeLocked });
     const { blank, ...errs } = errorCount;
     const tNow = now();
     const attempts = db
@@ -689,26 +737,40 @@ export function createApp(config = {}) {
           score10: canSeeScore && isDone ? a.score10 : null,
           points: canSeeScore && isDone ? a.points : null,
           max_points: canSeeScore && isDone ? a.max_points : null,
+          teacher_feedback: canSeeScore ? a.teacher_feedback : null,
+          teacher_stamp: canSeeScore ? a.teacher_stamp : null,
+          feedback_at: canSeeScore ? a.feedback_at : null,
           scoreVisible: canSeeScore,
           answersVisible: canSeeAnswers,
           stats,
           items,
         };
       });
-    const due = db.get('SELECT COUNT(*) n FROM review_items WHERE student_id = ? AND due_day <= ?', studentId, dayKey(now())).n;
-    const reviewTotal = db.get('SELECT COUNT(*) n FROM review_items WHERE student_id = ?', studentId).n;
+    const allReviewRows = db.all('SELECT qid, due_day FROM review_items WHERE student_id = ?', studentId);
+    const visibleReviewRows = excludeLocked && locked.questionIds.size ? allReviewRows.filter((r) => !locked.questionIds.has(r.qid)) : allReviewRows;
+    const todayKey = dayKey(tNow);
+    const due = visibleReviewRows.filter((r) => r.due_day <= todayKey).length;
+    const reviewTotal = visibleReviewRows.length;
     const days = db.all('SELECT day, questions, correct FROM activity WHERE student_id = ? ORDER BY day DESC LIMIT 28', studentId);
-    const evidence = db.all('SELECT topic, level, score, correct, at FROM evidence WHERE student_id = ?', studentId);
+    let evidence = db.all('SELECT topic, level, score, correct, attempt_id, at FROM evidence WHERE student_id = ?', studentId);
+    if (excludeLocked && locked.attemptIds.size) evidence = evidence.filter((e) => e.attempt_id == null || !locked.attemptIds.has(e.attempt_id));
     const competency = buildCompetencyRadar(evidence, attempts);
-    const rowFeedback = db.get(
-      `SELECT a.id, a.title, a.teacher_feedback, a.teacher_stamp, a.feedback_at, COALESCE(u.display_name, 'Giáo viên bộ môn') as teacher_name
+    const feedbackRows = db.all(
+      `SELECT a.id, a.kind, a.status, a.title, a.teacher_feedback, a.teacher_stamp, a.feedback_at, s.show_result, s.close_at, COALESCE(u.display_name, 'Giáo viên bộ môn') as teacher_name
        FROM attempts a
        LEFT JOIN assignments s ON s.id = a.assignment_id
        LEFT JOIN users u ON u.id = s.created_by
        WHERE a.student_id = ? AND (a.teacher_feedback IS NOT NULL OR a.teacher_stamp IS NOT NULL)
-       ORDER BY a.feedback_at DESC LIMIT 1`,
+       ORDER BY a.feedback_at DESC LIMIT 10`,
       studentId,
     );
+    const rowFeedback = feedbackRows.find((r) => {
+      if (forStaff || r.kind === 'practice') return true;
+      if (r.status === 'in_progress') return false;
+      const closed = !r.close_at || tNow > r.close_at;
+      const policy = r.show_result || 'score_only_until_close';
+      return policy === 'after_submit' || policy === 'score_only_until_close' || closed;
+    }) ?? null;
     const teacherFeedback = rowFeedback
       ? {
           id: rowFeedback.id,
@@ -719,7 +781,7 @@ export function createApp(config = {}) {
           teacherName: rowFeedback.teacher_name,
         }
       : null;
-    const formMastery = studentFormMastery(studentId);
+    const formMastery = studentFormMastery(studentId, { excludeLocked });
     return {
       student: publicUser(u),
       mastery: Object.values(mastery).sort((a, b) => a.value - b.value),
@@ -802,6 +864,7 @@ export function createApp(config = {}) {
     publicUser,
     attemptQuestions,
     visibilityFor,
+    lockedAnswerData,
     attemptView,
     resultDetail,
     bumpActivity,
@@ -947,6 +1010,8 @@ export function createApp(config = {}) {
             ? 50 * 1024 * 1024
             : url.pathname === '/api/import' || url.pathname === '/api/import/answers' || url.pathname === '/api/import/jobs'
             ? 26 * 1024 * 1024
+            : /^\/api\/(admin\/)?lessons\/[^/]+\/material$/.test(url.pathname)
+            ? 22 * 1024 * 1024
             : url.pathname === '/api/images' || url.pathname === '/api/omr/scan'
               ? 8 * 1024 * 1024
               : 3 * 1024 * 1024;

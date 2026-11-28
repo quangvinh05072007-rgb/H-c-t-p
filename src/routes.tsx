@@ -8,7 +8,9 @@ import {
   FilePlus2,
   FolderOpen,
   GraduationCap,
+  History,
   Home,
+  LibraryBig,
   LineChart,
   ListChecks,
   Shuffle,
@@ -39,11 +41,6 @@ export const ResultPage = lazyNamed(() => import('./pages/student/Result'), 'Res
 export const AnswerReviewRoom = lazyNamed(() => import('./pages/student/AnswerReviewRoom'), 'AnswerReviewRoom');
 export const StudentProfile = lazyNamed(() => import('./pages/student/StudentProfile'), 'StudentProfile');
 export const StudentResults = lazyNamed(() => import('./pages/student/StudentResults'), 'StudentResults');
-export const MistakeNotebook = lazyNamed(() => import('./pages/student/MistakeNotebook'), 'MistakeNotebook');
-export const EndlessPracticeStream = lazyNamed(
-  () => import('./pages/student/EndlessPracticeStream'),
-  'EndlessPracticeStream',
-);
 
 // Teacher pages
 export const TeacherHome = lazyNamed(() => import('./pages/teacher/TeacherHome'), 'TeacherHome');
@@ -84,17 +81,17 @@ export function buildRoutes(role: User['role'], logout: () => void): RouteEntry[
   if (role === 'student') {
     return [
       ['/', () => <StudentHome />],
-      ['/so-tay-loi-sai', () => <MistakeNotebook />],
-      ['/loi-sai', () => <MistakeNotebook />],
-      ['/ghi-chu', () => <MistakeNotebook />],
-      ['/luyen-vo-han', () => <EndlessPracticeStream />],
-      ['/nhiem-vu', () => <EndlessPracticeStream />],
-      ['/ban-do-tri-thuc', () => <SelfStudy />],
+      ['/chuyen-de', () => <SelfStudy />],
       ['/tu-hoc', () => <SelfStudy />],
+      ['/ban-do-tri-thuc', () => <SelfStudy />],
       ['/mon-hoc', () => <SelfStudy />],
       ['/hoc-phan', () => <SelfStudy />],
       ['/on-tap', () => <SelfStudy />],
-      ['/chuyen-de', () => <SelfStudy />],
+      ['/so-tay-loi-sai', () => <SelfStudy />],
+      ['/loi-sai', () => <SelfStudy />],
+      ['/ghi-chu', () => <SelfStudy />],
+      ['/luyen-vo-han', () => <SelfStudy />],
+      ['/nhiem-vu', () => <SelfStudy />],
       ['/lop', () => <StudentClass initialView="directory" />],
       ['/lop-hoc', () => <StudentClass initialView="directory" />],
       ['/danh-sach-lop', () => <StudentClass initialView="directory" />],
@@ -121,8 +118,9 @@ export function buildRoutes(role: User['role'], logout: () => void): RouteEntry[
       ['/thi/:id', ([id]) => <ExamRoom key={id} attemptId={Number(id)} />],
       ['/ket-qua/:id/dap-an', ([id]) => <AnswerReviewRoom key={id} attemptId={Number(id)} />],
       ['/ket-qua/:id', ([id]) => <ResultPage key={id} attemptId={Number(id)} />],
-      ['/ho-so', () => <StudentProfile key="profile" />],
-      ['/ket-qua', () => <StudentProfile key="profile" />],
+      ['/lich-su', () => <StudentProfile key="history" />],
+      ['/ho-so', () => <StudentProfile key="history" />],
+      ['/ket-qua', () => <StudentProfile key="history" />],
       ['/tien-bo', () => <StudentResults key="progress" initial="progress" />],
       ['/khieu-nai', () => <StudentResults key="appeals" initial="appeals" />],
       ['/tai-khoan', () => <Account onLogout={logout} />],
@@ -192,12 +190,10 @@ export function getSearchItems(role: User['role']) {
   if (role === 'student') {
     return [
       { title: 'Trang chủ', desc: 'Bài cần làm hôm nay & gợi ý ôn tập', path: '/', icon: Home },
-      { title: 'Tự học', desc: 'Chuyên đề lý thuyết, phòng thí nghiệm đồ thị & bài tập', path: '/tu-hoc', icon: BookOpen },
-      { title: 'Luyện nhanh', desc: 'Chấm ngay từng câu, gợi ý từng bước & sinh biến thể mới', path: '/luyen-vo-han', icon: ListChecks },
+      { title: 'Chuyên đề', desc: 'Học chắc kiến thức, làm chủ từng dạng toán', path: '/chuyen-de', icon: LibraryBig },
       { title: 'Luyện đề', desc: 'Kho đề kiểm tra, thi thử THPT & ôn tập tính giờ', path: '/luyen-tap', icon: ClipboardList },
       { title: 'Lớp học', desc: 'Lớp tham gia, học phần & bài thầy cô giao', path: '/lop-hoc', icon: GraduationCap },
-      { title: 'Kết quả', desc: 'Điểm số, hồ sơ năng lực & lịch sử làm bài', path: '/ho-so', icon: LineChart },
-      { title: 'Sổ lỗi sai', desc: 'Xem lại câu làm sai, ghi chú và ôn nhắc lại', path: '/so-tay-loi-sai', icon: BookmarkCheck },
+      { title: 'Lịch sử', desc: 'Danh sách bài đã làm, điểm số & xem lại đáp án', path: '/lich-su', icon: History },
       { title: 'Tài khoản cá nhân', desc: 'Thông tin cá nhân, mật khẩu & giao diện', path: '/tai-khoan', icon: UserIcon },
     ];
   }

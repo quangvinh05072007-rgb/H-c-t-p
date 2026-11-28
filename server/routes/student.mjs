@@ -9,6 +9,17 @@ import { diagnoseItem, recommend, selectPractice } from '../../shared/diagnose.m
 import { examCategory, CATEGORY_LABEL } from '../../shared/examCategory.mjs';
 import { buildInsights } from '../../shared/insights.mjs';
 import { TOPICS, TOPIC_BY_CODE, FORM_BY_CODE, formName, STRANDS, ERROR_TYPES } from '../../shared/topics.mjs';
+import { examToPdf } from '../../shared/exportExamPdf.mjs';
+import {
+  HISTORY_CATEGORY_LABEL,
+  classifyAttempt,
+  computeAttemptDurationMin,
+  matchesHistorySearch,
+  matchesTimeRange,
+  paginateHistory,
+  resolveScoreState,
+  sortHistoryItems,
+} from '../../shared/history.mjs';
 import {
   generateParametricQuestion,
   storeGeneratedQuestion,
@@ -35,6 +46,7 @@ export function registerStudentRoutes(ctx) {
     questionsMap,
     attemptQuestions,
     visibilityFor,
+    lockedAnswerData,
     attemptView,
     bumpActivity,
     recordEvidence,
@@ -503,9 +515,12 @@ export function registerStudentRoutes(ctx) {
 
   route('GET', '/api/student/progress', ['student'], ({ user }) => {
     const t = now();
-    const evidence = db.all('SELECT topic, level, score, at FROM evidence WHERE student_id = ? AND topic IS NOT NULL AND at > ?', user.id, t - 90 * 86400000);
+    const locked = lockedAnswerData(user.id);
+    let evidence = db.all('SELECT topic, level, score, attempt_id, at FROM evidence WHERE student_id = ? AND topic IS NOT NULL AND at > ?', user.id, t - 90 * 86400000);
+    if (locked.attemptIds.size) evidence = evidence.filter((e) => e.attempt_id == null || !locked.attemptIds.has(e.attempt_id));
     const activity = db.all('SELECT day, questions, correct FROM activity WHERE student_id = ? AND day >= ?', user.id, dayKey(t - 120 * 86400000));
-    const reviewDue = db.get('SELECT COUNT(*) n FROM review_items WHERE student_id = ? AND due_day <= ?', user.id, dayKey(t)).n;
+    const revDueRows = db.all('SELECT qid FROM review_items WHERE student_id = ? AND due_day <= ?', user.id, dayKey(t));
+    const reviewDue = locked.questionIds.size ? revDueRows.filter((r) => !locked.questionIds.has(r.qid)).length : revDueRows.length;
     return buildProgress({ evidence, activity, reviewDue, nowMs: t, dayGoal: DAY_GOAL });
   });
 
@@ -607,21 +622,227 @@ export function registerStudentRoutes(ctx) {
     return attemptView(done);
   });
 
+  /**
+   * Đánh giá quyền tải đề PDF sạch cho một bài làm (bắt buộc kiểm tra tại backend).
+   * - Kiểm tra sở hữu, trường học, trạng thái hoàn thành, chính sách công bố của giáo viên (với bài trên lớp)
+   *   và tính toàn vẹn của snapshot đề thi.
+   */
+  function evaluateAttemptPdfAccess(att, user, vis, { loadQuestions = false } = {}) {
+    if (!att || att.student_id !== user.id || att.school_id !== user.school_id) {
+      return { allowed: false, status: 404, reason: 'Không tìm thấy bài làm.' };
+    }
+    if (att.status === 'in_progress' || att.status === 'cancelled' || att.status === 'void') {
+      return { allowed: false, status: 403, reason: 'Bài làm chưa hoàn thành hoặc không hợp lệ để tải đề.' };
+    }
+    const layout = Array.isArray(att.layout) ? att.layout : [];
+    if (!layout.length) {
+      return { allowed: false, status: 422, reason: 'Bài làm không có dữ liệu câu hỏi để xuất PDF.' };
+    }
+    if (att.kind === 'assignment' || att.assignment_id != null) {
+      const asg = db.get('SELECT id, class_id, exam_id, duration_min, show_result, close_at FROM assignments WHERE id = ? AND school_id = ?', att.assignment_id, user.school_id);
+      if (!asg) return { allowed: false, status: 404, reason: 'Không tìm thấy bài giao tương ứng.' };
+      if (!vis.answersVisible) {
+        return { allowed: false, status: 403, reason: 'Đề kiểm tra này chưa được phép tải xuống cho đến khi công bố đáp án.' };
+      }
+      if (!loadQuestions) return { allowed: true };
+      const exam = db.get('SELECT id, snapshot_json, duration_min FROM exams WHERE id = ?', asg.exam_id);
+      const snap = exam?.snapshot;
+      if (!snap || !layout.every((it) => snap[it.qid])) {
+        return { allowed: false, status: 422, reason: 'Dữ liệu snapshot đề thi không đầy đủ để tái tạo chính xác bản PDF.' };
+      }
+      return { allowed: true, qmap: snap, durationMin: asg.duration_min || exam.duration_min || 45 };
+    }
+    // Bài tự luyện / Luyện đề
+    if (!loadQuestions) {
+      if (att.snapshot_json || att.exam_id != null) return { allowed: true };
+      return { allowed: layout.length > 0 };
+    }
+    let snap = att.snapshot || null;
+    let durationMin = null;
+    if (!snap && att.exam_id) {
+      const ex = db.get('SELECT snapshot_json, duration_min FROM exams WHERE id = ? AND school_id = ?', att.exam_id, user.school_id);
+      if (ex?.snapshot && layout.every((it) => ex.snapshot[it.qid])) {
+        snap = Object.fromEntries(layout.map((it) => [it.qid, ex.snapshot[it.qid]]));
+      }
+      durationMin = ex?.duration_min ?? null;
+    } else if (att.exam_id) {
+      const ex = db.get('SELECT duration_min FROM exams WHERE id = ?', att.exam_id);
+      durationMin = ex?.duration_min ?? null;
+    }
+    if (!snap) {
+      const ids = layout.map((it) => it.qid);
+      const fallback = questionsMap(att.school_id, ids);
+      if (ids.every((id) => fallback[id])) {
+        snap = fallback;
+      }
+    }
+    if (!snap || !layout.every((it) => snap[it.qid])) {
+      return { allowed: false, status: 422, reason: 'Không đủ dữ liệu câu hỏi gốc để tái tạo chính xác đề PDF.' };
+    }
+    if (!durationMin) {
+      durationMin = computeAttemptDurationMin(att) || (att.deadline_at && att.started_at ? Math.max(5, Math.round((att.deadline_at - att.started_at) / 60000)) : 45);
+    }
+    return { allowed: true, qmap: snap, durationMin };
+  }
+
+  /** Xóa hoàn toàn đáp án & lời giải khỏi bản sao câu hỏi trước khi đưa vào PDF sạch của học sinh. */
+  function stripSecretsFromQuestions(qmap, layout) {
+    const clean = {};
+    for (const it of layout) {
+      const q = qmap[it.qid];
+      if (!q) continue;
+      clean[it.qid] = {
+        id: q.id,
+        type: q.type,
+        stem: q.stem,
+        options: Array.isArray(q.options) ? q.options : [],
+        topic: q.topic ?? null,
+        level: q.level ?? 2,
+      };
+    }
+    return clean;
+  }
+
+  route('GET', '/api/attempts/:id/pdf', ['student'], async ({ user, params, ip }) => {
+    const att = finalizeIfExpired(ownAttempt(user, params.id));
+    const vis = visibilityFor(att);
+    const access = evaluateAttemptPdfAccess(att, user, vis, { loadQuestions: true });
+    if (!access.allowed) {
+      fail(access.status || 403, access.reason || 'Em không có quyền tải đề PDF này.');
+    }
+    const school = db.get('SELECT name FROM schools WHERE id = ?', user.school_id);
+    const cleanQmap = stripSecretsFromQuestions(access.qmap, att.layout);
+    const vCode = att.variant_code ? String(att.variant_code) : null;
+    const buf = await examToPdf(
+      {
+        title: att.title || 'ĐỀ LUYỆN TẬP',
+        school: school?.name || 'SMARTEXAM',
+        durationMin: access.durationMin || 45,
+      },
+      [{ code: vCode, layout: att.layout }],
+      cleanQmap,
+      {
+        withSolutions: false,
+        includeAnswerKey: false,
+        imageResolver: ctx.imageResolver ? ctx.imageResolver(user.school_id) : undefined,
+        footerLabel: 'SmartExam',
+      },
+    );
+    audit(user, 'attempt_export_pdf', `bài làm #${att.id}`, ip, { target: `attempt:${att.id}` });
+    const safe = String(att.title || 'de-thi')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/Đ/g, 'D')
+      .replace(/[^\w-]+/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 60);
+    return {
+      __file: {
+        name: `${safe || 'de-thi'}${vCode ? `-ma-${vCode}` : ''}.pdf`,
+        type: 'application/pdf',
+        data: buf,
+      },
+    };
+  });
+
   route('GET', '/api/attempts/:id/result', ['student'], ({ user, params }) => {
     const att = finalizeIfExpired(ownAttempt(user, params.id));
     if (att.status === 'in_progress') fail(403, 'Em chưa nộp bài này.');
     const view = attemptView(att);
-    const prev = view.result && view.scoreVisible !== false
+    const vis = visibilityFor(att);
+    const asg = att.assignment_id
       ? db.get(
-          `SELECT id, score10, submitted_at FROM attempts
-           WHERE student_id = ? AND id != ? AND status != 'in_progress' AND score10 IS NOT NULL AND submitted_at < ?
-             AND ((? IS NOT NULL AND exam_id = ?) OR (? IS NOT NULL AND assignment_id = ?) OR (exam_id IS NULL AND assignment_id IS NULL AND title = ?))
-           ORDER BY submitted_at DESC LIMIT 1`,
-          user.id, att.id, att.submitted_at ?? now(), att.exam_id, att.exam_id, att.assignment_id, att.assignment_id, att.title,
+          `SELECT a.id, a.exam_id, a.close_at, a.duration_min, c.name class_name
+           FROM assignments a LEFT JOIN classes c ON c.id = a.class_id
+           WHERE a.id = ?`,
+          att.assignment_id,
         )
       : null;
+    const linkedExamId = att.exam_id ?? asg?.exam_id ?? null;
+    const examRow = linkedExamId ? db.get('SELECT duration_min FROM exams WHERE id = ?', linkedExamId) : null;
+
+    // Chỉ so sánh các lần làm cùng một đề (cùng exam_id hoặc cùng assignment_id) — không so sánh đề khác nhau
+    let prev = null;
+    let attemptNumber = 1;
+    let totalAttempts = 1;
+    if (view.result && view.scoreVisible !== false && (linkedExamId != null || att.assignment_id != null)) {
+      const sameRows = linkedExamId != null
+        ? db.all(
+            `SELECT a.id, a.score10, a.submitted_at, a.started_at
+             FROM attempts a
+             LEFT JOIN assignments s ON s.id = a.assignment_id
+             WHERE a.student_id = ? AND a.status != 'in_progress' AND a.score10 IS NOT NULL
+               AND (a.exam_id = ? OR s.exam_id = ?)
+             ORDER BY COALESCE(a.submitted_at, a.started_at) ASC, a.id ASC`,
+            user.id,
+            linkedExamId,
+            linkedExamId,
+          )
+        : db.all(
+            `SELECT id, score10, submitted_at, started_at
+             FROM attempts
+             WHERE student_id = ? AND status != 'in_progress' AND score10 IS NOT NULL AND assignment_id = ?
+             ORDER BY COALESCE(submitted_at, started_at) ASC, id ASC`,
+            user.id,
+            att.assignment_id,
+          );
+      const visibleComparable = sameRows.filter((row) => {
+        if (row.id === att.id) return true;
+        const rowAtt = getAttempt(row.id);
+        return rowAtt ? visibilityFor(rowAtt).scoreVisible : false;
+      });
+      totalAttempts = Math.max(1, visibleComparable.length);
+      const myIdx = visibleComparable.findIndex((x) => x.id === att.id);
+      if (myIdx >= 0) {
+        attemptNumber = myIdx + 1;
+        if (myIdx > 0) prev = visibleComparable[myIdx - 1];
+      }
+    }
+
+    const category = classifyAttempt(att);
+    const pdfAccess = evaluateAttemptPdfAccess(att, user, vis, { loadQuestions: false });
+    const canRetake = att.kind === 'practice' || (att.kind === 'assignment' && vis.answersVisible);
+    const canAppeal = Boolean(
+      att.kind === 'assignment' &&
+      vis.answersVisible &&
+      asg &&
+      now() <= Math.max(asg.close_at || 0, att.submitted_at ?? 0) + 14 * 86400000,
+    );
+    const appeals = db
+      .all('SELECT id, qid, reason, status, note, created_at, resolved_at FROM score_appeals WHERE attempt_id = ? AND student_id = ? ORDER BY id DESC', att.id, user.id)
+      .map((a) => ({
+        id: a.id,
+        qid: a.qid,
+        reason: a.reason,
+        status: a.status,
+        note: a.note,
+        createdAt: a.created_at,
+        resolvedAt: a.resolved_at,
+      }));
     const target = db.get('SELECT target_score FROM users WHERE id = ?', user.id)?.target_score ?? null;
-    return { ...view, previous: prev ? { id: prev.id, score10: prev.score10, at: prev.submitted_at } : null, targetScore: target };
+    const durationMin = computeAttemptDurationMin({
+      ...att,
+      duration_min: asg?.duration_min ?? examRow?.duration_min ?? null,
+    });
+
+    return {
+      ...view,
+      category,
+      categoryLabel: HISTORY_CATEGORY_LABEL[category] || 'Luyện tập',
+      className: asg?.class_name ?? null,
+      durationMin,
+      variantCode: att.variant_code ?? null,
+      attemptNumber,
+      totalAttempts,
+      canDownloadPdf: pdfAccess.allowed,
+      canRetake,
+      canAppeal,
+      appeals,
+      previous: prev ? { id: prev.id, score10: prev.score10, at: prev.submitted_at ?? prev.started_at } : null,
+      targetScore: target,
+    };
   });
 
   route('POST', '/api/attempts/:id/retake', ['student'], ({ user, params, ip }) => {
@@ -634,10 +855,24 @@ export function registerStudentRoutes(ctx) {
     if (!rawItems.length) fail(400, 'Bài thi không có câu hỏi để làm lại.');
     const items = rawItems.map((x) => ({ qid: x.qid, type: x.type, fixedOptions: x.fixedOptions }));
     const layout = makeVariant(items, `retake-${user.id}-${old.id}-${t}`);
-    const dur = old.deadline_at && old.started_at ? Math.max(10, Math.round((old.deadline_at - old.started_at) / 60000)) : 45;
+    const asg = old.assignment_id ? db.get('SELECT exam_id, duration_min FROM assignments WHERE id = ?', old.assignment_id) : null;
+    const linkedExamId = old.exam_id ?? asg?.exam_id ?? null;
+    const nextMode = old.mode === 'mock' ? 'mock' : linkedExamId != null ? 'practice' : old.mode ?? null;
+    const dur = asg?.duration_min || (old.deadline_at && old.started_at ? Math.max(10, Math.round((old.deadline_at - old.started_at) / 60000)) : 45);
+    const snap = attemptQuestions(old);
+    const snapJson = snap ? JSON.stringify(Object.fromEntries(items.map((x) => [x.qid, snap[x.qid]]).filter(([, v]) => Boolean(v)))) : null;
     const r = db.run(
-      'INSERT INTO attempts (school_id, student_id, kind, title, layout_json, started_at, deadline_at) VALUES (?,?,?,?,?,?,?)',
-      user.school_id, user.id, 'practice', `Làm lại: ${old.title.replace(/^Làm lại:\s*/, '')}`, JSON.stringify(layout), t, t + dur * 60000,
+      'INSERT INTO attempts (school_id, student_id, kind, title, layout_json, started_at, deadline_at, mode, exam_id, snapshot_json) VALUES (?,?,?,?,?,?,?,?,?,?)',
+      user.school_id,
+      user.id,
+      'practice',
+      `Làm lại: ${String(old.title || 'Bài luyện').replace(/^Làm lại:\s*/, '')}`,
+      JSON.stringify(layout),
+      t,
+      t + dur * 60000,
+      nextMode,
+      linkedExamId,
+      snapJson,
     );
     audit(user, 'attempt_retake', `Làm lại bài #${old.id}: ${old.title}`, ip);
     return attemptView(getAttempt(Number(r.lastInsertRowid)));
@@ -672,12 +907,17 @@ export function registerStudentRoutes(ctx) {
   // ---- ôn giãn cách & SỔ TAY LỖI SAI ----
   route('GET', '/api/student/review/due', ['student'], ({ user }) => {
     const t = now();
-    const rows = db.all('SELECT r.qid, r.box, r.due_day, r.lapses, q.topic, q.level FROM review_items r JOIN questions q ON q.id = r.qid WHERE r.student_id = ? AND r.due_day <= ? ORDER BY r.due_day, r.qid', user.id, dayKey(t));
-    const total = db.get('SELECT COUNT(*) n FROM review_items WHERE student_id = ?', user.id).n;
+    const locked = lockedAnswerData(user.id);
+    let rows = db.all('SELECT r.qid, r.box, r.due_day, r.lapses, q.topic, q.level FROM review_items r JOIN questions q ON q.id = r.qid WHERE r.student_id = ? AND r.due_day <= ? ORDER BY r.due_day, r.qid', user.id, dayKey(t));
+    let totalRows = db.all('SELECT qid FROM review_items WHERE student_id = ?', user.id);
+    if (locked.questionIds.size) {
+      rows = rows.filter((r) => !locked.questionIds.has(r.qid));
+      totalRows = totalRows.filter((r) => !locked.questionIds.has(r.qid));
+    }
     return {
       today: dayKey(t),
       count: rows.length,
-      total,
+      total: totalRows.length,
       items: rows.map((r) => ({ qid: r.qid, topic: r.topic, level: r.level, box: r.box + 1, boxes: 5, dueDay: r.due_day, overdueDays: overdueDays({ due_day: r.due_day }, t), lapses: r.lapses })),
     };
   });
@@ -685,20 +925,40 @@ export function registerStudentRoutes(ctx) {
   route('GET', '/api/student/mistakes', ['student'], ({ user }) => {
     const t = now();
     const today = dayKey(t);
-    const wrongEv = db.all(
-      `SELECT qid, error_type, COUNT(*) wrong_count, MAX(at) last_wrong_at
+    const locked = lockedAnswerData(user.id);
+    let wrongRaw = db.all(
+      `SELECT qid, error_type, attempt_id, at
        FROM evidence
        WHERE student_id = ? AND correct = 0
-       GROUP BY qid
-       ORDER BY last_wrong_at DESC`,
+       ORDER BY at DESC`,
       user.id,
     );
-    const revRows = db.all('SELECT qid, box, due_day, lapses FROM review_items WHERE student_id = ?', user.id);
-    const noteRows = db.all('SELECT qid, note, tag, updated_at FROM student_notes WHERE student_id = ?', user.id);
+    if (locked.attemptIds.size || locked.questionIds.size) {
+      wrongRaw = wrongRaw.filter((w) => (w.attempt_id == null || !locked.attemptIds.has(w.attempt_id)) && !locked.questionIds.has(w.qid));
+    }
+    const wrongByQ = {};
+    for (const w of wrongRaw) {
+      if (!wrongByQ[w.qid]) {
+        wrongByQ[w.qid] = { qid: w.qid, error_type: w.error_type, wrong_count: 1, last_wrong_at: w.at };
+      } else {
+        wrongByQ[w.qid].wrong_count++;
+        if (w.at > wrongByQ[w.qid].last_wrong_at) {
+          wrongByQ[w.qid].last_wrong_at = w.at;
+          if (w.error_type) wrongByQ[w.qid].error_type = w.error_type;
+        }
+      }
+    }
+    const wrongEv = Object.values(wrongByQ).sort((a, b) => b.last_wrong_at - a.last_wrong_at);
+
+    let revRows = db.all('SELECT qid, box, due_day, lapses FROM review_items WHERE student_id = ?', user.id);
+    let noteRows = db.all('SELECT qid, note, tag, updated_at FROM student_notes WHERE student_id = ?', user.id);
+    if (locked.questionIds.size) {
+      revRows = revRows.filter((r) => !locked.questionIds.has(r.qid));
+      noteRows = noteRows.filter((n) => !locked.questionIds.has(n.qid));
+    }
 
     const revByQ = Object.fromEntries(revRows.map((r) => [r.qid, r]));
     const noteByQ = Object.fromEntries(noteRows.map((n) => [n.qid, n]));
-    const wrongByQ = Object.fromEntries(wrongEv.map((w) => [w.qid, w]));
 
     const allQids = [...new Set([...wrongEv.map((w) => w.qid), ...revRows.map((r) => r.qid), ...noteRows.map((n) => n.qid)])];
     const qmap = questionsMap(user.school_id, allQids);
@@ -797,15 +1057,18 @@ export function registerStudentRoutes(ctx) {
     const requestedIds = Array.isArray(body.qids) ? body.qids.map(Number).filter(Boolean) : [];
     const topic = body.topic ? String(body.topic) : null;
     const count = Math.min(20, Math.max(1, Number(body.count) || 10));
+    const locked = lockedAnswerData(user.id);
 
     let pool = db.all("SELECT id, type, topic, level, status FROM questions WHERE school_id = ? AND status = 'approved'", user.school_id);
+    if (locked.questionIds.size) pool = pool.filter((q) => !locked.questionIds.has(q.id));
     let picked = [];
     if (requestedIds.length > 0) {
-      const idSet = new Set(requestedIds);
+      const idSet = new Set(requestedIds.filter((id) => !locked.questionIds.has(id)));
       picked = pool.filter((q) => idSet.has(q.id)).slice(0, count);
     } else {
-      const wrongQids = new Set(db.all('SELECT DISTINCT qid FROM evidence WHERE student_id = ? AND correct = 0', user.id).map((r) => r.qid));
-      const revQids = new Set(db.all('SELECT qid FROM review_items WHERE student_id = ?', user.id).map((r) => r.qid));
+      const wrongRows = db.all('SELECT DISTINCT qid, attempt_id FROM evidence WHERE student_id = ? AND correct = 0', user.id);
+      const wrongQids = new Set(wrongRows.filter((r) => r.attempt_id == null || !locked.attemptIds.has(r.attempt_id)).map((r) => r.qid));
+      const revQids = new Set(db.all('SELECT qid FROM review_items WHERE student_id = ?', user.id).map((r) => r.qid).filter((id) => !locked.questionIds.has(id)));
       let candidates = pool.filter((q) => wrongQids.has(q.id) || revQids.has(q.id));
       if (topic && topic !== 'all') candidates = candidates.filter((q) => q.topic === topic);
       if (!candidates.length) candidates = topic && topic !== 'all' ? pool.filter((q) => q.topic === topic) : pool;
@@ -828,12 +1091,17 @@ export function registerStudentRoutes(ctx) {
   route('POST', '/api/practice/start', ['student'], ({ user, body, ip }) => {
     const mode = body.mode ?? 'weak';
     const count = Math.min(20, Math.max(3, Number(body.count) || 8));
-    const pool = db.all("SELECT id, type, topic, form, level, status FROM questions WHERE school_id = ? AND status = 'approved'", user.school_id);
+    const locked = lockedAnswerData(user.id);
+    let pool = db.all("SELECT id, type, topic, form, level, status FROM questions WHERE school_id = ? AND status = 'approved'", user.school_id);
+    if (locked.questionIds.size) pool = pool.filter((q) => !locked.questionIds.has(q.id));
     const mastery = studentMastery(user.id);
     const hist = {};
-    for (const e of db.all('SELECT qid, correct, at FROM evidence WHERE student_id = ? ORDER BY at', user.id)) hist[e.qid] = { lastCorrect: !!e.correct, lastAt: e.at };
+    for (const e of db.all('SELECT qid, correct, attempt_id, at FROM evidence WHERE student_id = ? ORDER BY at', user.id)) {
+      if (e.attempt_id != null && locked.attemptIds.has(e.attempt_id)) continue;
+      hist[e.qid] = { lastCorrect: !!e.correct, lastAt: e.at };
+    }
     const dueRows = db.all('SELECT qid FROM review_items WHERE student_id = ? AND due_day <= ?', user.id, dayKey(now()));
-    const due = new Set(dueRows.map((r) => r.qid));
+    const due = new Set(dueRows.map((r) => r.qid).filter((id) => !locked.questionIds.has(id)));
     let topics;
     let forms = (Array.isArray(body.forms) ? body.forms : body.form ? [body.form] : []).filter((f) => FORM_BY_CODE[f]);
     let title;
@@ -894,7 +1162,17 @@ export function registerStudentRoutes(ctx) {
     if (!picked.length) fail(400, 'Ngân hàng chưa có câu đã duyệt cho chuyên đề này. Báo giáo viên bổ sung.');
     const layout = makeVariant(picked.map((q) => ({ qid: q.id, type: q.type, fixedOptions: imageOptions(q) })), `p-${user.id}-${now()}`);
     const deadline = mode === 'speed_drill' ? now() + 15 * 60000 : null;
-    const r = db.run('INSERT INTO attempts (school_id, student_id, kind, title, layout_json, started_at, deadline_at) VALUES (?,?,?,?,?,?,?)', user.school_id, user.id, 'practice', title, JSON.stringify(layout), now(), deadline);
+    const r = db.run(
+      'INSERT INTO attempts (school_id, student_id, kind, title, layout_json, started_at, deadline_at, mode) VALUES (?,?,?,?,?,?,?,?)',
+      user.school_id,
+      user.id,
+      'practice',
+      title,
+      JSON.stringify(layout),
+      now(),
+      deadline,
+      mode,
+    );
     audit(user, 'practice_start', `${mode}: ${forms.length ? forms.join(',') : topics.join(',')}`, ip);
     return attemptView(getAttempt(Number(r.lastInsertRowid)));
   });
@@ -956,7 +1234,9 @@ export function registerStudentRoutes(ctx) {
       .sort((x, y) => y.gain - x.gain)
       .slice(0, 3);
 
-    const dueCount = db.get('SELECT COUNT(*) n FROM review_items WHERE student_id = ? AND due_day <= ?', user.id, dayKey(t)).n;
+    const locked = lockedAnswerData(user.id);
+    const dueRows = db.all('SELECT qid FROM review_items WHERE student_id = ? AND due_day <= ?', user.id, dayKey(t));
+    const dueCount = locked.questionIds.size ? dueRows.filter((r) => !locked.questionIds.has(r.qid)).length : dueRows.length;
     const today = db.get('SELECT questions FROM activity WHERE student_id = ? AND day = ?', user.id, dayKey(t))?.questions ?? 0;
     const dailyGoal = 10;
     const week = [];
@@ -975,8 +1255,120 @@ export function registerStudentRoutes(ctx) {
 
   route('GET', '/api/student/goal', ['student'], ({ user }) => goalPlan(user));
 
+  // ---- Lịch sử bài làm có phân loại, tìm kiếm tiếng Việt, lọc thời gian, sắp xếp & phân trang phía server ----
+  route('GET', '/api/student/history', ['student'], ({ user, query }) => {
+    sweepExpired('AND student_id = ?', user.id);
+    const t = now();
+    const rows = db.all(
+      `SELECT a.id, a.school_id, a.student_id, a.kind, a.mode, a.title, a.status, a.score10,
+              a.started_at, a.submitted_at, a.deadline_at, a.assignment_id, a.exam_id,
+              a.variant_code, a.layout_json, a.times_json, a.snapshot_json,
+              s.show_result, s.close_at, s.duration_min as asg_duration_min,
+              e.duration_min as exam_duration_min,
+              c.name class_name
+       FROM attempts a
+       LEFT JOIN assignments s ON s.id = a.assignment_id
+       LEFT JOIN classes c ON c.id = s.class_id
+       LEFT JOIN exams e ON e.id = COALESCE(a.exam_id, s.exam_id)
+       WHERE a.student_id = ? AND a.status != 'in_progress'
+       ORDER BY COALESCE(a.submitted_at, a.started_at) DESC, a.id DESC`,
+      user.id,
+    );
+
+    const counts = { all: 0, topic: 0, exam: 0, class: 0 };
+    const normalized = rows.map((row) => {
+      let layoutLen = 0;
+      if (Array.isArray(row.layout)) {
+        layoutLen = row.layout.length;
+      } else if (typeof row.layout_json === 'string' && row.layout_json) {
+        try {
+          const parsed = JSON.parse(row.layout_json);
+          layoutLen = Array.isArray(parsed) ? parsed.length : 0;
+        } catch {}
+      }
+      const isAssignment = row.kind === 'assignment' || row.assignment_id != null;
+      const closed = !row.close_at || t > row.close_at;
+      const policy = row.show_result || 'score_only_until_close';
+      const scoreVisible = !isAssignment || policy === 'after_submit' || policy === 'score_only_until_close' || closed;
+      const answersVisible = !isAssignment || policy === 'after_submit' || closed;
+
+      const category = classifyAttempt(row);
+      counts.all++;
+      if (category === 'topic' || category === 'exam' || category === 'class') {
+        counts[category]++;
+      }
+
+      const { scoreState, score10 } = resolveScoreState(row, scoreVisible);
+      const canDownloadPdf =
+        layoutLen > 0 &&
+        row.status !== 'cancelled' &&
+        row.status !== 'void' &&
+        (!isAssignment || answersVisible);
+      const canRetake = !isAssignment || answersVisible;
+      const durationMin = computeAttemptDurationMin({
+        started_at: row.started_at,
+        submitted_at: row.submitted_at,
+        times_json: row.times_json,
+        duration_min: row.asg_duration_min ?? row.exam_duration_min ?? null,
+      });
+
+      return {
+        id: row.id,
+        title: row.title || 'Bài luyện tập',
+        category,
+        categoryLabel: HISTORY_CATEGORY_LABEL[category] || 'Luyện tập',
+        className: row.class_name ?? null,
+        at: Number(row.submitted_at ?? row.started_at ?? 0),
+        durationMin,
+        status: row.status,
+        score10,
+        scoreState,
+        canDownloadPdf,
+        canRetake,
+        variantCode: row.variant_code ?? null,
+        questions: layoutLen,
+      };
+    });
+
+    const categoryFilter = ['all', 'topic', 'exam', 'class'].includes(String(query.category || 'all'))
+      ? String(query.category || 'all')
+      : 'all';
+    const searchQuery = String(query.q || '').trim();
+    const timeRange = ['all', '7d', '30d', 'this_month', 'custom'].includes(String(query.range || 'all'))
+      ? String(query.range || 'all')
+      : 'all';
+    const sortBy = ['newest', 'oldest', 'score_desc', 'score_asc'].includes(String(query.sort || 'newest'))
+      ? String(query.sort || 'newest')
+      : 'newest';
+
+    const filtered = normalized.filter((item) => {
+      if (categoryFilter !== 'all' && item.category !== categoryFilter) return false;
+      if (searchQuery && !matchesHistorySearch([item.title, item.categoryLabel, item.className], searchQuery)) {
+        return false;
+      }
+      if (!matchesTimeRange(item.at, timeRange, { from: query.from, to: query.to, nowMs: t })) {
+        return false;
+      }
+      return true;
+    });
+
+    const sorted = sortHistoryItems(filtered, sortBy);
+    const paged = paginateHistory(sorted, query.page, query.pageSize ?? 15);
+    const appealsOpen = Number(
+      db.get("SELECT COUNT(*) c FROM score_appeals WHERE student_id = ? AND status = 'open'", user.id)?.c || 0,
+    );
+
+    return {
+      ...paged,
+      totalAll: normalized.length,
+      counts,
+      appealsOpen,
+    };
+  });
+
   route('GET', '/api/student/profile', ['student'], ({ user }) => {
     const t = now();
+    const locked = lockedAnswerData(user.id);
     const rows = db.all(
       `SELECT a.id, a.kind, a.mode, a.title, a.status, a.score10, a.started_at, a.submitted_at, a.assignment_id, a.exam_id, a.layout_json, a.result_json,
               c.name class_name
@@ -989,15 +1381,16 @@ export function registerStudentRoutes(ctx) {
     );
     const kindOf = (a) => (a.mode === 'mock' ? 'mock' : a.mode === 'timed' ? 'timed' : a.kind === 'assignment' ? 'assignment' : 'practice');
     const history = rows.map((a) => {
-      const visible = visibilityFor(a).scoreVisible;
+      const vis = visibilityFor(a);
       return {
         id: a.id,
         title: a.title || 'Bài luyện',
         type: kindOf(a),
         className: a.class_name ?? null,
         at: a.submitted_at ?? a.started_at,
-        score10: visible ? a.score10 : null,
-        hidden: !visible,
+        score10: vis.scoreVisible ? a.score10 : null,
+        hidden: !vis.scoreVisible,
+        answersVisible: vis.answersVisible,
         questions: (a.layout ?? []).length,
       };
     });
@@ -1009,9 +1402,11 @@ export function registerStudentRoutes(ctx) {
         const typeOf = Object.fromEntries((a.layout ?? []).map((x) => [x.qid, x.type]));
         return { items: a.result.items.map((x) => ({ type: typeOf[x.qid] ?? 'mcq', blank: x.diagnosis?.kind === 'blank' })) };
       });
-    const evidence = db.all('SELECT topic, level, score, correct, error_type, at FROM evidence WHERE student_id = ? AND at > ?', user.id, t - 90 * 86400000);
+    let evidence = db.all('SELECT topic, level, score, correct, error_type, attempt_id, at FROM evidence WHERE student_id = ? AND at > ?', user.id, t - 90 * 86400000);
+    if (locked.attemptIds.size) evidence = evidence.filter((e) => e.attempt_id == null || !locked.attemptIds.has(e.attempt_id));
     const activity = db.all('SELECT day, questions, correct FROM activity WHERE student_id = ? AND day >= ?', user.id, dayKey(t - 120 * 86400000));
-    const reviewDue = db.get('SELECT COUNT(*) n FROM review_items WHERE student_id = ? AND due_day <= ?', user.id, dayKey(t)).n;
+    const revDueRows = db.all('SELECT qid FROM review_items WHERE student_id = ? AND due_day <= ?', user.id, dayKey(t));
+    const reviewDue = locked.questionIds.size ? revDueRows.filter((r) => !locked.questionIds.has(r.qid)).length : revDueRows.length;
     const progress = buildProgress({ evidence, activity, reviewDue, nowMs: t, dayGoal: DAY_GOAL });
     const goal = goalPlan(user);
     const accByTopic = Object.fromEntries(progress.topics.map((x) => [x.topic, x]));
@@ -1039,6 +1434,7 @@ export function registerStudentRoutes(ctx) {
         streak: progress.streak,
         weeklyGoal: progress.weeklyGoal,
         totalAnswered: progress.totalAnswered,
+        evidenceCount: evidence.length,
         reviewDue,
         appealsOpen,
       },
@@ -1104,10 +1500,11 @@ export function registerStudentRoutes(ctx) {
       return buildGeneratedPayload();
     }
 
+    const locked = lockedAnswerData(user.id);
     const allApproved = db.all(
       "SELECT id, type, topic, form, level, status, stem, options_json, answer_json, explanation, source FROM questions WHERE school_id = ? AND status = 'approved'",
       user.school_id,
-    ).map(toQuestion);
+    ).map(toQuestion).filter((q) => !locked.questionIds.has(q.id));
 
     if (!allApproved.length) {
       return buildGeneratedPayload();
@@ -1329,7 +1726,7 @@ export function registerStudentRoutes(ctx) {
     const countsByTopic = Object.fromEntries(qCounts.map((r) => [r.topic, r.count]));
     const countsByForm = Object.fromEntries(fCounts.map((r) => [r.form, r.count]));
 
-    const statusOf = (val) => (val === null ? 'unattempted' : val >= 80 ? 'mastered' : val >= 50 ? 'learning' : 'weak');
+    const statusOf = (val) => (val === null ? 'unattempted' : val >= 75 ? 'mastered' : val >= 50 ? 'learning' : 'weak');
 
     const nodes = TOPICS.map((t) => {
       const m = masteryMap[t.code];
@@ -1353,6 +1750,7 @@ export function registerStudentRoutes(ctx) {
         strand: t.strand,
         questionCount: countsByTopic[t.code] || 0,
         mastery: val,
+        n: m?.n ?? 0,
         status: statusOf(val),
         lastAt: m?.lastAt || null,
         forms,

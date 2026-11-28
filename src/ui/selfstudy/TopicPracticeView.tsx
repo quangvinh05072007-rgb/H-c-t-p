@@ -29,11 +29,7 @@ interface TopicPracticeViewProps {
   customCount: number;
   onChangeCount: (count: number) => void;
   busy: boolean;
-  isPicked: boolean;
-  pickedCount: number;
-  onTogglePick: (code: string) => void;
   onStartPractice: (codes: string[], count: number) => void;
-  onStartPickedPractice?: (count: number) => void;
   quickItem: Item | null;
   quickLoading: boolean;
   quickError: string | null;
@@ -63,11 +59,7 @@ export function TopicPracticeView({
   customCount,
   onChangeCount,
   busy,
-  isPicked,
-  pickedCount,
-  onTogglePick,
   onStartPractice,
-  onStartPickedPractice,
   quickItem,
   quickLoading,
   quickError,
@@ -143,33 +135,6 @@ export function TopicPracticeView({
                 <Play size={15} aria-hidden="true" />
                 {busy ? 'Đang tạo đề…' : `Luyện ${customCount} câu chuyên đề này`}
               </button>
-
-              <div className="tw-practice-links">
-                <button
-                  type="button"
-                  className="su-link"
-                  onClick={() => onTogglePick(topicCode)}
-                >
-                  {isPicked ? '✓ Đã thêm vào đề ghép chủ đề' : '+ Ghép thêm chủ đề khác'}
-                </button>
-                {pickedCount > 0 && onStartPickedPractice && (
-                  <button
-                    type="button"
-                    className="su-link"
-                    disabled={busy}
-                    onClick={() => onStartPickedPractice(customCount)}
-                  >
-                    Luyện {pickedCount} chủ đề đã chọn →
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="su-link"
-                  onClick={() => go('/so-tay-loi-sai')}
-                >
-                  Ôn lại các câu đã làm sai →
-                </button>
-              </div>
             </div>
 
             <div className="tw-quick-panel">

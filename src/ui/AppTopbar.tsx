@@ -66,11 +66,10 @@ export function AppTopbar({
     if (user.role === 'student') {
       return [
         { id: 'home', title: 'Trang chủ', category: 'Trang chính', path: '/', icon: 'home' },
-        { id: 'selfstudy', title: 'Tự học', category: 'Kiến thức', path: '/tu-hoc', icon: 'book' },
+        { id: 'topics', title: 'Chuyên đề', category: 'Kiến thức', path: '/chuyen-de', icon: 'book' },
         { id: 'practice', title: 'Luyện đề', category: 'Đề thi', path: '/luyen-tap', icon: 'exam' },
         { id: 'classes', title: 'Lớp học', category: 'Lớp học', path: '/lop-hoc', icon: 'class' },
-        { id: 'results', title: 'Kết quả', category: 'Tiến độ', path: '/ho-so', icon: 'report' },
-        { id: 'mistakes', title: 'Sổ lỗi sai', category: 'Tự học', path: '/so-tay-loi-sai', icon: 'edit' },
+        { id: 'history', title: 'Lịch sử', category: 'Bài đã nộp', path: '/lich-su', icon: 'report' },
       ];
     }
     return [
@@ -118,7 +117,21 @@ export function AppTopbar({
     }
 
     if (path === '/') return [{ label: user.role === 'student' ? 'Trang chủ' : 'Tổng quan' }];
-    if (path === '/so-tay-loi-sai' || path === '/loi-sai' || path === '/ghi-chu') return [{ label: 'Tự học', href: '#/tu-hoc' }, { label: 'Sổ lỗi sai' }];
+    if (
+      path === '/chuyen-de' ||
+      path === '/tu-hoc' ||
+      path === '/ban-do-tri-thuc' ||
+      path === '/mon-hoc' ||
+      path === '/hoc-phan' ||
+      path === '/on-tap' ||
+      path === '/luyen-vo-han' ||
+      path === '/nhiem-vu' ||
+      path === '/so-tay-loi-sai' ||
+      path === '/loi-sai' ||
+      path === '/ghi-chu'
+    ) {
+      return [{ label: 'Chuyên đề' }];
+    }
     if (path === '/dao-de' || path === '/tron-de') return [{ label: 'Đảo đề' }];
     if (path === '/lop-hoc') return [{ label: 'Lớp học' }];
     if (user.role === 'student' && (path === '/luyen-tap' || path === '/de-thi' || path === '/kho-de' || path === '/thu-vien')) {
@@ -129,11 +142,9 @@ export function AppTopbar({
     if (path === '/nhap-de') return [{ label: 'Nhập đề' }];
     if (path === '/ra-de') return [{ label: 'Tạo đề' }];
     if (path.startsWith('/de-thi')) return [{ label: 'Kho đề', href: '#/thu-vien' }, { label: 'Chi tiết đề' }];
-    if (path === '/luyen-vo-han') return [{ label: 'Tự học', href: '#/tu-hoc' }, { label: 'Luyện nhanh' }];
-    if (path === '/ban-do-tri-thuc' || path === '/tu-hoc') return [{ label: 'Tự học' }];
     if (path === '/luyen-tap') return [{ label: 'Luyện đề' }];
-    if (path === '/ho-so' || path === '/ket-qua') return [{ label: 'Kết quả' }];
-    if (path.startsWith('/ket-qua/')) return [{ label: 'Kết quả', href: '#/ho-so' }, { label: 'Chi tiết bài làm' }];
+    if (path === '/lich-su' || path === '/ho-so' || path === '/ket-qua') return [{ label: 'Lịch sử' }];
+    if (path.startsWith('/ket-qua/')) return [{ label: 'Lịch sử', href: '#/lich-su' }, { label: 'Chi tiết bài làm' }];
     if (path === '/tien-bo') return [{ label: 'Tiến độ' }];
     if (path === '/khieu-nai') return [{ label: 'Khiếu nại' }];
     if (path === '/tai-khoan') return [{ label: 'Cài đặt' }];

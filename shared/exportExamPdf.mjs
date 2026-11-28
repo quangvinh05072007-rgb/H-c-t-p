@@ -530,29 +530,32 @@ export async function examToPdf(exam, variants, qById, opts = {}) {
     drawWrapped(String(exam.title || 'ĐỀ KIỂM TRA').toUpperCase(), { bold: true, size: 13, align: 'center', spaceAfter: 2 });
     drawWrapped(`Thời gian làm bài: ${exam.durationMin ?? 90} phút, không kể thời gian phát đề`, { size: 9.5, align: 'center', color: rgb(0.28, 0.32, 0.38), spaceAfter: 6 });
 
-    // Hộp Mã đề nổi bật + Dòng Họ tên & SBD
+    // Hộp Mã đề nổi bật (chỉ hiển thị khi có mã đề) + Dòng Họ tên & SBD
     ensureSpace(34);
-    const boxW = 94;
-    const boxH = 22;
-    const boxX = MARGIN_X + CONTENT_W - boxW;
-    page.drawRectangle({
-      x: boxX,
-      y: y - boxH + 4,
-      width: boxW,
-      height: boxH,
-      borderWidth: 1.2,
-      borderColor: rgb(0.12, 0.16, 0.24),
-      color: rgb(0.96, 0.97, 0.99),
-    });
-    const codeLabel = safeText(`Mã đề: ${vCode}`, fontBold);
-    const codeW = fontBold.widthOfTextAtSize(codeLabel, 10.5);
-    page.drawText(codeLabel, {
-      x: boxX + (boxW - codeW) / 2,
-      y: y - 12,
-      size: 10.5,
-      font: fontBold,
-      color: rgb(0.08, 0.1, 0.14),
-    });
+    const hasCode = vCode !== null && vCode !== undefined && String(vCode).trim() !== '';
+    if (hasCode) {
+      const boxW = 94;
+      const boxH = 22;
+      const boxX = MARGIN_X + CONTENT_W - boxW;
+      page.drawRectangle({
+        x: boxX,
+        y: y - boxH + 4,
+        width: boxW,
+        height: boxH,
+        borderWidth: 1.2,
+        borderColor: rgb(0.12, 0.16, 0.24),
+        color: rgb(0.96, 0.97, 0.99),
+      });
+      const codeLabel = safeText(`Mã đề: ${vCode}`, fontBold);
+      const codeW = fontBold.widthOfTextAtSize(codeLabel, 10.5);
+      page.drawText(codeLabel, {
+        x: boxX + (boxW - codeW) / 2,
+        y: y - 12,
+        size: 10.5,
+        font: fontBold,
+        color: rgb(0.08, 0.1, 0.14),
+      });
+    }
 
     page.drawText(safeText('Họ và tên thí sinh: ....................................................  SBD: ................', font), {
       x: MARGIN_X,
@@ -592,7 +595,8 @@ export async function examToPdf(exam, variants, qById, opts = {}) {
         const it = items[i];
         const q = qById[it.qid];
         if (!q) continue;
-        ensureSpace(30);
+        // Giữ tối thiểu phần dẫn + phương án đầu tiên trên cùng trang để tránh câu hỏi bị tách rời bất hợp lý
+        ensureSpace(type === 'short' ? 42 : 68);
         await drawRichText(`Câu ${i + 1}. ${q.stem}`, { size: 10.5, spaceAfter: 3 });
 
         const imageOnly = (txt) => /^\s*\[\[img:\d+\]\]\s*[^\[$]{0,30}$/.test(String(txt ?? ''));
@@ -667,60 +671,70 @@ export async function examToPdf(exam, variants, qById, opts = {}) {
     drawWrapped('----- HẾT -----', { bold: true, size: 10.5, align: 'center', spaceAfter: 8 });
   }
 
-  // Trang Đáp án
-  newPage();
-  drawWrapped('BẢNG ĐÁP ÁN CHÍNH THỨC', { bold: true, size: 13, align: 'center', spaceAfter: 10 });
-  for (const v of variants) {
-    ensureSpace(44);
-    drawWrapped(`Mã đề ${v.code}`, { bold: true, size: 11, color: rgb(0.08, 0.22, 0.45), spaceAfter: 4 });
-    for (const type of ['mcq', 'tf', 'short']) {
-      const items = v.layout.filter((x) => x.type === type);
-      if (!items.length) continue;
-      const partName = { mcq: 'Phần I', tf: 'Phần II', short: 'Phần III' }[type];
-      const summary = items.map((it, idx) => `${idx + 1}.${displayedAnswer(it, qById[it.qid])}`).join('   ');
-      drawWrapped(`${partName}: ${summary}`, { size: 9.5, indent: 8, spaceAfter: 4 });
-    }
-    y -= 6;
-  }
-
-  if (opts.baseItems?.length && variants.length > 1) {
-    const key = crossAnswerKey(opts.baseItems, variants, qById);
-    ensureSpace(80);
-    drawWrapped('MA TRẬN ĐÁP ÁN CHÉO GIỮA CÁC MÃ ĐỀ', { bold: true, size: 11.5, align: 'center', spaceAfter: 6 });
-    const cols = key.codes.length + 1;
-    const colW = Math.min(72, CONTENT_W / cols);
-    const rowH = 18;
-    const drawRow = (cells, header = false) => {
-      ensureSpace(rowH + 4);
-      const startX = MARGIN_X;
-      for (let c = 0; c < cells.length; c++) {
-        const x = startX + c * colW;
-        page.drawRectangle({
-          x,
-          y: y - rowH,
-          width: colW,
-          height: rowH,
-          borderWidth: 0.5,
-          borderColor: rgb(0.75, 0.78, 0.84),
-          color: header ? rgb(0.93, 0.95, 0.98) : rgb(1, 1, 1),
-        });
-        const fnt = header ? fontBold : font;
-        const lbl = safeText(String(cells[c] ?? ''), fnt).slice(0, 14);
-        page.drawText(lbl, { x: x + 4, y: y - 13, size: 8.5, font: fnt, color: rgb(0.1, 0.12, 0.16) });
+  // Trang Đáp án (chỉ xuất khi được phép; đề sạch cho học sinh đặt includeAnswerKey: false)
+  if (opts.includeAnswerKey !== false) {
+    newPage();
+    drawWrapped('BẢNG ĐÁP ÁN CHÍNH THỨC', { bold: true, size: 13, align: 'center', spaceAfter: 10 });
+    for (const v of variants) {
+      ensureSpace(44);
+      drawWrapped(v.code ? `Mã đề ${v.code}` : 'Đáp án', { bold: true, size: 11, color: rgb(0.08, 0.22, 0.45), spaceAfter: 4 });
+      for (const type of ['mcq', 'tf', 'short']) {
+        const items = v.layout.filter((x) => x.type === type);
+        if (!items.length) continue;
+        const partName = { mcq: 'Phần I', tf: 'Phần II', short: 'Phần III' }[type];
+        const summary = items.map((it, idx) => `${idx + 1}.${displayedAnswer(it, qById[it.qid])}`).join('   ');
+        drawWrapped(`${partName}: ${summary}`, { size: 9.5, indent: 8, spaceAfter: 4 });
       }
-      y -= rowH;
-    };
-    drawRow(['Câu gốc', ...key.codes.map((c) => `Mã ${c}`)], true);
-    for (let rIdx = 0; rIdx < key.rows.length; rIdx++) {
-      const r = key.rows[rIdx];
-      drawRow([String(rIdx + 1), ...key.codes.map((c) => `${r.cells[c].part}.${r.cells[c].no}: ${r.cells[c].answer}`)]);
+      y -= 6;
+    }
+
+    if (opts.baseItems?.length && variants.length > 1) {
+      const key = crossAnswerKey(opts.baseItems, variants, qById);
+      ensureSpace(80);
+      drawWrapped('MA TRẬN ĐÁP ÁN CHÉO GIỮA CÁC MÃ ĐỀ', { bold: true, size: 11.5, align: 'center', spaceAfter: 6 });
+      const cols = key.codes.length + 1;
+      const colW = Math.min(72, CONTENT_W / cols);
+      const rowH = 18;
+      const drawRow = (cells, header = false) => {
+        ensureSpace(rowH + 4);
+        const startX = MARGIN_X;
+        for (let c = 0; c < cells.length; c++) {
+          const x = startX + c * colW;
+          page.drawRectangle({
+            x,
+            y: y - rowH,
+            width: colW,
+            height: rowH,
+            borderWidth: 0.5,
+            borderColor: rgb(0.75, 0.78, 0.84),
+            color: header ? rgb(0.93, 0.95, 0.98) : rgb(1, 1, 1),
+          });
+          const fnt = header ? fontBold : font;
+          const lbl = safeText(String(cells[c] ?? ''), fnt).slice(0, 14);
+          page.drawText(lbl, { x: x + 4, y: y - 13, size: 8.5, font: fnt, color: rgb(0.1, 0.12, 0.16) });
+        }
+        y -= rowH;
+      };
+      drawRow(['Câu gốc', ...key.codes.map((c) => `Mã ${c}`)], true);
+      for (let rIdx = 0; rIdx < key.rows.length; rIdx++) {
+        const r = key.rows[rIdx];
+        drawRow([String(rIdx + 1), ...key.codes.map((c) => `${r.cells[c].part}.${r.cells[c].no}: ${r.cells[c].answer}`)]);
+      }
     }
   }
 
-  // Đánh số trang
+  // Đánh số trang & nhận diện chân trang gọn
   const totalPages = pages.length;
+  const footerLeft = safeText(opts.footerLabel || 'SmartExam', font);
   for (let i = 0; i < totalPages; i++) {
     const p = pages[i];
+    p.drawText(footerLeft, {
+      x: MARGIN_X,
+      y: 22,
+      size: 8.5,
+      font,
+      color: rgb(0.45, 0.5, 0.58),
+    });
     const label = safeText(`Trang ${i + 1} / ${totalPages}`, font);
     const w = font.widthOfTextAtSize(label, 8.5);
     p.drawText(label, {

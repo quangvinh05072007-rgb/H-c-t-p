@@ -5,6 +5,9 @@ import {
   computeOverallMasteryPct,
   computeScoreTrend,
   computeTargetProgress,
+  filterScoresByMode,
+  scoreModeGroupOf,
+  summarizeScoresByMode,
   summarizeTopicMastery,
   type TopicMasteryCell,
 } from './studentProfileHelpers';
@@ -96,4 +99,31 @@ test('computeOverallMasteryPct averages only assessed topics', () => {
     computeOverallMasteryPct([{ code: 'T10.A', grade: 10, name: 'Mệnh đề', n: 0, value: null, band: null }]),
     null,
   );
+});
+
+test('scoreModeGroupOf, filterScoresByMode, and summarizeScoresByMode separate mock, assigned, and practice', () => {
+  assert.equal(scoreModeGroupOf('mock'), 'mock');
+  assert.equal(scoreModeGroupOf('assignment'), 'assigned');
+  assert.equal(scoreModeGroupOf('timed'), 'assigned');
+  assert.equal(scoreModeGroupOf('practice'), 'practice');
+
+  const sampleScores = [
+    { id: 1, at: 1000, score10: 7.5, type: 'mock', title: 'Thi thử 1' },
+    { id: 2, at: 2000, score10: 8.5, type: 'mock', title: 'Thi thử 2' },
+    { id: 3, at: 3000, score10: 6.0, type: 'assignment', title: 'Bài giao tuần 1' },
+    { id: 4, at: 4000, score10: 7.0, type: 'timed', title: 'Đề thi bấm giờ' },
+    { id: 5, at: 5000, score10: 9.0, type: 'practice', title: 'Tự luyện Hàm số' },
+  ];
+
+  assert.equal(filterScoresByMode(sampleScores, 'all').length, 5);
+  assert.equal(filterScoresByMode(sampleScores, 'mock').length, 2);
+  assert.equal(filterScoresByMode(sampleScores, 'assigned').length, 2);
+  assert.equal(filterScoresByMode(sampleScores, 'practice').length, 1);
+
+  const summary = summarizeScoresByMode(sampleScores);
+  assert.deepEqual(summary, [
+    { key: 'mock', label: 'Thi thử THPT', count: 2, avg10: 8, best: 8.5 },
+    { key: 'assigned', label: 'Bài giao & Thi thật', count: 2, avg10: 6.5, best: 7 },
+    { key: 'practice', label: 'Tự luyện', count: 1, avg10: 9, best: 9 },
+  ]);
 });

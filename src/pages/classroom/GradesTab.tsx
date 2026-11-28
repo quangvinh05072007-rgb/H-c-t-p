@@ -5,7 +5,7 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Clock,
-  Edit3,
+  LibraryBig,
   MessageSquareText,
 } from 'lucide-react';
 import { fmtDateTime, fmtScore, go, scoreColor } from '../../ui/kit';
@@ -76,11 +76,8 @@ export function GradesTab({ assignments, onStartExam, busy }: GradesTabProps) {
 
       {/* Quick Study Links */}
       <div className="cls-grades-links">
-        <a href="#/so-tay-loi-sai" className="cls-btn cls-btn-sm cls-btn-ghost">
-          <Edit3 size={14} /> Ôn tập Sổ tay lỗi sai
-        </a>
-        <a href="#/tu-hoc" className="cls-btn cls-btn-sm cls-btn-ghost">
-          <BookOpen size={14} /> Mở tài liệu Tự học
+        <a href="#/chuyen-de" className="cls-btn cls-btn-sm cls-btn-ghost">
+          <LibraryBig size={14} /> Mở Chuyên đề ôn tập
         </a>
       </div>
 

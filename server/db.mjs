@@ -258,7 +258,22 @@ export function migrate(db) {
   db.exec(`CREATE TABLE IF NOT EXISTS lesson_versions (
       id INTEGER PRIMARY KEY, school_id INTEGER NOT NULL, topic TEXT NOT NULL, data_json TEXT NOT NULL,
       source TEXT, updated_by INTEGER, updated_at INTEGER NOT NULL, replaced_at INTEGER NOT NULL);
-    CREATE INDEX IF NOT EXISTS lv_topic ON lesson_versions(school_id, topic);`);
+    CREATE INDEX IF NOT EXISTS lv_topic ON lesson_versions(school_id, topic);
+    CREATE TABLE IF NOT EXISTS topic_materials (
+      id INTEGER PRIMARY KEY,
+      school_id INTEGER NOT NULL,
+      topic TEXT NOT NULL,
+      document_id INTEGER NOT NULL REFERENCES documents(id),
+      title TEXT NOT NULL,
+      file_name TEXT NOT NULL,
+      mime TEXT NOT NULL,
+      size INTEGER NOT NULL,
+      page_count INTEGER,
+      uploaded_by INTEGER,
+      updated_at INTEGER NOT NULL,
+      UNIQUE (school_id, topic)
+    );
+    CREATE INDEX IF NOT EXISTS tm_school_topic ON topic_materials(school_id, topic);`);
   db.exec(`CREATE TABLE IF NOT EXISTS exam_folders (
       id INTEGER PRIMARY KEY, school_id INTEGER NOT NULL, owner_id INTEGER NOT NULL, name TEXT NOT NULL, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS exam_folder_items (

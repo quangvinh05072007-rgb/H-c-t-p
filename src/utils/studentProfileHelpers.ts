@@ -83,3 +83,50 @@ export function computeOverallMasteryPct(topics: TopicMasteryCell[]): number | n
   return Math.round((sum / assessed.length) * 100);
 }
 
+export type ScoreModeGroup = 'all' | 'mock' | 'assigned' | 'practice';
+
+export interface ScoreModeSummary {
+  key: 'mock' | 'assigned' | 'practice';
+  label: string;
+  count: number;
+  avg10: number | null;
+  best: number | null;
+}
+
+export function scoreModeGroupOf(type: string): 'mock' | 'assigned' | 'practice' {
+  if (type === 'mock') return 'mock';
+  if (type === 'assignment' || type === 'timed') return 'assigned';
+  return 'practice';
+}
+
+export function filterScoresByMode<T extends { type: string }>(
+  items: T[],
+  mode: ScoreModeGroup,
+): T[] {
+  if (mode === 'all') return items;
+  return items.filter((item) => scoreModeGroupOf(item.type) === mode);
+}
+
+export function summarizeScoresByMode(
+  scores: { type: string; score10: number }[],
+): ScoreModeSummary[] {
+  const groups: { key: 'mock' | 'assigned' | 'practice'; label: string }[] = [
+    { key: 'mock', label: 'Thi thử THPT' },
+    { key: 'assigned', label: 'Bài giao & Thi thật' },
+    { key: 'practice', label: 'Tự luyện' },
+  ];
+  return groups.map(({ key, label }) => {
+    const list = scores.filter((s) => scoreModeGroupOf(s.type) === key);
+    if (!list.length) return { key, label, count: 0, avg10: null, best: null };
+    const sum = list.reduce((acc, s) => acc + s.score10, 0);
+    return {
+      key,
+      label,
+      count: list.length,
+      avg10: Math.round((sum / list.length) * 100) / 100,
+      best: Math.max(...list.map((s) => s.score10)),
+    };
+  });
+}
+
+

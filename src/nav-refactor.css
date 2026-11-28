@@ -5,10 +5,10 @@
 :root {
   --nav-bg: #f3f3f1;
   --nav-surface: #ffffff;
-  --nav-soft: rgba(13, 148, 136, 0.1);
+  --nav-soft: var(--primary-soft);
   --nav-hover: #e8e8e4;
-  --nav-primary: #0d9488;
-  --nav-accent: #0d9488;
+  --nav-primary: var(--primary);
+  --nav-accent: var(--primary);
   --nav-ink: #09090b;
   --nav-muted: #71717a;
   --nav-border: #e4e4e7;
@@ -25,10 +25,10 @@
 [data-theme='dark'] {
   --nav-bg: #121215;
   --nav-surface: #18181c;
-  --nav-soft: rgba(45, 212, 191, 0.14);
+  --nav-soft: var(--primary-soft);
   --nav-hover: rgba(255, 255, 255, 0.05);
-  --nav-primary: #2dd4bf;
-  --nav-accent: #2dd4bf;
+  --nav-primary: var(--primary);
+  --nav-accent: var(--primary);
   --nav-ink: #fafafa;
   --nav-muted: #a1a1aa;
   --nav-border: #27272a;

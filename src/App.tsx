@@ -1,17 +1,17 @@
-import { Component, ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Component, ReactNode, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  ArrowRight,
   BarChart3,
   BookOpen,
   ChevronRight,
-  CircleCheck,
   ClipboardList,
   Compass,
   Database,
   FolderOpen,
   GraduationCap,
+  History,
   Home,
+  LibraryBig,
   ListChecks,
   LogOut,
   Moon,
@@ -20,36 +20,22 @@ import {
   Search,
   Sun,
   User as UserIcon,
-  Zap,
 } from 'lucide-react';
-import { get, post, put, setSessionToken, setUnauthorizedHandler } from './api';
+import { get, post, setSessionToken, setUnauthorizedHandler } from './api';
 import {
   AppCtx,
   AzotaLogo,
   ErrorBox,
-  fmtDateTime,
-  fmtScore,
   go,
   Loading,
   Meta,
   Modal,
-  scoreColor,
-  useApp,
-  useAsync,
   User,
   useRoute,
 } from './ui/kit';
 import { InstallApp } from './ui/InstallApp';
 import { TeacherNotifications } from './ui/TeacherNotifications';
 import { buildRoutes, getSearchItems, Login, matchRoute, pathMatchesAny } from './routes';
-import {
-  buildUpcomingTests,
-  computeGoalPercent,
-  computeNextExamCountdown,
-  computeWeeklyTotal,
-  formatDeadlineInfo,
-  partitionStudentAssignments,
-} from './utils/studentHomeHelpers';
 
 type SubItem = {
   path?: string;
@@ -108,503 +94,6 @@ class PageErrorBoundary extends Component<
   }
 }
 
-type StudentGoalPlan = {
-  target: number | null;
-  forecast: { score: number; low: number; high: number; basis: number } | null;
-  gainTopics: { topic: string; name: string; mastery: number; gain: number }[];
-  plan: { kind: 'review' | 'topic' | 'daily'; label: string; topic?: string; count?: number; done?: boolean; progress?: number; goal?: number }[];
-  week: { day: string; questions: number }[];
-  dailyGoal: number;
-};
-
-const BENTO_TARGET_OPTIONS = [5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10];
-const BENTO_WEEKDAY = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
-
-export function StudentBentoDashboard() {
-  const { user, toast } = useApp();
-  const { data, error, loading, reload } = useAsync(async () => {
-    const [home, mistakes, goal] = await Promise.all([
-      get<any>('/api/student/home'),
-      get<any>('/api/student/mistakes').catch(() => ({
-        mistakes: [],
-        totalMistakes: 0,
-        dueCount: 0,
-        notedCount: 0,
-        topWeakTopics: [],
-      })),
-      get<StudentGoalPlan>('/api/student/goal').catch(() => null),
-    ]);
-    return { home, mistakes, goal };
-  }, []);
-
-  const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState<'todo' | 'done'>('todo');
-  const [goalOverride, setGoalOverride] = useState<StudentGoalPlan | null>(null);
-
-  const greeting = useMemo(() => {
-    const hour = new Date().getHours();
-    return hour < 12 ? 'Chào buổi sáng' : hour < 18 ? 'Chào buổi chiều' : 'Chào buổi tối';
-  }, []);
-  const exam = useMemo(() => computeNextExamCountdown(), []);
-
-  if (loading) return <Loading text="Đang mở bàn học…" />;
-  if (error || !data) return <ErrorBox error={error ?? 'Không tải được dữ liệu.'} onRetry={reload} />;
-
-  const home = data.home;
-  const assignments: any[] = home.assignments ?? [];
-  const { open, done } = partitionStudentAssignments(assignments);
-  const upcomingTests = buildUpcomingTests(assignments, exam, Date.now(), fmtDateTime);
-
-  const recent = home.recentAttempt || done[0] || null;
-  const practiceInProgress = home.practiceInProgress;
-  const dueCount: number = data.mistakes?.dueCount ?? 0;
-  const today = home.today ?? { questions: 0, correct: 0, goal: 10 };
-  const streak = home.streak ?? 0;
-  const goalPercent = computeGoalPercent(today.questions, today.goal);
-  const goal: StudentGoalPlan | null = goalOverride ?? data.goal ?? null;
-  const weeklyTotal = computeWeeklyTotal(goal?.week);
-  const todoCount = open.length + (practiceInProgress ? 1 : 0);
-  const feedback = home.teacherFeedback;
-
-  const run = async (fn: () => Promise<{ id: number }>, failMsg: string) => {
-    setBusy(true);
-    try {
-      const attempt = await fn();
-      go(`/thi/${attempt.id}`);
-    } catch (e: any) {
-      toast(e.message || failMsg);
-      setBusy(false);
-    }
-  };
-  const startAssignment = (assignmentId: number) =>
-    run(() => post('/api/attempts/start', { assignmentId }), 'Không thể bắt đầu bài làm.');
-  const startMistakeExam = () =>
-    run(() => post('/api/student/mistakes/practice', { count: 8, title: 'Ôn tập câu sai nhanh' }), 'Không thể tạo đề ôn câu sai.');
-  const startTopicPractice = (topic: string, name?: string) =>
-    run(() => post('/api/practice/start', { mode: 'topic', topics: [topic], count: 8 }), `Không thể tạo bài luyện ${name || topic}.`);
-  const startMock = () =>
-    run(() => post('/api/practice/start', { mode: 'mock' }), 'Không thể tạo đề thi thử.');
-  const startReview = (count = 10) =>
-    run(() => post('/api/practice/start', { mode: 'review', count }), 'Không thể tạo bài ôn câu đến hạn.');
-
-  const saveTarget = async (value: string) => {
-    try {
-      const next = await put<StudentGoalPlan>('/api/student/goal', { target: value === '' ? null : Number(value) });
-      setGoalOverride(next);
-      toast(value === '' ? 'Đã bỏ mục tiêu điểm.' : `Đã đặt mục tiêu ${fmtScore(Number(value))} điểm.`);
-    } catch (e: any) {
-      toast(e.message || 'Không lưu được mục tiêu.');
-    }
-  };
-
-  const enrolledClasses = user.classes?.length ? user.classes : user.class ? [user.class] : [];
-  const classLine = enrolledClasses.length ? `Lớp ${enrolledClasses[0].name} · ` : '';
-
-  const spotlight = (() => {
-    if (practiceInProgress) {
-      return {
-        kicker: 'Đang làm dở',
-        title: practiceInProgress.title,
-        meta: 'Tiếp tục bài tự luyện để hoàn thành mục tiêu hôm nay.',
-        cta: 'Làm tiếp ngay',
-        onAction: () => go(`/thi/${practiceInProgress.id}`),
-      };
-    }
-    if (open.length > 0) {
-      const first = open[0];
-      const d = formatDeadlineInfo(first.close_at, Date.now(), fmtDateTime);
-      return {
-        kicker: 'Ưu tiên số 1 · Bài trên lớp',
-        title: first.title,
-        meta: `${d.label}${first.duration_min ? ` · ${first.duration_min} phút` : ''}`,
-        cta: first.state === 'doing' ? 'Làm tiếp bài' : 'Vào làm ngay',
-        onAction: () => (first.attempt_id ? go(`/thi/${first.attempt_id}`) : startAssignment(first.id)),
-      };
-    }
-    if (dueCount > 0) {
-      return {
-        kicker: 'Ưu tiên số 1 · Ôn câu sai đến hạn',
-        title: `Ôn lại ${dueCount} câu sai đến hạn`,
-        meta: 'Chỉ mất khoảng 5 phút để củng cố các dạng hay nhầm.',
-        cta: 'Ôn ngay bây giờ',
-        onAction: () => startMistakeExam(),
-      };
-    }
-    return {
-      kicker: 'Gợi ý luyện tập',
-      title: 'Thi thử Toán THPT chuẩn 2025 · 90 phút',
-      meta: 'Đã xong hết bài trên lớp — làm 1 đề thi thử hoặc luyện chuyên đề yếu.',
-      cta: 'Bắt đầu thi thử',
-      onAction: () => startMock(),
-    };
-  })();
-
-  return (
-    <div className="su-page sh-bento-page">
-      <header className="nx-header sh-bento-header">
-        <div className="nx-header-main">
-          <div className="nx-header-kicker">
-            {classLine}Còn <span className="mono-num">{exam.days}</span> ngày tới kỳ thi THPT <span className="mono-num">{exam.year}</span>
-          </div>
-          <h1>{greeting}, {user.displayName}</h1>
-        </div>
-        <div className="nx-header-actions">
-          <a className="btn ghost sm" href="#/luyen-vo-han">
-            <Zap size={14} aria-hidden="true" /> Luyện nhanh
-          </a>
-          <a className="btn sm" href="#/luyen-tap">
-            Kho đề thi
-          </a>
-        </div>
-      </header>
-
-      {/* High-density 12-column Bento Workspace (3 balanced architectural zones) */}
-      <div className="sh-bento-grid" data-testid="student-bento-grid">
-        {/* Zone 1: Priority Focus Bar (Single Dominant Action) */}
-        <section className="widget-card sh-bento-cell sh-bento-focus nx-spotlight" data-testid="bento-focus" aria-label="Việc ưu tiên ngay lúc này">
-          <div className="nx-spotlight-body">
-            <span className="nx-spotlight-kicker">{spotlight.kicker}</span>
-            <h2 className="nx-spotlight-title">{spotlight.title}</h2>
-            <span className="nx-spotlight-meta">{spotlight.meta}</span>
-          </div>
-          <button type="button" className="btn primary" disabled={busy} onClick={spotlight.onAction}>
-            {spotlight.cta} <ArrowRight size={15} aria-hidden="true" />
-          </button>
-        </section>
-
-        {/* Zone 2: Unified Single-Container 4-Column Hairline KPI Strip */}
-        <section className="sh-kpi-strip" aria-label="Chỉ số học tập">
-          <div className="sh-kpi-cell" data-testid="bento-kpi-today">
-            <span className="nx-stats-label">Hôm nay</span>
-            <strong className="nx-stats-value mono-num">
-              {today.questions || 0}<small>/{today.goal || 10} câu</small>
-            </strong>
-            <div className="sh-kpi-meter" aria-hidden="true">
-              <span style={{ width: `${goalPercent}%` }} />
-            </div>
-            <span className="nx-stats-sub"><span className="mono-num">{goalPercent}%</span> mục tiêu ngày</span>
-          </div>
-
-          <div className="sh-kpi-cell" data-testid="bento-kpi-streak">
-            <span className="nx-stats-label">Chuỗi học</span>
-            <strong className="nx-stats-value mono-num">
-              {streak}<small>ngày</small>
-            </strong>
-            <span className="nx-stats-sub">Tuần này <span className="mono-num">{weeklyTotal}</span> câu</span>
-          </div>
-
-          <button type="button" className="sh-kpi-cell is-interactive" data-testid="bento-kpi-mistakes" onClick={() => go('/so-tay-loi-sai')}>
-            <span className="nx-stats-label">Câu sai đến hạn</span>
-            <strong className="nx-stats-value mono-num" style={{ color: dueCount > 0 ? 'var(--warn)' : 'var(--good)' }}>
-              {dueCount}
-            </strong>
-            <span className="nx-stats-sub">{dueCount > 0 ? 'Mở sổ lỗi sai →' : 'Không tồn đọng'}</span>
-          </button>
-
-          <button type="button" className="sh-kpi-cell is-interactive" data-testid="bento-kpi-recent" onClick={() => go('/ho-so')}>
-            <span className="nx-stats-label">Bài gần nhất</span>
-            <strong className="nx-stats-value mono-num" style={{ color: recent?.score10 != null ? scoreColor(recent.score10) : undefined }}>
-              {recent?.score10 != null ? fmtScore(recent.score10) : '—'}
-              {recent?.score10 != null && <small>/10</small>}
-            </strong>
-            <span className="nx-stats-sub">{recent ? recent.title : 'Xem kết quả →'}</span>
-          </button>
-        </section>
-
-        {feedback && (
-          <section className="widget-card sh-bento-cell sh-bento-feedback" aria-label="Lời phê của giáo viên">
-            <div className="nx-row-copy">
-              <div className="nx-row-title">{feedback.teacherStamp || 'Lời phê mới từ giáo viên'} · {feedback.title}</div>
-              {feedback.teacherFeedback && <div className="nx-row-sub">“{feedback.teacherFeedback}”</div>}
-            </div>
-            <a className="nx-row-action" href={`#/ket-qua/${feedback.id}`}>Xem lời phê <ArrowRight size={13} aria-hidden="true" /></a>
-          </section>
-        )}
-
-        {/* Left Bento Column: Active Assignments + Upcoming Tests (hugs content with zero void) */}
-        <div className="sh-bento-left-stack">
-          {/* Bento Cell 1: Active Assignments */}
-          <section
-            className="widget-card sh-bento-cell sh-bento-assignments"
-            data-testid="bento-active-assignments"
-            data-bento-cell="active-assignments"
-            aria-label="Active Assignments — Bài tập đang mở"
-          >
-            <div className="sh-bento-head">
-              <div className="sh-bento-title-wrap">
-                <h2>Bài tập trên lớp</h2>
-                <span className="sh-bento-count mono-num">{tab === 'todo' ? todoCount : done.length}</span>
-              </div>
-              <div className="nx-seg" role="tablist" aria-label="Lọc bài tập">
-                <button type="button" role="tab" aria-selected={tab === 'todo'} className={tab === 'todo' ? 'is-active' : ''} onClick={() => setTab('todo')}>
-                  Đang mở ({todoCount})
-                </button>
-                <button type="button" role="tab" aria-selected={tab === 'done'} className={tab === 'done' ? 'is-active' : ''} onClick={() => setTab('done')}>
-                  Đã nộp ({done.length})
-                </button>
-              </div>
-            </div>
-
-            {tab === 'todo' ? (
-              todoCount === 0 ? (
-                <div className="sh-bento-empty">
-                  <CircleCheck size={15} style={{ color: 'var(--good)', flexShrink: 0 }} aria-hidden="true" />
-                  <span>Đã hoàn thành hết bài tập đang mở.</span>
-                  <a className="nx-inline-link" href="#/luyen-tap">Mở kho đề →</a>
-                </div>
-              ) : (
-                <div className="nx-row-list">
-                  {practiceInProgress && (
-                    <div className="nx-row-item">
-                      <div className="nx-row-copy">
-                        <div className="nx-row-title">{practiceInProgress.title}</div>
-                        <div className="nx-row-sub">
-                          <span className="sh-inline-warn">Đang làm dở</span> · Tự luyện
-                        </div>
-                      </div>
-                      <button type="button" className="nx-row-action" disabled={busy} onClick={() => go(`/thi/${practiceInProgress.id}`)}>
-                        Làm tiếp <ArrowRight size={13} aria-hidden="true" />
-                      </button>
-                    </div>
-                  )}
-                  {open.map((a) => {
-                    const d = formatDeadlineInfo(a.close_at, Date.now(), fmtDateTime);
-                    return (
-                      <div key={a.id} className="nx-row-item">
-                        <div className="nx-row-copy">
-                          <div className="nx-row-title">{a.title}</div>
-                          <div className="nx-row-sub tabular-nums">
-                            <span className={d.tone === 'bad' ? 'sh-inline-bad' : d.tone === 'warn' ? 'sh-inline-warn' : undefined}>{d.label}</span>
-                            {' · '}
-                            <span>{a.mode === 'exam' ? `Thi ${a.duration_min || 45} phút` : 'Bài tập'}</span>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          className="nx-row-action"
-                          disabled={busy}
-                          onClick={() => (a.attempt_id ? go(`/thi/${a.attempt_id}`) : startAssignment(a.id))}
-                        >
-                          {a.state === 'doing' ? 'Làm tiếp' : 'Vào làm'} <ArrowRight size={13} aria-hidden="true" />
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )
-            ) : done.length === 0 ? (
-              <div className="sh-bento-empty">
-                <span>Chưa có bài nào đã nộp.</span>
-              </div>
-            ) : (
-              <div className="nx-row-list">
-                {done.slice(0, 5).map((a) => (
-                  <div key={a.id} className="nx-row-item">
-                    <div className="nx-row-copy">
-                      <div className="nx-row-title">{a.title}</div>
-                      <div className="nx-row-sub tabular-nums">Đã nộp{a.duration_min ? ` · ${a.duration_min} phút` : ''}</div>
-                    </div>
-                    {a.score10 != null && (
-                      <strong className="mono-num small" style={{ color: scoreColor(a.score10) }}>
-                        {fmtScore(a.score10)}
-                      </strong>
-                    )}
-                    <a className="nx-row-action" href={`#/ket-qua/${a.attempt_id}`}>Xem <ArrowRight size={13} aria-hidden="true" /></a>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-
-          {/* Bento Cell 3: Upcoming Tests */}
-          <section
-            className="widget-card sh-bento-cell sh-bento-tests"
-            data-testid="bento-upcoming-tests"
-            data-bento-cell="upcoming-tests"
-            aria-label="Upcoming Tests — Lịch kiểm tra sắp tới"
-          >
-            <div className="sh-bento-head">
-              <div className="sh-bento-title-wrap">
-                <h2>Lịch kiểm tra sắp tới</h2>
-                <span className="sh-bento-count mono-num">{upcomingTests.length}</span>
-              </div>
-            </div>
-
-            <div className="nx-row-list">
-              {upcomingTests.slice(0, 4).map((item) => (
-                <div key={item.id} className="nx-row-item">
-                  <div className="nx-row-copy">
-                    <div className="nx-row-title">{item.title}</div>
-                    <div className="nx-row-sub tabular-nums">
-                      <span className={item.tone === 'bad' ? 'sh-inline-bad' : item.tone === 'warn' ? 'sh-inline-warn' : undefined}>
-                        {item.scheduleLabel}
-                      </span>
-                      {' · '}
-                      <span>{item.metaLabel}</span>
-                    </div>
-                  </div>
-                  {item.kind === 'scheduled' ? (
-                    <span className="tiny muted sh-upcoming-tag">Sắp mở</span>
-                  ) : item.kind === 'timed-exam' && item.assignmentId ? (
-                    <button
-                      type="button"
-                      className="nx-row-action"
-                      disabled={busy}
-                      onClick={() => (item.attemptId ? go(`/thi/${item.attemptId}`) : startAssignment(item.assignmentId!))}
-                    >
-                      {item.state === 'doing' ? 'Thi tiếp' : 'Vào thi'} <ArrowRight size={13} aria-hidden="true" />
-                    </button>
-                  ) : (
-                    <button type="button" className="nx-row-action" disabled={busy} onClick={() => startMock()}>
-                      Thi thử <ArrowRight size={13} aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          </section>
-        </div>
-
-        {/* Bento Cell 2: Learning Progress (Includes compact daily practice suggestions) */}
-        <section
-          className="widget-card sh-bento-cell sh-bento-progress"
-          data-testid="bento-learning-progress"
-          data-bento-cell="learning-progress"
-          aria-label="Learning Progress — Tiến độ học tập"
-        >
-          <div className="sh-bento-head">
-            <div className="sh-bento-title-wrap">
-              <h2>Tiến độ học tập</h2>
-            </div>
-            <select
-              className="nx-select sh-target-select"
-              value={goal?.target ?? ''}
-              onChange={(e) => saveTarget(e.target.value)}
-              aria-label="Chọn mục tiêu điểm"
-            >
-              <option value="">Mục tiêu: Chưa đặt</option>
-              {BENTO_TARGET_OPTIONS.map((v) => (
-                <option key={v} value={v}>Mục tiêu {fmtScore(v)}</option>
-              ))}
-            </select>
-          </div>
-
-          <div className="sh-progress-summary">
-            {goal?.forecast ? (
-              <div className="sh-forecast-readout">
-                <span className="tiny muted">Dự báo điểm thi</span>
-                <div className="sh-forecast-nums">
-                  <strong className="mono-num" style={{ color: scoreColor(goal.forecast.score) }}>
-                    {fmtScore(goal.forecast.score)}
-                  </strong>
-                  <span className="tiny muted mono-num">
-                    ({fmtScore(goal.forecast.low)}–{fmtScore(goal.forecast.high)})
-                  </span>
-                </div>
-              </div>
-            ) : (
-              <div className="small muted">Hoàn thành thêm 2 bài từ 10 câu để mở dự báo điểm tự động.</div>
-            )}
-          </div>
-
-          {goal?.week && (
-            <div className="sh-week-block">
-              <div className="sh-week-head">
-                <span className="tiny muted">Nhịp học 7 ngày qua</span>
-                <span className="tiny muted tabular-nums">{weeklyTotal} câu</span>
-              </div>
-              <div className="su-week sh-bento-week" aria-label="Số câu đã làm 7 ngày qua">
-                {goal.week.map((d) => {
-                  const h = Math.min(1, d.questions / (goal.dailyGoal || 10));
-                  const wd = BENTO_WEEKDAY[new Date(`${d.day}T12:00:00+07:00`).getDay()];
-                  return (
-                    <div key={d.day} className="su-week-day" title={`${d.day}: ${d.questions} câu`}>
-                      <div className="su-week-bar">
-                        <span
-                          className={d.questions > 0 ? 'has-activity' : 'is-zero'}
-                          style={{
-                            height: d.questions > 0 ? `${Math.max(18, Math.round(h * 100))}%` : '4px',
-                            background: d.questions > 0 ? (h >= 1 ? 'var(--good)' : 'var(--primary)') : undefined,
-                          }}
-                        />
-                      </div>
-                      <small className="tabular-nums">{wd}</small>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {(goal?.gainTopics?.length ?? 0) > 0 && (
-            <div className="sh-topics-block">
-              <div className="sh-section-label">Chuyên đề cần củng cố</div>
-              <div className="nx-row-list">
-                {goal!.gainTopics.slice(0, 3).map((t) => {
-                  const pct = Math.round(t.mastery * 100);
-                  return (
-                    <div key={t.topic} className="nx-row-item sh-topic-item">
-                      <div className="nx-row-copy">
-                        <div className="sh-topic-line">
-                          <span className="nx-row-title">{t.name}</span>
-                          <span className="tiny muted mono-num">{pct}%</span>
-                        </div>
-                        <div className="sh-topic-bar" aria-hidden="true">
-                          <span style={{ width: `${Math.max(4, pct)}%` }} />
-                        </div>
-                      </div>
-                      <button type="button" className="nx-row-action" disabled={busy} onClick={() => startTopicPractice(t.topic, t.name)}>
-                        Luyện <ArrowRight size={12} aria-hidden="true" />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {goal && goal.plan.length > 0 && (
-            <div className="sh-topics-block" data-testid="bento-quick-plan">
-              <div className="sh-section-label">Gợi ý hôm nay</div>
-              <div className="nx-row-list">
-                {goal.plan.slice(0, 2).map((p, i) => (
-                  <div key={i} className="nx-row-item">
-                    <span className="nx-row-title" style={{ textDecoration: p.done ? 'line-through' : undefined, opacity: p.done ? 0.55 : 1 }}>
-                      {p.label}
-                    </span>
-                    {p.kind === 'review' && (
-                      <button type="button" className="nx-row-action" disabled={busy} onClick={() => startReview(p.count)}>
-                        Ôn ngay <ArrowRight size={12} aria-hidden="true" />
-                      </button>
-                    )}
-                    {p.kind === 'topic' && p.topic && (
-                      <button type="button" className="nx-row-action" disabled={busy} onClick={() => startTopicPractice(p.topic!, p.label)}>
-                        Luyện <ArrowRight size={12} aria-hidden="true" />
-                      </button>
-                    )}
-                    {p.kind === 'daily' && !p.done && (
-                      <button type="button" className="nx-row-action" onClick={() => go('/luyen-vo-han')}>
-                        Làm tiếp <ArrowRight size={12} aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <div className="sh-bento-foot">
-            <span className="tiny muted">Bản đồ năng lực &amp; lịch sử</span>
-            <a className="nx-inline-link" href="#/ho-so">
-              Xem kết quả <ArrowRight size={13} aria-hidden="true" />
-            </a>
-          </div>
-        </section>
-      </div>
-    </div>
-  );
-}
-
 export function App() {
   const [meta, setMeta] = useState<Meta | null>(null);
   const [user, setUser] = useState<User | null | undefined>(undefined);
@@ -647,6 +136,7 @@ export function App() {
   };
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
+    document.documentElement.classList.toggle('dark', theme === 'dark');
     try {
       localStorage.setItem('smartexam_theme', theme);
     } catch {}
@@ -727,15 +217,11 @@ export function App() {
 
   const routes = buildRoutes(user.role, logout);
   let page: JSX.Element | null = null;
-  if (user.role === 'student' && (path === '/' || path === '')) {
-    page = <StudentBentoDashboard />;
-  } else {
-    for (const [pat, render] of routes) {
-      const m = matchRoute(pat, path);
-      if (m) {
-        page = render(m);
-        break;
-      }
+  for (const [pat, render] of routes) {
+    const m = matchRoute(pat, path);
+    if (m) {
+      page = render(m);
+      break;
     }
   }
 
@@ -763,9 +249,9 @@ export function App() {
     '/thu-vien', '/kho-de', '/de-thi', '/tai-lieu', '/ra-de', '/soan-de', '/de-thi-moi', '/dao-de', '/tron-de',
   ]);
 
-  // Student 5 pillars: Trang chủ · Tự học · Luyện đề · Lớp học · Kết quả
+  // Student 5 pillars: Trang chủ · Chuyên đề · Luyện đề · Lớp học · Lịch sử
   const isStudentLearnActive = pathMatchesAny(path, [
-    '/tu-hoc', '/ban-do-tri-thuc', '/mon-hoc', '/hoc-phan', '/on-tap', '/chuyen-de',
+    '/chuyen-de', '/tu-hoc', '/ban-do-tri-thuc', '/mon-hoc', '/hoc-phan', '/on-tap',
     '/luyen-vo-han', '/nhiem-vu', '/so-tay-loi-sai', '/loi-sai', '/ghi-chu', '/ngan-hang',
   ]);
   const isStudentExamsActive = pathMatchesAny(path, ['/luyen-tap', '/de-thi', '/kho-de', '/thu-vien', '/phong-thi']);
@@ -773,16 +259,16 @@ export function App() {
     '/lop-hoc', '/lop', '/danh-sach-lop', '/tat-ca-lop', '/bai-giao', '/bai-tap',
     '/lich-thi', '/thong-bao',
   ]);
-  const isStudentResultsActive = pathMatchesAny(path, ['/ho-so', '/ket-qua', '/tien-bo', '/khieu-nai']);
+  const isStudentHistoryActive = pathMatchesAny(path, ['/lich-su', '/ho-so', '/ket-qua', '/tien-bo', '/khieu-nai']);
 
   const primaryNavItems =
     user.role === 'student'
       ? [
           { path: '/', label: 'Trang chủ', icon: Home, active: isHomeActive },
-          { path: '/tu-hoc', label: 'Tự học', icon: BookOpen, active: isStudentLearnActive },
+          { path: '/chuyen-de', label: 'Chuyên đề', icon: LibraryBig, active: isStudentLearnActive },
           { path: '/luyen-tap', label: 'Luyện đề', icon: ClipboardList, active: isStudentExamsActive },
           { path: '/lop-hoc', label: 'Lớp học', icon: GraduationCap, active: isStudentClassesActive },
-          { path: '/ho-so', label: 'Kết quả', icon: BarChart3, active: isStudentResultsActive },
+          { path: '/lich-su', label: 'Lịch sử', icon: History, active: isStudentHistoryActive },
         ]
       : user.role === 'admin'
       ? [
@@ -806,24 +292,6 @@ export function App() {
         ]
       : [];
 
-  const currentCrumb = (() => {
-    const matchedPrimary = primaryNavItems.find((i) => i.active);
-    const matchedSecondary = secondaryNavItems.find((i) => i.active);
-    if (pathMatchesAny(path, ['/tai-khoan'])) return 'Tài khoản';
-    if (user.role === 'student') {
-      if (pathMatchesAny(path, ['/luyen-vo-han'])) return 'Tự học · Luyện nhanh';
-      if (pathMatchesAny(path, ['/so-tay-loi-sai', '/loi-sai'])) return 'Tự học · Sổ lỗi sai';
-    }
-    if (user.role === 'admin') {
-      if (pathMatchesAny(path, ['/nhap-de'])) return 'Ngân hàng · Nhập đề';
-      if (pathMatchesAny(path, ['/do-phu'])) return 'Ngân hàng · Độ phủ';
-      if (pathMatchesAny(path, ['/can-sua'])) return 'Ngân hàng · Cần sửa';
-    }
-    if (matchedSecondary) return matchedSecondary.label;
-    if (matchedPrimary) return matchedPrimary.label;
-    return 'Tổng quan';
-  })();
-
   const utilitySubItems: SubItem[] = [
     { path: '/tai-khoan', label: 'Hồ sơ & Tài khoản', icon: UserIcon },
     ...(user.role === 'admin'
@@ -838,7 +306,6 @@ export function App() {
           { path: '/cham-phieu', label: 'Chấm phiếu OMR', icon: ClipboardList },
         ]
       : [
-          { path: '/so-tay-loi-sai', label: 'Sổ lỗi sai', icon: BookOpen },
           { path: '/khieu-nai', label: 'Khiếu nại điểm', icon: ListChecks },
         ]),
     {
@@ -1000,6 +467,11 @@ export function App() {
 
             {/* Ultra-clean single-row Sidebar Footer: Account Trigger only */}
             <div className="sidebar-footer-group">
+              {user.role === 'teacher' && !sidebarCollapsed && (
+                <div style={{ padding: '0 4px 6px' }}>
+                  <TeacherNotifications variant="cockpit" />
+                </div>
+              )}
               <div className="nav-item-group">
                 <button
                   type="button"
@@ -1031,44 +503,12 @@ export function App() {
           </aside>
         )}
 
-        {/* MAIN WORKSPACE WITH CRISP CONTEXTUAL DESKTOP TOPBAR */}
+        {/* MAIN WORKSPACE (Zero Desktop Topbar — Clean Full-Height Canvas) */}
         <main
           className={`main${hideChrome ? '' : ' workspace-main'}${classScreen ? ' class-management-main' : ''}`}
           id="main-content"
           tabIndex={-1}
         >
-          {/* Contextual 48px Desktop Topbar (Breadcrumb + Command Search + Theme + Notifications) */}
-          {!hideChrome && (
-            <header className="nx-desktop-bar" aria-label="Thanh công cụ không gian làm việc">
-              <div className="nx-breadcrumb">
-                <a href="#/" className="nx-breadcrumb-root">SmartExam</a>
-                <span className="nx-breadcrumb-sep" aria-hidden="true">/</span>
-                <span className="nx-breadcrumb-curr">{currentCrumb}</span>
-              </div>
-              <div className="nx-desktop-bar-actions">
-                <button
-                  type="button"
-                  className="nx-cmd-trigger"
-                  onClick={() => setQuickSearchOpen(true)}
-                  aria-label="Mở tìm kiếm nhanh"
-                >
-                  <Search size={13} aria-hidden="true" />
-                  <span>Tìm nhanh…</span>
-                  <kbd>⌘K</kbd>
-                </button>
-                {user.role === 'teacher' && <TeacherNotifications variant="cockpit" />}
-                <button
-                  type="button"
-                  className="se-icon-btn"
-                  onClick={toggleTheme}
-                  title={theme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
-                  aria-label={theme === 'dark' ? 'Chế độ sáng' : 'Chế độ tối'}
-                >
-                  {theme === 'dark' ? <Sun size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}
-                </button>
-              </div>
-            </header>
-          )}
 
           {/* Focus Mode Exit Bar for A4 Exam Studio */}
           {inAuthorFocus && (

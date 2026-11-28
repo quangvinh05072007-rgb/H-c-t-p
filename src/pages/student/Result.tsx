@@ -1,68 +1,63 @@
 import { useState } from 'react';
-import { ArrowLeft, CheckCircle2, CircleAlert, Dumbbell, Eye, Lightbulb, LineChart, Lock, Target, Timer, TrendingDown, TrendingUp, TriangleAlert } from 'lucide-react';
-import { get, post } from '../../api';
-import { Bar, ErrorBox, ErrorTypeBadge, fmtDateTime, fmtScore, go, Loading, pct, scoreColor, useApp, useAsync } from '../../ui/kit';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Download,
+  Eye,
+  Loader2,
+  Lock,
+  MessageSquareWarning,
+  RotateCcw,
+  Timer,
+  TrendingDown,
+  TrendingUp,
+} from 'lucide-react';
+import { download, get, post } from '../../api';
+import { Bar, ErrorBox, ErrorTypeBadge, fmtDateTime, fmtScore, go, Loading, Modal, pct, useApp, useAsync } from '../../ui/kit';
 import { QuestionView } from '../../ui/Question';
+import { formatHistoryDuration } from '../../utils/historyHelpers';
+
+const PART_NAMES: Record<'I' | 'II' | 'III', string> = {
+  I: 'Phần I: Trắc nghiệm nhiều lựa chọn',
+  II: 'Phần II: Trắc nghiệm đúng/sai',
+  III: 'Phần III: Trả lời ngắn',
+};
+
+const APPEAL_STATUS_LABEL: Record<string, { label: string; cls: string }> = {
+  open: { label: 'Chờ xử lý', cls: 'amber' },
+  accepted: { label: 'Đã giải quyết · Chấp nhận', cls: 'green' },
+  rejected: { label: 'Đã phản hồi · Không chấp nhận', cls: 'red' },
+};
 
 export function AttemptReview({ data, showAll = false, onAppeal }: { data: any; showAll?: boolean; onAppeal?: (qid: number) => void }) {
-  const { toast } = useApp();
   const [filter, setFilter] = useState<'wrong' | 'all'>(showAll ? 'all' : 'wrong');
-  const [editingNoteQid, setEditingNoteQid] = useState<number | null>(null);
-  const [draftNote, setDraftNote] = useState<string>('');
-  const [savedNotes, setSavedNotes] = useState<Record<number, string>>({});
-  const [savingNote, setSavingNote] = useState<boolean>(false);
 
   const r = data.result;
   const byQ = Object.fromEntries((r?.items ?? []).map((x: any) => [x.qid, x]));
   const list = data.items.filter((it: any) => filter === 'all' || !byQ[it.qid]?.grade?.correct);
 
-  const handleSaveNote = async (qid: number) => {
-    setSavingNote(true);
-    try {
-      await post('/api/student/mistakes/note', {
-        qid,
-        note: draftNote,
-        tag: 'important',
-      });
-      setSavedNotes((prev) => ({ ...prev, [qid]: draftNote.trim() }));
-      setEditingNoteQid(null);
-      toast('Đã lưu ghi chú lỗi sai vào Sổ tay cá nhân!');
-    } catch (e: any) {
-      toast(e.message || 'Không thể lưu ghi chú.');
-    } finally {
-      setSavingNote(false);
-    }
-  };
-
   return (
     <div className="card">
       <div className="card-head">
         <div>
-          <h2>Xem lại từng câu & Ghi chú lỗi sai</h2>
+          <h2>Xem lại từng câu</h2>
           <p className="tiny muted" style={{ margin: '2px 0 0' }}>
-            Bấm "Lưu Note vào Sổ tay" ở bất kỳ câu nào để hệ thống nhắc lại trước kỳ thi tiếp theo.
+            Đối chiếu câu trả lời của em với đáp án và lời giải trong bài làm này.
           </p>
         </div>
-        <div className="row" style={{ gap: 8 }}>
-          <a className="btn sm" href="#/so-tay-loi-sai">
-            Mở Sổ tay lỗi sai & Note →
-          </a>
-          <div className="seg">
-            <button className={filter === 'wrong' ? 'on' : ''} onClick={() => setFilter('wrong')}>
-              Câu chưa đúng
-            </button>
-            <button className={filter === 'all' ? 'on' : ''} onClick={() => setFilter('all')}>
-              Tất cả
-            </button>
-          </div>
+        <div className="seg">
+          <button type="button" className={filter === 'wrong' ? 'on' : ''} onClick={() => setFilter('wrong')}>
+            Câu chưa đúng
+          </button>
+          <button type="button" className={filter === 'all' ? 'on' : ''} onClick={() => setFilter('all')}>
+            Tất cả
+          </button>
         </div>
       </div>
-      {list.length === 0 && <div className="empty">Không có câu sai. Tuyệt vời!</div>}
+      {list.length === 0 && <div className="empty">Không có câu sai trong bài này.</div>}
       <div className="stack">
         {list.map((it: any) => {
           const x = byQ[it.qid];
-          const isEditing = editingNoteQid === it.qid;
-          const savedNote = savedNotes[it.qid];
           return (
             <div key={it.qid} className="card flat">
               <QuestionView
@@ -80,81 +75,12 @@ export function AttemptReview({ data, showAll = false, onAppeal }: { data: any; 
                     : null
                 }
               />
-
-              {savedNote && !isEditing && (
-                <div
-                  style={{
-                    marginTop: 10,
-                    padding: '10px 14px',
-                    borderRadius: 8,
-                    background: '#fffbeb',
-                    border: '1px solid #fde68a',
-                    fontSize: 13,
-                    color: '#92400e',
-                  }}
-                >
-                  <strong>Note đã lưu vào Sổ tay: </strong>“{savedNote}”
-                </div>
-              )}
-
-              {isEditing ? (
-                <div
-                  style={{
-                    marginTop: 10,
-                    padding: '12px 14px',
-                    borderRadius: 8,
-                    background: '#f8fafc',
-                    border: '1px solid #cbd5e1',
-                  }}
-                >
-                  <div style={{ fontSize: 12.5, fontWeight: 700, color: '#0f172a', marginBottom: 6 }}>
-                    Viết ghi chú rút kinh nghiệm cho câu hỏi này:
-                  </div>
-                  <textarea
-                    className="input"
-                    rows={2}
-                    placeholder="Ví dụ: Cẩn thận đổi đơn vị hoặc điều kiện xác định của hàm số..."
-                    value={draftNote}
-                    onChange={(e) => setDraftNote(e.target.value)}
-                    style={{ width: '100%', fontSize: 13, marginBottom: 8 }}
-                  />
-                  <div className="row end" style={{ gap: 8 }}>
-                    <button
-                      type="button"
-                      className="btn sm"
-                      onClick={() => setEditingNoteQid(null)}
-                      disabled={savingNote}
-                    >
-                      Hủy
-                    </button>
-                    <button
-                      type="button"
-                      className="btn sm primary"
-                      onClick={() => handleSaveNote(it.qid)}
-                      disabled={savingNote}
-                    >
-                      {savingNote ? 'Đang lưu…' : 'Lưu vào Sổ tay lỗi sai'}
-                    </button>
-                  </div>
-                </div>
-              ) : (
+              {onAppeal && (
                 <div className="row mt" style={{ gap: 8 }}>
-                  <button
-                    type="button"
-                    className="btn sm"
-                    onClick={() => {
-                      setEditingNoteQid(it.qid);
-                      setDraftNote(savedNote || '');
-                    }}
-                    style={{ borderColor: '#fecaca', color: '#b91c1c', fontWeight: 600 }}
-                  >
-                    {savedNote ? '✎ Sửa Note lỗi sai' : '+ Lưu Note lỗi sai vào Sổ tay'}
+                  <button type="button" className="btn ghost sm" onClick={() => onAppeal(it.qid)}>
+                    <MessageSquareWarning size={14} aria-hidden="true" />
+                    <span>Khiếu nại câu này</span>
                   </button>
-                  {onAppeal && (
-                    <button className="btn ghost sm" onClick={() => onAppeal(it.qid)}>
-                      Em muốn khiếu nại câu này
-                    </button>
-                  )}
                 </div>
               )}
             </div>
@@ -178,8 +104,8 @@ export function ResultSummary({ data }: { data: any }) {
           r.byPart?.[p]?.max ? (
             <div key={p} className="mb">
               <div className="row between small">
-                <span>Phần {p}</span>
-                <b>
+                <span>{PART_NAMES[p]}</span>
+                <b className="tabular-nums">
                   {fmtScore(r.byPart[p].points)} / {fmtScore(r.byPart[p].max)}
                 </b>
               </div>
@@ -192,14 +118,14 @@ export function ResultSummary({ data }: { data: any }) {
           <div key={t.topic} className="mb">
             <div className="row between small">
               <span>{t.name}</span>
-              <span className="muted">{pct(t.ratio)}</span>
+              <span className="muted tabular-nums">{pct(t.ratio)}</span>
             </div>
             <Bar value={t.ratio} />
           </div>
         ))}
       </div>
       <div className="card">
-        <h2>Em hay sai kiểu gì?</h2>
+        <h2>Kiểu lỗi ghi nhận</h2>
         {errs.length === 0 ? (
           <p className="muted">Không có lỗi sai nào được ghi nhận.</p>
         ) : (
@@ -222,7 +148,7 @@ export function ResultSummary({ data }: { data: any }) {
         )}
         {r.dominantError && (
           <div className="alert info mt small">
-            <b>Việc nên làm:</b> {meta.errorTypes[r.dominantError]?.action}.
+            <b>Gợi ý:</b> {meta.errorTypes[r.dominantError]?.action}.
           </div>
         )}
       </div>
@@ -230,87 +156,12 @@ export function ResultSummary({ data }: { data: any }) {
   );
 }
 
-/** Đổi số giây sang "1 phút 20 giây" ngắn gọn. */
-function fmtDuration(sec: number) {
+function fmtDurationSec(sec: number) {
   const s = Math.max(0, Math.round(sec));
   if (s < 60) return `${s} giây`;
   const m = Math.floor(s / 60);
   const r = s % 60;
   return r ? `${m} phút ${r} giây` : `${m} phút`;
-}
-
-/**
- * Phân tích thời gian từng câu (từ dữ liệu phòng thi đã ghi): tổng thời gian, trung bình,
- * câu tốn thời gian nhất và câu "đúng nhưng chậm" (lâu hơn gấp đôi trung vị).
- */
-function timeAnalysis(data: any) {
-  const times: Record<string, number> = data.times ?? {};
-  const byQ = Object.fromEntries((data.result?.items ?? []).map((x: any) => [x.qid, x]));
-  const rows = (data.items ?? [])
-    .map((it: any, idx: number) => ({
-      idx,
-      label: it.no ? `Câu ${it.no} · P.${({ mcq: 'I', tf: 'II', short: 'III' } as Record<string, string>)[it.type] ?? ''}` : `Câu ${idx + 1}`,
-      qid: it.qid,
-      sec: Number(times[it.qid] ?? 0),
-      correct: byQ[it.qid]?.grade ? Boolean(byQ[it.qid].grade.correct) : null,
-      blank: byQ[it.qid]?.diagnosis?.kind === 'blank',
-    }))
-    .filter((r: any) => r.sec > 0);
-  if (rows.length < 3) return null;
-  const total = rows.reduce((a: number, r: any) => a + r.sec, 0);
-  const sorted = [...rows].map((r: any) => r.sec).sort((a, b) => a - b);
-  const median = sorted[Math.floor(sorted.length / 2)];
-  const slowest = [...rows].sort((a: any, b: any) => b.sec - a.sec).slice(0, 3);
-  const slowRight = rows.filter((r: any) => r.correct === true && r.sec > Math.max(60, median * 2));
-  const maxSec = slowest[0]?.sec || 1;
-  return { total, avg: total / rows.length, median, slowest, slowRight, maxSec, count: rows.length };
-}
-
-type Note = { tone: 'bad' | 'warn' | 'good' | 'info'; title: string; body: string; action?: { label: string; run: () => void } };
-
-/** Rút ra tối đa 3 điều cần chú ý nhất của bài (theo quy tắc, không dùng AI). */
-function buildNotes(data: any, meta: any, ta: ReturnType<typeof timeAnalysis>, onPractice: (topics?: string[]) => void): Note[] {
-  const r = data.result;
-  const items = r.items ?? [];
-  const notes: Note[] = [];
-  const topics = [...(r.topics ?? [])].sort((a: any, b: any) => a.ratio - b.ratio);
-  const weakest = topics.find((t: any) => t.ratio < 0.75);
-  if (weakest) {
-    notes.push({
-      tone: weakest.ratio < 0.5 ? 'bad' : 'warn',
-      title: `${weakest.name}: mới đúng ${Math.round(weakest.ratio * 100)}%`,
-      body: 'Đây là chuyên đề kéo điểm xuống nhiều nhất trong bài này.',
-      action: { label: 'Luyện chuyên đề này', run: () => onPractice([weakest.topic]) },
-    });
-  }
-  const errs = Object.entries(r.errorCount ?? {}).filter(([, n]) => (n as number) > 0).sort((a, b) => (b[1] as number) - (a[1] as number)) as [string, number][];
-  if (errs.length && errs[0][1] >= 2) {
-    const [k, n] = errs[0];
-    notes.push({ tone: 'warn', title: `Hay sai kiểu "${meta.errorTypes[k]?.label ?? k}" (${n} câu)`, body: meta.errorTypes[k]?.action ? `${meta.errorTypes[k].action}.` : meta.errorTypes[k]?.hint ?? '' });
-  }
-  const blanks = items.filter((x: any) => x.diagnosis?.kind === 'blank').length;
-  if (blanks > 0) {
-    notes.push({ tone: 'warn', title: `Bỏ trống ${blanks} câu`, body: 'Đề không trừ điểm câu sai. Còn thời gian thì đừng để trống, hãy chọn hoặc điền đáp án hợp lý nhất.' });
-  }
-  const parts = (['I', 'II', 'III'] as const)
-    .map((p) => ({ p, ...(r.byPart?.[p] ?? {}) }))
-    .filter((x: any) => x.max)
-    .map((x: any) => ({ ...x, ratio: x.points / x.max }))
-    .sort((a: any, b: any) => a.ratio - b.ratio);
-  if (parts.length > 1 && parts[0].ratio < 0.5) {
-    const name = { I: 'trắc nghiệm', II: 'đúng/sai', III: 'trả lời ngắn' }[parts[0].p as 'I' | 'II' | 'III'];
-    notes.push({ tone: 'bad', title: `Phần ${parts[0].p} (${name}) mới đạt ${fmtScore(parts[0].points)}/${fmtScore(parts[0].max)} điểm`, body: parts[0].p === 'II' ? 'Ở phần đúng/sai, đúng 3/4 ý chỉ được 0,5 điểm: soát kỹ từng ý.' : 'Phần này đang thấp hơn hẳn các phần khác.' });
-  }
-  if (ta?.slowRight?.length) {
-    notes.push({ tone: 'info', title: `Đúng nhưng còn chậm: ${ta.slowRight.map((q: any) => q.label).join(', ')}`, body: 'Làm được nhưng mất hơn gấp đôi thời gian bình thường. Luyện thêm dạng này cho nhanh tay.' });
-  }
-  if (data.previous && data.previous.score10 !== null) {
-    const d = r.score10 - data.previous.score10;
-    if (d >= 0.25) notes.push({ tone: 'good', title: `Tăng ${fmtScore(d)} điểm so với lần trước`, body: 'Giữ nhịp ôn như vừa rồi.' });
-    else if (d <= -0.25) notes.push({ tone: 'bad', title: `Giảm ${fmtScore(-d)} điểm so với lần trước`, body: 'Xem lại các câu sai mới để biết vì sao.' });
-  }
-  if (!notes.length) notes.push({ tone: 'good', title: 'Bài làm rất tốt', body: 'Không có điểm yếu rõ rệt. Thử một đề khó hơn hoặc thi thật có tính giờ.' });
-  return notes.slice(0, 3);
 }
 
 function verdict(score: number) {
@@ -334,39 +185,102 @@ export function ResultPage({
   onBack?: () => void;
   onViewAnswers?: () => void;
 }) {
-  const { toast, meta } = useApp();
-  const { data, error, loading, reload } = useAsync(() => get(`/api/attempts/${attemptId}/result`), [attemptId]);
-  const [starting, setStarting] = useState(false);
-  const handleBack = () => (onBack ? onBack() : go('/ho-so'));
-  const resolvedBackLabel = backLabel ?? 'Kết quả';
+  const { toast } = useApp();
+  const { data, error, loading, reload } = useAsync(() => get<any>(`/api/attempts/${attemptId}/result`), [attemptId]);
+  const [retaking, setRetaking] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [appealOpen, setAppealOpen] = useState(false);
+  const [appealReason, setAppealReason] = useState('');
+  const [submittingAppeal, setSubmittingAppeal] = useState(false);
+
+  const handleBack = () => (onBack ? onBack() : go('/lich-su'));
+  const resolvedBackLabel = backLabel ?? 'Lịch sử';
   const handleViewAnswers = () => (onViewAnswers ? onViewAnswers() : go(`/ket-qua/${attemptId}/dap-an`));
 
-  if (loading) return <Loading />;
-  if (error) return <ErrorBox error={error} onRetry={reload} />;
-  const total = data.items?.length ?? 0;
-  const answeredCount = data.answeredCount ?? Object.values(data.responses ?? {}).filter((v: any) => v !== null && v !== undefined && v !== '').length;
-  const scoreVisible = data.scoreVisible !== undefined ? Boolean(data.scoreVisible) : Boolean(data.result);
-  const answersVisible = data.answersVisible !== undefined ? Boolean(data.answersVisible) : Boolean(data.result?.items?.length || data.kind === 'practice');
-  const releaseLabel = data.releaseAt ? fmtDateTime(data.releaseAt) : 'khi giáo viên công bố';
+  const handleRetake = async () => {
+    setRetaking(true);
+    try {
+      const next = await post<{ id: number }>(`/api/attempts/${attemptId}/retake`);
+      go(`/thi/${next.id}`);
+    } catch (e: any) {
+      toast(e?.message || 'Không thể bắt đầu làm lại đề này.');
+      setRetaking(false);
+    }
+  };
 
-  // Bài đã nộp nhưng điểm còn ẩn
+  const handleDownloadPdf = async () => {
+    if (downloadingPdf) return;
+    setDownloadingPdf(true);
+    try {
+      const fallback = `de-thi-${attemptId}${data?.variantCode ? `-ma-${data.variantCode}` : ''}.pdf`;
+      await download(`/api/attempts/${attemptId}/pdf`, fallback);
+    } catch (e: any) {
+      toast(e?.message || 'Không thể tải đề PDF. Vui lòng thử lại.');
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
+  const handleSubmitAppeal = async () => {
+    if (appealReason.trim().length < 10) {
+      toast('Vui lòng nhập lý do khiếu nại ít nhất 10 ký tự.');
+      return;
+    }
+    setSubmittingAppeal(true);
+    try {
+      await post(`/api/attempts/${attemptId}/appeals`, { reason: appealReason.trim() });
+      toast('Đã gửi khiếu nại. Giáo viên sẽ xem xét và phản hồi em.');
+      setAppealOpen(false);
+      setAppealReason('');
+      reload();
+    } catch (e: any) {
+      toast(e?.message || 'Không thể gửi khiếu nại.');
+    } finally {
+      setSubmittingAppeal(false);
+    }
+  };
+
+  if (loading) return <Loading text="Đang tải kết quả bài làm…" />;
+  if (error || !data) return <ErrorBox error={error ?? 'Không tải được kết quả bài làm.'} onRetry={reload} />;
+
+  const total = data.items?.length ?? 0;
+  const answeredCount =
+    data.answeredCount ??
+    Object.values(data.responses ?? {}).filter((v: any) => v !== null && v !== undefined && v !== '').length;
+  const scoreVisible = data.scoreVisible !== undefined ? Boolean(data.scoreVisible) : Boolean(data.result);
+  const answersVisible =
+    data.answersVisible !== undefined
+      ? Boolean(data.answersVisible)
+      : Boolean(data.result?.items?.length || data.kind === 'practice');
+  const releaseLabel = data.releaseAt ? fmtDateTime(data.releaseAt) : 'khi giáo viên công bố';
+  const durationLabel = formatHistoryDuration(data.durationMin);
+  const categoryLabel =
+    data.categoryLabel ||
+    (data.kind === 'assignment' ? 'Bài trên lớp' : data.mode === 'mock' || data.mode === 'timed' ? 'Luyện đề' : 'Chuyên đề');
+
+  // Bài đã nộp nhưng điểm chưa công bố
   if (!scoreVisible || !data.result) {
     return (
       <div className="su-page" style={{ maxWidth: 720, ...(embedded ? { margin: '0 auto', padding: '28px 20px 48px' } : {}) }}>
         <section className="su-card" style={{ textAlign: 'center', padding: 28 }}>
           <CheckCircle2 size={36} color="var(--good)" aria-hidden="true" />
-          <div className="su-row-meta" style={{ justifyContent: 'center', marginTop: 8 }}>{data.title}</div>
-          <h1 style={{ margin: '6px 0', fontSize: 22 }}>{data.status === 'auto_submitted' ? 'Hết giờ, đã ghi nhận bài làm' : 'Đã nộp bài'}</h1>
-          <p className="su-sub" style={{ margin: '0 auto 14px', maxWidth: 440 }}>
-            Điểm và đáp án sẽ mở {releaseLabel}, để công bằng với các bạn còn đang làm.
+          <div className="su-row-meta" style={{ justifyContent: 'center', marginTop: 8 }}>
+            {categoryLabel}
+            {data.className ? ` · Lớp ${data.className}` : ''}
+          </div>
+          <h1 style={{ margin: '6px 0', fontSize: 22 }}>{data.title}</h1>
+          <p className="su-sub" style={{ margin: '0 auto 14px', maxWidth: 460 }}>
+            {data.status === 'auto_submitted' ? 'Hết giờ, hệ thống đã tự động ghi nhận bài làm. ' : 'Đã ghi nhận bài nộp. '}
+            Điểm và đáp án sẽ mở {releaseLabel}.
           </p>
           <div className="su-stats" style={{ justifyContent: 'center' }}>
-            <span className="su-stat">Đã trả lời <b>{answeredCount}/{total}</b></span>
-            <span className="su-stat">Nộp lúc <b style={{ fontSize: 13 }}>{data.submittedAt ? fmtDateTime(data.submittedAt) : 'vừa xong'}</b></span>
+            <span className="su-stat">Đã trả lời <b className="tabular-nums">{answeredCount}/{total}</b></span>
+            <span className="su-stat">Nộp lúc <b style={{ fontSize: 13 }} className="tabular-nums">{data.submittedAt ? fmtDateTime(data.submittedAt) : 'vừa xong'}</b></span>
+            {durationLabel && <span className="su-stat">Thời gian <b className="tabular-nums">{durationLabel}</b></span>}
           </div>
           <div className="su-actions" style={{ justifyContent: 'center', maxWidth: 360, margin: '16px auto 0' }}>
             <button type="button" className="btn primary" onClick={reload}>Kiểm tra lại</button>
-            <button type="button" className="btn" onClick={handleBack}>{embedded ? resolvedBackLabel : 'Về Kết quả'}</button>
+            <button type="button" className="btn" onClick={handleBack}>{embedded ? resolvedBackLabel : 'Về Lịch sử'}</button>
           </div>
         </section>
       </div>
@@ -374,137 +288,191 @@ export function ResultPage({
   }
 
   const r = data.result;
-  const practice = async (topics?: string[]) => {
-    const weak = topics ?? (r.topics ?? []).filter((t: any) => t.ratio < 0.75).sort((a: any, b: any) => a.ratio - b.ratio).slice(0, 2).map((t: any) => t.topic);
-    setStarting(true);
-    try {
-      const a = await post('/api/practice/start', weak.length ? { mode: 'topic', topics: weak, count: 8 } : { mode: 'weak', count: 8 });
-      go(`/thi/${a.id}`);
-    } catch (e: any) {
-      toast(e.message);
-      setStarting(false);
-    }
-  };
   const rItems = r.items ?? [];
   const correctCount = rItems.filter((x: any) => x.grade?.correct).length;
   const blankCount = rItems.filter((x: any) => x.diagnosis?.kind === 'blank').length;
-  const wrongCount = rItems.length - correctCount - blankCount;
-  const errs = Object.entries(r.errorCount ?? {}).filter(([, n]) => (n as number) > 0).sort((a, b) => (b[1] as number) - (a[1] as number)) as [string, number][];
-  const ta = answersVisible ? timeAnalysis(data) : null;
-  const notes = buildNotes(data, meta, ta, practice);
-  const delta = data.previous?.score10 != null ? r.score10 - data.previous.score10 : null;
-  const target = data.targetScore as number | null;
+  const wrongCount = Math.max(0, rItems.length - correctCount - blankCount);
+  const delta = data.previous?.score10 != null ? Math.round((r.score10 - data.previous.score10) * 100) / 100 : null;
   const tone = r.score10 >= 8 ? 'good' : r.score10 >= 6.5 ? 'primary' : r.score10 >= 5 ? 'warn' : 'bad';
-  const modeLabel = data.mode === 'mock' ? 'Thi thử THPT' : data.mode === 'timed' ? 'Thi thật' : data.kind === 'practice' ? 'Luyện tập' : 'Bài được giao';
-  const NOTE_ICON = { bad: TriangleAlert, warn: CircleAlert, good: TrendingUp, info: Lightbulb } as const;
+  const activeParts = (['I', 'II', 'III'] as const).filter((p) => r.byPart?.[p]?.max);
+  const totalTimeSec = Object.values(data.times ?? {}).reduce((sum: number, v: any) => sum + (Number(v) > 0 ? Number(v) : 0), 0);
 
   return (
-    <div className="su-page" style={{ maxWidth: 980, ...(embedded ? { margin: '0 auto', padding: '24px 20px 56px' } : {}) }}>
-      <header className="su-head">
+    <div className="su-page rp3-page" style={{ maxWidth: 920, ...(embedded ? { margin: '0 auto', padding: '24px 20px 56px' } : {}) }}>
+      <header className="rp3-head">
         <div>
-          <button type="button" className="su-link" onClick={handleBack} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginBottom: 4 }}>
+          <button type="button" className="su-link" onClick={handleBack} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginBottom: 6 }}>
             <ArrowLeft size={14} aria-hidden="true" /> {resolvedBackLabel}
           </button>
           <h1>{data.title}</h1>
-          <p className="su-sub">
-            {modeLabel}
-            {data.status === 'auto_submitted' ? ' · hết giờ, tự nộp' : ''}
-            {data.submittedAt ? ` · ${fmtDateTime(data.submittedAt)}` : ''}
+          <p className="rp3-meta tabular-nums">
+            <span>{categoryLabel}</span>
+            {data.className && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>Lớp {data.className}</span>
+              </>
+            )}
+            {data.submittedAt && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>Nộp {fmtDateTime(data.submittedAt)}</span>
+              </>
+            )}
+            {durationLabel && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>Thời gian làm: {durationLabel}</span>
+              </>
+            )}
+            {data.variantCode && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>Mã đề {data.variantCode}</span>
+              </>
+            )}
+            {data.status === 'auto_submitted' && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>Tự nộp khi hết giờ</span>
+              </>
+            )}
           </p>
         </div>
       </header>
 
-      <section className={`rp-hero is-${tone}`} aria-label="Điểm bài làm">
+      {/* Kết quả chính & các hành động cốt lõi */}
+      <section className={`rp-hero is-${tone} rp3-hero`} aria-label="Tổng quan kết quả bài làm">
         <div className="rp-score">
-          <div className="rp-score-num">{fmtScore(r.score10)}<small>/10</small></div>
+          <div className="rp-score-num tabular-nums">
+            {fmtScore(r.score10)}
+            <small>/10</small>
+          </div>
           <div className="rp-verdict">{verdict(r.score10)}</div>
           <div className="rp-chips">
-            {delta !== null && Math.abs(delta) >= 0.01 && (
-              <span className={`rp-chip ${delta > 0 ? 'is-up' : 'is-down'}`}>
-                {delta > 0 ? <TrendingUp size={13} aria-hidden="true" /> : <TrendingDown size={13} aria-hidden="true" />}
-                {delta > 0 ? '+' : '−'}{fmtScore(Math.abs(delta))} so với lần trước
+            {data.totalAttempts > 1 && (
+              <span className="rp-chip tabular-nums">
+                Lần làm thứ {data.attemptNumber}/{data.totalAttempts}
               </span>
             )}
-            {target ? (
-              <span className="rp-chip">
-                <Target size={13} aria-hidden="true" />
-                {r.score10 >= target ? `Đạt mục tiêu ${fmtScore(target)}` : `Mục tiêu ${fmtScore(target)} · còn ${fmtScore(target - r.score10)}`}
+            {delta !== null && Math.abs(delta) >= 0.01 && (
+              <span className={`rp-chip ${delta > 0 ? 'is-up' : 'is-down'} tabular-nums`}>
+                {delta > 0 ? <TrendingUp size={13} aria-hidden="true" /> : <TrendingDown size={13} aria-hidden="true" />}
+                {delta > 0 ? '+' : '−'}
+                {fmtScore(Math.abs(delta))} so với lần trước ({fmtScore(data.previous.score10)})
               </span>
-            ) : null}
+            )}
           </div>
         </div>
+
         <div className="rp-body">
           {answersVisible ? (
             <div className="rp-counts">
-              <div className="is-good"><b>{correctCount}</b><span>đúng</span></div>
-              <div className="is-bad"><b>{wrongCount}</b><span>sai</span></div>
-              <div className="is-mute"><b>{blankCount}</b><span>bỏ trống</span></div>
+              <div className="is-good">
+                <b className="tabular-nums">{correctCount}</b>
+                <span>đúng</span>
+              </div>
+              <div className="is-bad">
+                <b className="tabular-nums">{wrongCount}</b>
+                <span>sai</span>
+              </div>
+              <div className="is-mute">
+                <b className="tabular-nums">{blankCount}</b>
+                <span>bỏ trống</span>
+              </div>
+              {totalTimeSec > 0 && (
+                <div>
+                  <b className="tabular-nums" style={{ fontSize: 16 }}>
+                    <Timer size={13} aria-hidden="true" style={{ verticalAlign: -1, marginRight: 3 }} />
+                    {fmtDurationSec(totalTimeSec)}
+                  </b>
+                  <span>thời lượng ghi nhận</span>
+                </div>
+              )}
             </div>
           ) : (
-            <div className="su-row-meta">Đáp án mở {releaseLabel}</div>
+            <div className="su-row-meta">Đáp án chi tiết sẽ mở {releaseLabel}.</div>
           )}
-          <div className="rp-parts">
-            {(['I', 'II', 'III'] as const).map((p) =>
-              r.byPart?.[p]?.max ? (
-                <div key={p} className="rp-part">
-                  <span>Phần {p}</span>
-                  <div className="su-bar"><span style={{ width: `${(r.byPart[p].points / r.byPart[p].max) * 100}%` }} /></div>
-                  <b className="tabular-nums">{fmtScore(r.byPart[p].points)}/{fmtScore(r.byPart[p].max)}</b>
+
+          {activeParts.length > 0 && (
+            <div className="rp-parts">
+              {activeParts.map((p) => (
+                <div key={p} className="rp-part rp3-part-row">
+                  <span className="rp3-part-label">{PART_NAMES[p]}</span>
+                  <div className="su-bar">
+                    <span style={{ width: `${Math.min(100, (r.byPart[p].points / r.byPart[p].max) * 100)}%` }} />
+                  </div>
+                  <b className="tabular-nums">
+                    {fmtScore(r.byPart[p].points)}/{fmtScore(r.byPart[p].max)}
+                  </b>
                 </div>
-              ) : null,
-            )}
-          </div>
+              ))}
+            </div>
+          )}
+
           <div className="rp-actions">
             {answersVisible && (
               <button type="button" className="btn primary" onClick={handleViewAnswers}>
-                <Eye size={15} aria-hidden="true" /> Xem lời giải
+                <Eye size={15} aria-hidden="true" /> Xem lại bài làm
               </button>
             )}
-            <button type="button" className="btn" onClick={() => practice()} disabled={starting}>
-              <Dumbbell size={15} aria-hidden="true" /> {starting ? 'Đang chọn câu…' : 'Luyện phần yếu'}
-            </button>
-            <button type="button" className="btn" onClick={() => go('/ho-so')}>
-              <LineChart size={15} aria-hidden="true" /> Xem tất cả kết quả
-            </button>
+            {data.canRetake && (
+              <button type="button" className="btn" onClick={handleRetake} disabled={retaking}>
+                <RotateCcw size={15} aria-hidden="true" /> {retaking ? 'Đang tạo đề…' : 'Làm lại đề'}
+              </button>
+            )}
+            {data.canDownloadPdf && (
+              <button
+                type="button"
+                className="btn"
+                onClick={handleDownloadPdf}
+                disabled={downloadingPdf}
+                title="Tải đề thi PDF"
+              >
+                {downloadingPdf ? (
+                  <Loader2 size={15} className="hs3-spin" aria-hidden="true" />
+                ) : (
+                  <Download size={15} aria-hidden="true" />
+                )}
+                <span>{downloadingPdf ? 'Đang tải PDF…' : 'Tải đề PDF'}</span>
+              </button>
+            )}
+            {data.canAppeal && (
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => {
+                  setAppealReason('');
+                  setAppealOpen(true);
+                }}
+              >
+                <MessageSquareWarning size={15} aria-hidden="true" /> Khiếu nại
+              </button>
+            )}
           </div>
         </div>
       </section>
 
+      {/* Nhận xét giáo viên */}
       {(data.teacherFeedback || data.teacherStamp) && (
-        <section className="su-card su-feedback" aria-label="Lời phê của giáo viên">
+        <section className="su-card su-feedback" aria-label="Phản hồi của giáo viên">
           <div style={{ flex: 1, minWidth: 0 }}>
-            <strong>{data.teacherStamp || 'Lời phê của giáo viên'}</strong>
-            {data.feedbackAt && <span className="su-row-meta" style={{ display: 'inline-flex', marginLeft: 8 }}>{fmtDateTime(data.feedbackAt)}</span>}
+            <strong>{data.teacherStamp || 'Phản hồi của giáo viên'}</strong>
+            {data.feedbackAt && (
+              <span className="su-row-meta" style={{ display: 'inline-flex', marginLeft: 8 }}>
+                {fmtDateTime(data.feedbackAt)}
+              </span>
+            )}
             {data.teacherFeedback && <p>“{data.teacherFeedback}”</p>}
           </div>
         </section>
       )}
+
       {r.late && !r.late.accepted && (
         <div className="su-card" style={{ background: 'var(--warn-soft)', borderColor: 'transparent', fontSize: 13 }}>
           Một phần bài làm lúc mất mạng được gửi sau giờ nộp. Giáo viên sẽ xem xét có tính hay không.
         </div>
       )}
-
-      <section aria-label="Điều cần chú ý">
-        <h2 className="rp-h2">Điều cần chú ý</h2>
-        <div className="rp-notes">
-          {notes.map((n, i) => {
-            const I = NOTE_ICON[n.tone];
-            return (
-              <div key={i} className={`rp-note is-${n.tone}`}>
-                <div className="rp-note-icon"><I size={17} aria-hidden="true" /></div>
-                <div className="rp-note-main">
-                  <strong>{n.title}</strong>
-                  <p>{n.body}</p>
-                  {n.action && (
-                    <button type="button" className="su-link" onClick={n.action.run} disabled={starting}>{n.action.label} →</button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </section>
 
       {!answersVisible && (
         <section className="su-card" style={{ background: 'var(--warn-soft)', borderColor: 'transparent' }} aria-label="Đáp án tạm ẩn">
@@ -512,74 +480,79 @@ export function ResultPage({
             <Lock size={18} color="var(--warn)" aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
             <div>
               <strong>Đáp án và lời giải đang tạm ẩn</strong>
-              <div className="su-row-meta">Sẽ mở {releaseLabel} (hoặc khi giáo viên công bố). Khiếu nại cũng mở lúc đó.</div>
-              <button type="button" className="btn sm" style={{ marginTop: 10 }} onClick={reload}>Kiểm tra lại</button>
+              <div className="su-row-meta">Sẽ mở {releaseLabel} (hoặc khi giáo viên công bố). Tải đề PDF và khiếu nại cũng mở lúc đó.</div>
+              <button type="button" className="btn sm" style={{ marginTop: 10 }} onClick={reload}>
+                Kiểm tra lại
+              </button>
             </div>
           </div>
         </section>
       )}
 
-      <h2 className="rp-h2">Chi tiết</h2>
-      <div className="rp-detail">
-        <section className="su-card" aria-label="Theo chuyên đề">
-          <div className="su-card-head"><h2>Theo chuyên đề</h2></div>
-          {(r.topics ?? []).length === 0 ? (
-            <div className="su-row-meta">Chưa đủ dữ liệu theo chuyên đề.</div>
-          ) : (
-            <div className="su-list">
-              {[...(r.topics ?? [])].sort((a: any, b: any) => a.ratio - b.ratio).map((t: any) => (
-                <div key={t.topic} style={{ padding: '7px 0' }}>
-                  <div className="su-topic-foot">
-                    <span style={{ color: 'var(--ink)', fontWeight: 600 }}>{t.name}</span>
-                    <span className="tabular-nums">{Math.round(t.ratio * 100)}%</span>
+      {/* Danh sách khiếu nại đã gửi cho bài làm này (nếu có) */}
+      {Array.isArray(data.appeals) && data.appeals.length > 0 && (
+        <section className="su-card" aria-label="Khiếu nại của bài làm này">
+          <div className="su-card-head">
+            <h2>Khiếu nại đã gửi ({data.appeals.length})</h2>
+            <a className="su-link" href="#/khieu-nai">Xem tất cả khiếu nại</a>
+          </div>
+          <div className="stack" style={{ gap: 10 }}>
+            {data.appeals.map((ap: any) => {
+              const st = APPEAL_STATUS_LABEL[ap.status] ?? { label: ap.status, cls: '' };
+              const qNo = ap.qid ? data.items?.find((x: any) => x.qid === ap.qid)?.no : null;
+              return (
+                <div key={ap.id} className="rp3-appeal-row">
+                  <div className="row between" style={{ gap: 8 }}>
+                    <strong className="small">{qNo ? `Câu ${qNo}` : 'Khiếu nại chung bài làm'}</strong>
+                    <span className={`badge ${st.cls}`}>{st.label}</span>
                   </div>
-                  <div className="su-bar" style={{ marginTop: 6 }}>
-                    <span style={{ width: `${t.ratio * 100}%`, background: t.ratio < 0.5 ? 'var(--bad)' : t.ratio < 0.75 ? 'var(--warn)' : 'var(--good)' }} />
-                  </div>
+                  <p className="small preserve-lines" style={{ margin: '4px 0' }}>{ap.reason}</p>
+                  <div className="tiny muted tabular-nums">Gửi lúc {fmtDateTime(ap.createdAt)}</div>
+                  {ap.note && (
+                    <div className="rp3-appeal-note">
+                      <strong className="tiny">Phản hồi của giáo viên:</strong>
+                      <p className="small preserve-lines" style={{ margin: '2px 0 0' }}>{ap.note}</p>
+                    </div>
+                  )}
                 </div>
-              ))}
-            </div>
-          )}
+              );
+            })}
+          </div>
         </section>
-        <section className="su-card" aria-label="Kiểu lỗi">
-          <div className="su-card-head"><h2>Kiểu lỗi</h2></div>
-          {errs.length === 0 ? (
-            <div className="su-row-meta">Không có lỗi sai nào được ghi nhận.</div>
-          ) : (
-            <div className="su-list">
-              {errs.map(([k, n]) => (
-                <div key={k} style={{ padding: '7px 0' }}>
-                  <div className="su-topic-foot">
-                    <ErrorTypeBadge type={k} />
-                    <b style={{ color: 'var(--ink)' }}>{n} câu</b>
-                  </div>
-                  {meta.errorTypes[k]?.hint && <div className="su-row-meta">{meta.errorTypes[k].hint}</div>}
-                </div>
-              ))}
+      )}
+
+      {/* Modal gửi khiếu nại gắn sẵn attemptId */}
+      {appealOpen && (
+        <Modal title="Gửi khiếu nại bài làm" onClose={() => !submittingAppeal && setAppealOpen(false)} width={480}>
+          <div className="stack" style={{ gap: 12 }}>
+            <p className="small muted" style={{ margin: 0, lineHeight: 1.55 }}>
+              Khiếu nại được gắn tự động với bài <strong>{data.title}</strong>. Nếu muốn khiếu nại riêng một câu hỏi, em cũng có thể bấm trực tiếp trong mục <strong>Xem lại bài làm</strong>.
+            </p>
+            <textarea
+              className="input"
+              rows={4}
+              autoFocus
+              placeholder="Nêu rõ lý do khiếu nại (tối thiểu 10 ký tự)..."
+              value={appealReason}
+              onChange={(e) => setAppealReason(e.target.value)}
+              style={{ width: '100%', fontSize: 13.5 }}
+            />
+            <div className="row end" style={{ gap: 8 }}>
+              <button type="button" className="btn" disabled={submittingAppeal} onClick={() => setAppealOpen(false)}>
+                Hủy
+              </button>
+              <button
+                type="button"
+                className="btn primary"
+                disabled={submittingAppeal || appealReason.trim().length < 10}
+                onClick={handleSubmitAppeal}
+              >
+                {submittingAppeal ? 'Đang gửi…' : 'Gửi khiếu nại'}
+              </button>
             </div>
-          )}
-        </section>
-        {ta && (
-          <section className="su-card" aria-label="Thời gian làm bài">
-            <div className="su-card-head">
-              <h2><Timer size={15} aria-hidden="true" style={{ verticalAlign: -2 }} /> Thời gian</h2>
-              <span className="su-row-meta" style={{ margin: 0 }}>Tổng {fmtDuration(ta.total)} · TB {fmtDuration(ta.avg)}/câu</span>
-            </div>
-            <div className="su-row-meta" style={{ marginBottom: 8 }}>Tốn thời gian nhất</div>
-            <div className="su-list">
-              {ta.slowest.map((q: any) => (
-                <div key={q.qid} className="su-time-row">
-                  <span className="su-time-label">{q.label}</span>
-                  <div className="su-bar" style={{ flex: 1 }}>
-                    <span style={{ width: `${(q.sec / ta.maxSec) * 100}%`, background: q.correct ? 'var(--good)' : q.blank ? 'var(--ink-3)' : 'var(--bad)' }} />
-                  </div>
-                  <span className="tabular-nums su-time-sec">{fmtDuration(q.sec)}</span>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-      </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

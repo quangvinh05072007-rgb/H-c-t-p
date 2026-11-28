@@ -30,6 +30,12 @@ export function computeNextExamCountdown(nowMs = Date.now()): { year: number; da
   return { year: examYear, days: Math.max(1, Math.ceil((target - nowMs) / 86_400_000)) };
 }
 
+export function computeExamRingProgress(daysRemaining: number): number {
+  const clamped = Math.max(0, Math.min(365, Number(daysRemaining) || 0));
+  const elapsed = (365 - clamped) / 365;
+  return Math.max(0.12, Math.min(0.95, elapsed));
+}
+
 export function partitionStudentAssignments<T extends { state?: string; close_at?: number | null }>(assignments: T[]) {
   const open = assignments
     .filter((a) => a.state === 'open' || a.state === 'doing')
@@ -118,7 +124,9 @@ export function buildUpcomingTests<
     .sort((a, b) => (a.close_at ?? Infinity) - (b.close_at ?? Infinity));
 
   for (const a of timedOpen) {
-    const deadline = a.close_at ? formatDeadlineInfo(a.close_at, nowMs, formatDateTime) : { label: 'Đang mở', tone: 'info' as DeadlineTone };
+    const deadline = a.close_at
+      ? formatDeadlineInfo(a.close_at, nowMs, formatDateTime)
+      : { label: 'Đang mở', tone: 'info' as DeadlineTone };
     items.push({
       id: `exam-${a.id}`,
       kind: 'timed-exam',
@@ -149,3 +157,196 @@ export function computeWeeklyTotal(week: { day: string; questions: number }[] | 
   return week.reduce((sum, d) => sum + Math.max(0, Number(d?.questions ?? 0)), 0);
 }
 
+export interface WeekCalendarDay {
+  dayKey: string;
+  weekdayLabel: string;
+  dayNum: number;
+  dateLabel: string;
+  active: boolean;
+  isToday: boolean;
+  isFuture: boolean;
+}
+
+export interface WeeklyCalendarModel {
+  days: WeekCalendarDay[];
+  activeDaysCount: number;
+  summaryText: string;
+}
+
+const VN_OFFSET_MS = 7 * 3_600_000;
+const WEEKDAY_LABELS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+
+function formatVnDayKey(vnDate: Date): string {
+  const y = vnDate.getUTCFullYear();
+  const m = String(vnDate.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(vnDate.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Builds the Mon -> Sun calendar strip for the current week in Vietnam time (UTC+7),
+ * highlighting real active learning days (questions > 0) for streak calendar integration.
+ */
+export function buildWeeklyCalendar(
+  activityRows: { day: string; questions?: number }[] | undefined,
+  nowMs = Date.now(),
+): WeeklyCalendarModel {
+  const activeSet = new Set<string>();
+  for (const row of activityRows ?? []) {
+    if (row?.day && Number(row.questions ?? 0) > 0) {
+      activeSet.add(String(row.day));
+    }
+  }
+
+  const vnNow = new Date(nowMs + VN_OFFSET_MS);
+  const todayKey = formatVnDayKey(vnNow);
+  // getUTCDay(): 0 = Sun, 1 = Mon ... 6 = Sat -> offset from Monday (0..6)
+  const mondayOffset = (vnNow.getUTCDay() + 6) % 7;
+  const mondayStartMs =
+    Date.UTC(vnNow.getUTCFullYear(), vnNow.getUTCMonth(), vnNow.getUTCDate()) - mondayOffset * 86_400_000;
+
+  const days: WeekCalendarDay[] = [];
+  let activeDaysCount = 0;
+
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(mondayStartMs + i * 86_400_000);
+    const key = formatVnDayKey(d);
+    const active = activeSet.has(key);
+    if (active) activeDaysCount++;
+    const dayNum = d.getUTCDate();
+    const monthNum = d.getUTCMonth() + 1;
+    days.push({
+      dayKey: key,
+      weekdayLabel: WEEKDAY_LABELS[i],
+      dayNum,
+      dateLabel: `${String(dayNum).padStart(2, '0')}/${String(monthNum).padStart(2, '0')}`,
+      active,
+      isToday: key === todayKey,
+      isFuture: key > todayKey,
+    });
+  }
+
+  const summaryText =
+    activeDaysCount === 0
+      ? 'Chưa có hoạt động trong tuần.'
+      : `Đã học ${activeDaysCount}/7 ngày trong tuần này.`;
+
+  return { days, activeDaysCount, summaryText };
+}
+
+export interface HomeRecommendation {
+  kind: 'practice-in-progress' | 'class-assignment' | 'continue-topic' | 'weak-topic' | 'start-topic' | 'mock-exam';
+  kicker: string;
+  title: string;
+  meta: string;
+  ctaLabel: string;
+  href?: string;
+  attemptId?: number;
+  assignmentId?: number;
+  topicCode?: string;
+}
+
+export function selectHomeRecommendation(params: {
+  practiceInProgress?: { id: number; title?: string } | null;
+  openAssignments: {
+    id: number;
+    title: string;
+    state?: string;
+    close_at?: number | null;
+    duration_min?: number | null;
+    attempt_id?: number | null;
+  }[];
+  lastStudiedTopic?: { code: string; name: string; grade: number } | null;
+  weakTopics: { code: string; name: string; pct: number; n: number }[];
+  starterTopic?: { code: string; name: string; grade: number; formCount?: number } | null;
+  nowMs?: number;
+  formatDateTime?: (ms: number) => string;
+}): HomeRecommendation {
+  const {
+    practiceInProgress,
+    openAssignments,
+    lastStudiedTopic,
+    weakTopics,
+    starterTopic,
+    nowMs = Date.now(),
+    formatDateTime,
+  } = params;
+
+  if (practiceInProgress?.id) {
+    return {
+      kind: 'practice-in-progress',
+      kicker: 'Đang làm dở',
+      title: practiceInProgress.title || 'Bài luyện tập đang mở',
+      meta: 'Tiếp tục hoàn thành bài làm để lưu kết quả vào lịch sử.',
+      ctaLabel: 'Làm tiếp',
+      attemptId: practiceInProgress.id,
+      href: `#/thi/${practiceInProgress.id}`,
+    };
+  }
+
+  if (openAssignments.length > 0) {
+    const first = openAssignments[0];
+    const deadline = first.close_at
+      ? formatDeadlineInfo(first.close_at, nowMs, formatDateTime).label
+      : 'Đang mở';
+    const meta = first.duration_min ? `${deadline} · ${first.duration_min} phút` : deadline;
+    return {
+      kind: 'class-assignment',
+      kicker: 'Ưu tiên · Bài tập trên lớp',
+      title: first.title,
+      meta,
+      ctaLabel: first.state === 'doing' ? 'Làm tiếp bài' : 'Vào làm ngay',
+      assignmentId: first.id,
+      attemptId: first.attempt_id ?? undefined,
+    };
+  }
+
+  if (lastStudiedTopic) {
+    return {
+      kind: 'continue-topic',
+      kicker: `Tiếp tục chuyên đề · Lớp ${lastStudiedTopic.grade}`,
+      title: lastStudiedTopic.name,
+      meta: 'Quay lại bài học gần nhất để hoàn tất lý thuyết và bài tập.',
+      ctaLabel: 'Học tiếp',
+      topicCode: lastStudiedTopic.code,
+      href: `#/chuyen-de?chuyen-de=${encodeURIComponent(lastStudiedTopic.code)}`,
+    };
+  }
+
+  if (weakTopics.length > 0) {
+    const weakest = [...weakTopics].sort((a, b) => a.pct - b.pct)[0];
+    return {
+      kind: 'weak-topic',
+      kicker: 'Gợi ý củng cố',
+      title: weakest.name,
+      meta: `Độ nắm vững hiện tại ${weakest.pct}% (${weakest.n} câu) — nên ôn lại trọng tâm.`,
+      ctaLabel: 'Củng cố ngay',
+      topicCode: weakest.code,
+      href: `#/chuyen-de?chuyen-de=${encodeURIComponent(weakest.code)}`,
+    };
+  }
+
+  if (starterTopic) {
+    return {
+      kind: 'start-topic',
+      kicker: `Lộ trình gợi ý · Lớp ${starterTopic.grade}`,
+      title: starterTopic.name,
+      meta:
+        starterTopic.formCount && starterTopic.formCount > 0
+          ? `${starterTopic.formCount} dạng bài trọng tâm kèm ví dụ và bài luyện tập.`
+          : 'Bắt đầu hệ thống kiến thức trọng tâm và luyện từng dạng bài.',
+      ctaLabel: 'Bắt đầu học',
+      topicCode: starterTopic.code,
+      href: `#/chuyen-de?chuyen-de=${encodeURIComponent(starterTopic.code)}`,
+    };
+  }
+
+  return {
+    kind: 'mock-exam',
+    kicker: 'Gợi ý luyện đề',
+    title: 'Đề thi thử Toán THPT chuẩn 2025',
+    meta: 'Làm đề chuẩn 90 phút để đánh giá năng lực tổng thể.',
+    ctaLabel: 'Vào kho đề',
+    href: '#/luyen-tap',
+  };
+}
