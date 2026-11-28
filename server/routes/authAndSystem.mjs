@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,6 +7,13 @@ import { STRANDS, TOPICS, FORMS, LEVELS, SOURCES, SOURCE_HINT, ERROR_TYPES, QUES
 import { OFFICIAL_BLUEPRINT } from '../../shared/generate.mjs';
 import { isMathVerifyAvailable, verifyMathEquivalence, validateMathExpression } from '../math-verify.mjs';
 import { isOmrAvailable } from '../omr.mjs';
+
+function timingSafeTextEqual(a, b) {
+  const bufA = Buffer.from(String(a ?? ''), 'utf8');
+  const bufB = Buffer.from(String(b ?? ''), 'utf8');
+  if (bufA.length === 0 || bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
 
 export function registerAuthAndSystemRoutes(ctx) {
   const {
@@ -16,6 +24,7 @@ export function registerAuthAndSystemRoutes(ctx) {
     audit,
     config,
     limiter,
+    regLimiter,
     mathLimiter,
     sessionCookie,
     publicUser,
@@ -26,20 +35,72 @@ export function registerAuthAndSystemRoutes(ctx) {
 
   const ALL_ROLES = ['admin', 'teacher', 'student'];
   const SELF_REGISTER_ROLES = ['teacher', 'student'];
+  const startedAt = now();
+  const getTeacherInviteCode = () => String(config.teacherInviteCode ?? process.env.TEACHER_INVITE_CODE ?? '').trim();
 
-  // ---- đăng ký tự do (chỉ Học sinh & Giáo viên — tuyệt đối không cho tự đăng ký Quản trị) ----
+  // ---- kiểm tra sức khỏe & sẵn sàng vận hành ----
+  route('GET', '/api/health', null, () => ({
+    status: 'ok',
+    uptimeSec: Math.max(0, Math.floor((now() - startedAt) / 1000)),
+    timestamp: now(),
+  }));
+
+  route('GET', '/api/ready', null, () => {
+    try {
+      const check = db.get('SELECT 1 AS ok');
+      const hasSchema = Boolean(db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'users'"));
+      if (!check?.ok || !hasSchema) fail(503, 'Cơ sở dữ liệu chưa sẵn sàng.');
+      return { status: 'ready', db: 'ok', timestamp: now() };
+    } catch (err) {
+      if (err?.status) throw err;
+      fail(503, 'Không thể kết nối cơ sở dữ liệu.');
+    }
+  });
+
+  // ---- đăng ký tài khoản (mặc định chỉ Học sinh; Giáo viên bắt buộc mã mời máy chủ; tuyệt đối không tự đăng ký Quản trị) ----
   route('POST', '/api/register', null, async ({ req, body, ip, setCookie }) => {
     const regKey = `reg|${ip ?? 'local'}`;
-    if (limiter.blocked(regKey, now())) fail(429, 'Thao tác đăng ký quá nhanh. Đợi một lát rồi thử lại.');
-    const role = String(body.role ?? '').trim();
-    if (!SELF_REGISTER_ROLES.includes(role)) fail(400, 'Chỉ hỗ trợ đăng ký vai trò Học sinh hoặc Giáo viên.');
+    if (regLimiter.blocked(regKey, now())) fail(429, 'Thao tác đăng ký quá nhanh. Đợi một lát rồi thử lại.');
+    const role = String(body.role ?? 'student').trim();
+    if (!SELF_REGISTER_ROLES.includes(role)) {
+      regLimiter.fail(regKey, now());
+      fail(400, 'Chỉ hỗ trợ đăng ký vai trò Học sinh hoặc Giáo viên.');
+    }
+    if (role === 'teacher') {
+      const expectedCode = getTeacherInviteCode();
+      const providedCode = String(body.inviteCode ?? '').trim();
+      if (!expectedCode) {
+        regLimiter.fail(regKey, now());
+        fail(403, 'Tài khoản Giáo viên do quản trị hệ thống cấp hoặc cần bật TEACHER_INVITE_CODE trên máy chủ.');
+      }
+      if (!timingSafeTextEqual(providedCode, expectedCode)) {
+        regLimiter.fail(regKey, now());
+        fail(403, 'Mã mời Giáo viên không hợp lệ.');
+      }
+    }
     const displayName = String(body.displayName ?? '').trim();
-    if (displayName.length < 2 || displayName.length > 80) fail(400, 'Họ tên cần từ 2 đến 80 ký tự.');
+    if (displayName.length < 2 || displayName.length > 80) {
+      regLimiter.fail(regKey, now());
+      fail(400, 'Họ tên cần từ 2 đến 80 ký tự.');
+    }
     const username = String(body.username ?? '').trim().toLowerCase();
-    if (!/^[a-z0-9._-]{3,32}$/.test(username)) fail(400, 'Tên đăng nhập 3–32 ký tự: chữ không dấu, số, dấu chấm hoặc gạch.');
+    if (!/^[a-z0-9._-]{3,32}$/.test(username)) {
+      regLimiter.fail(regKey, now());
+      fail(400, 'Tên đăng nhập 3–32 ký tự: chữ không dấu, số, dấu chấm hoặc gạch.');
+    }
+    const minPassLen = role === 'teacher' ? 8 : 6;
     const password = String(body.password ?? '');
-    if (password.length < 6 || password.length > 128 || !password.trim()) fail(400, 'Mật khẩu cần 6–128 ký tự và không chỉ chứa khoảng trắng.');
-    if (db.get('SELECT id FROM users WHERE username = ?', username)) fail(409, 'Tên đăng nhập này đã được sử dụng. Hãy chọn tên khác.');
+    if (password.length < minPassLen || password.length > 128 || !password.trim()) {
+      regLimiter.fail(regKey, now());
+      fail(400, `Mật khẩu cần ${minPassLen}–128 ký tự và không chỉ chứa khoảng trắng.`);
+    }
+    if (db.get('SELECT id FROM users WHERE username = ?', username)) {
+      regLimiter.fail(regKey, now());
+      fail(409, 'Tên đăng nhập này đã được sử dụng. Hãy chọn tên khác.');
+    }
+
+    // Ghi nhận mọi lượt tạo tài khoản thành công vào cửa sổ giới hạn tốc độ để chống spam tạo hàng loạt.
+    regLimiter.fail(regKey, now());
 
     const workspaceId = ensureWorkspace();
     const t = now();
@@ -142,6 +203,8 @@ export function registerAuthAndSystemRoutes(ctx) {
     officialBlueprint: OFFICIAL_BLUEPRINT,
     mathVerifyAvailable: isMathVerifyAvailable(),
     omrAvailable: isOmrAvailable(),
+    teacherRegistrationRequiresInvite: true,
+    teacherInviteConfigured: Boolean(getTeacherInviteCode()),
     coreEngines: {
       computeEngine: true,
       miniSearch: true,

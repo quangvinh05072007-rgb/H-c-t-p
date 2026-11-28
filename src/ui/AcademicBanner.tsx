@@ -68,7 +68,7 @@ export function StudentAcademicBanner({ user, data, onSelectTopic }: StudentAcad
             <span className="academic-kicker-dot" aria-hidden="true" />
             <span className="academic-kicker-text">Toán học THPT · Chương trình GDPT 2018</span>
             <span className="academic-sep" aria-hidden="true">·</span>
-            <span>{user.class?.name ? `Lớp ${user.class.name}` : 'SmartExam AI'}</span>
+            <span>{user.class?.name ? `Lớp ${user.class.name}` : 'SmartExam'}</span>
           </div>
 
           <h1 className="academic-title">

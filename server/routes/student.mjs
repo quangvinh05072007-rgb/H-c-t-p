@@ -283,8 +283,9 @@ export function registerStudentRoutes(ctx) {
       `SELECT m.id, m.school_id, m.class_id, cm.locked module_locked
        FROM class_materials m
        LEFT JOIN class_modules cm ON cm.id = m.module_id
-       WHERE m.id = ?`,
+       WHERE m.id = ? AND m.school_id = ?`,
       matId,
+      user.school_id,
     );
     if (!mat) fail(404, 'Không tìm thấy tài liệu.');
     if (!studentClassIds(user.id).includes(mat.class_id)) fail(403, 'Em chưa tham gia lớp học chứa tài liệu này.');
@@ -302,7 +303,7 @@ export function registerStudentRoutes(ctx) {
   route('POST', '/api/student/class/switch', ['student'], ({ user, body, ip }) => {
     const targetId = posInt(body?.classId);
     if (!targetId) fail(400, 'Thiếu thông tin lớp cần chuyển.');
-    const cls = db.get('SELECT id, name, grade, code FROM classes WHERE id = ?', targetId);
+    const cls = db.get('SELECT id, name, grade, code FROM classes WHERE id = ? AND school_id = ?', targetId, user.school_id);
     if (!cls) fail(404, 'Không tìm thấy lớp học.');
     const enrolledIds = studentClassIds(user.id);
     if (!enrolledIds.includes(cls.id)) {
@@ -369,8 +370,9 @@ export function registerStudentRoutes(ctx) {
       `SELECT c.id, c.name, c.grade, c.code, u.display_name teacher
        FROM classes c
        LEFT JOIN users u ON u.id = c.teacher_id
-       WHERE UPPER(c.code) = ?`,
+       WHERE UPPER(c.code) = ? AND c.school_id = ?`,
       code,
+      user.school_id,
     );
     if (!cls) fail(404, 'Mã lớp không hợp lệ hoặc không tìm thấy lớp.');
     db.tx(() => {
@@ -386,7 +388,7 @@ export function registerStudentRoutes(ctx) {
     const u = db.get('SELECT class_id FROM users WHERE id = ?', user.id);
     const leaveId = body?.classId ? posInt(body.classId) : u?.class_id;
     if (leaveId) {
-      const cls = db.get('SELECT name, code FROM classes WHERE id = ?', leaveId);
+      const cls = db.get('SELECT name, code FROM classes WHERE id = ? AND school_id = ?', leaveId, user.school_id);
       db.tx(() => {
         db.run('DELETE FROM class_members WHERE class_id = ? AND student_id = ?', leaveId, user.id);
         const remaining = db.all('SELECT class_id FROM class_members WHERE student_id = ? ORDER BY joined_at ASC, class_id ASC', user.id);

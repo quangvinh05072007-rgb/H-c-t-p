@@ -61,11 +61,12 @@ export function createApp(config = {}) {
   let clockFn = config.clock ?? (() => Date.now());
   const now = () => clockFn();
   const limiter = new LoginLimiter();
+  const regLimiter = new LoginLimiter(5, 10 * 60 * 1000, 1000);
   const mathLimiter = new LoginLimiter(120, 60 * 1000, 5000);
   const distDir = config.distDir;
   const isHttpsReq = (req) => Boolean(req?.socket?.encrypted || String(req?.headers?.['x-forwarded-proto'] ?? '').split(',')[0].trim().toLowerCase() === 'https');
   const sessionCookie = (token, maxAge, req) =>
-    `se_session=${token}; HttpOnly; ${isHttpsReq(req) ? 'SameSite=None; Secure' : 'SameSite=Lax'}; Path=/; Max-Age=${maxAge}`;
+    `se_session=${token}; HttpOnly; ${isHttpsReq(req) ? 'SameSite=None; Secure; Partitioned' : 'SameSite=Lax'}; Path=/; Max-Age=${maxAge}`;
 
   // ---------------- tiện ích ----------------
   /** Ghi nhật ký (chỉ thêm). extra: { target, old, new, reason, outcome: 'ok' | 'denied' }. */
@@ -585,37 +586,59 @@ export function createApp(config = {}) {
         }
       }
     }
-    const pct = (c, t, def) => (t > 0 ? Math.round((c / t) * 100) : def);
-    const pI = pct(partStats.I.c, partStats.I.t, 82);
-    const pII = pct(partStats.II.c, partStats.II.t, 64);
-    const pIII = pct(partStats.III.c, partStats.III.t, 52);
-    const l1 = pct(levelStats[1].c, levelStats[1].t, 85);
-    const l2 = pct(levelStats[2].c, levelStats[2].t, 68);
-    const l3 = pct(levelStats[3].c, levelStats[3].t, 46);
+    const pct = (c, t) => (t > 0 ? Math.round((c / t) * 100) : null);
+    const pI = pct(partStats.I.c, partStats.I.t);
+    const pII = pct(partStats.II.c, partStats.II.t);
+    const pIII = pct(partStats.III.c, partStats.III.t);
+    const l1 = pct(levelStats[1].c, levelStats[1].t);
+    const l2 = pct(levelStats[2].c, levelStats[2].t);
+    const l3 = pct(levelStats[3].c, levelStats[3].t);
 
-    const expectedScore = Math.min(10, Math.max(0, (pI * 3.0 + pII * 4.0 + pIII * 3.0) / 100));
-    const minScore = Math.max(0, Math.round((expectedScore - 0.45) * 4) / 4);
-    const maxScore = Math.min(10, Math.round((expectedScore + 0.55) * 4) / 4);
+    const totalPartItems = partStats.I.t + partStats.II.t + partStats.III.t;
+    let prediction;
+    if (totalPartItems < 3) {
+      prediction = {
+        min: null,
+        max: null,
+        hasData: false,
+        bracket: 'Chưa đủ dữ liệu',
+        advice: 'Hoàn thành ít nhất 1 đề luyện tập để hệ thống phân tích năng lực thực tế.',
+      };
+    } else {
+      const weights = [
+        [pI, 3.0],
+        [pII, 4.0],
+        [pIII, 3.0],
+      ].filter(([v]) => v !== null);
+      const totalW = weights.reduce((s, [, w]) => s + w, 0);
+      const weightedPct = totalW > 0 ? weights.reduce((s, [v, w]) => s + v * w, 0) / totalW : 0;
+      const expectedScore = Math.min(10, Math.max(0, weightedPct / 10));
+      const minScore = Math.max(0, Math.round((expectedScore - 0.45) * 4) / 4);
+      const maxScore = Math.min(10, Math.round((expectedScore + 0.55) * 4) / 4);
+      prediction = {
+        min: minScore,
+        max: maxScore,
+        hasData: true,
+        bracket: `${minScore.toFixed(2).replace('.', ',')} – ${maxScore.toFixed(2).replace('.', ',')} điểm`,
+        advice:
+          pII !== null && pII < 70
+            ? 'Cần rèn luyện thêm câu Đúng/Sai (Phần II) để tối ưu điểm số 1,0 đ/câu.'
+            : pIII !== null && pIII < 60
+              ? 'Nên luyện kỹ kỹ năng tính toán và chuẩn hóa đáp số Phần III (0,5 đ/câu).'
+              : 'Duy trì phản xạ làm đề tổng hợp để ổn định phong độ.',
+      };
+    }
 
     return {
       metrics: [
-        { label: 'Phần I (Trắc nghiệm)', pct: pI, target: '3,0 đ', color: '#10b981' },
-        { label: 'Phần II (Đúng/Sai)', pct: pII, target: '4,0 đ', color: '#0284c7' },
-        { label: 'Phần III (Trả lời ngắn)', pct: pIII, target: '3,0 đ', color: '#d97706' },
-        { label: 'Nhận biết (Mức 1)', pct: l1, target: 'Cơ bản', color: '#6366f1' },
-        { label: 'Thông hiểu (Mức 2)', pct: l2, target: 'Trọng tâm', color: '#8b5cf6' },
-        { label: 'Vận dụng (Mức 3)', pct: l3, target: 'Phân hóa 8+', color: '#ec4899' },
+        { label: 'Phần I (Trắc nghiệm)', pct: pI, total: partStats.I.t, correct: partStats.I.c, target: '3,0 đ', color: '#0d9488' },
+        { label: 'Phần II (Đúng/Sai)', pct: pII, total: partStats.II.t, correct: partStats.II.c, target: '4,0 đ', color: '#0284c7' },
+        { label: 'Phần III (Trả lời ngắn)', pct: pIII, total: partStats.III.t, correct: partStats.III.c, target: '3,0 đ', color: '#d97706' },
+        { label: 'Nhận biết (Mức 1)', pct: l1, total: levelStats[1].t, correct: levelStats[1].c, target: 'Cơ bản', color: '#6366f1' },
+        { label: 'Thông hiểu (Mức 2)', pct: l2, total: levelStats[2].t, correct: levelStats[2].c, target: 'Trọng tâm', color: '#8b5cf6' },
+        { label: 'Vận dụng (Mức 3)', pct: l3, total: levelStats[3].t, correct: levelStats[3].c, target: 'Phân hóa 8+', color: '#ec4899' },
       ],
-      prediction: {
-        min: minScore,
-        max: maxScore,
-        bracket: `${minScore.toFixed(2).replace('.', ',')} – ${maxScore.toFixed(2).replace('.', ',')} điểm`,
-        advice: pII < 70
-          ? 'Cần rèn luyện thêm câu Đúng/Sai (Phần II) để tối ưu điểm số 1,0 đ/câu.'
-          : pIII < 60
-          ? 'Nên luyện kỹ kỹ năng tính toán và chuẩn hóa đáp số Phần III (0,5 đ/câu).'
-          : 'Duy trì phản xạ làm đề tổng hợp để ổn định phong độ 8+.',
-      },
+      prediction,
     };
   }
 
@@ -745,6 +768,7 @@ export function createApp(config = {}) {
     dayKey,
     config,
     limiter,
+    regLimiter,
     mathLimiter,
     sessionCookie,
     getClockFn: () => clockFn,
@@ -844,9 +868,41 @@ export function createApp(config = {}) {
     return true;
   }
 
+  const ERROR_CODE_BY_STATUS = {
+    400: 'BAD_REQUEST',
+    401: 'UNAUTHORIZED',
+    403: 'FORBIDDEN',
+    404: 'NOT_FOUND',
+    409: 'CONFLICT',
+    413: 'PAYLOAD_TOO_LARGE',
+    429: 'RATE_LIMITED',
+    500: 'INTERNAL_ERROR',
+    503: 'SERVICE_UNAVAILABLE',
+  };
+
+  function originMatchesHost(req) {
+    const origin = req.headers.origin;
+    if (!origin || origin === 'null') return true;
+    const hostHeader = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim().toLowerCase();
+    if (!hostHeader) return true;
+    try {
+      const parsed = new URL(origin);
+      return parsed.host.toLowerCase() === hostHeader;
+    } catch {
+      return false;
+    }
+  }
+
   async function handle(req, res) {
     const url = new URL(req.url, 'http://x');
-    const headers = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin', 'x-permitted-cross-domain-policies': 'none' };
+    const requestId = crypto.randomUUID();
+    const headers = {
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'same-origin',
+      'x-permitted-cross-domain-policies': 'none',
+      'permissions-policy': 'camera=(self), microphone=(), geolocation=()',
+      'x-request-id': requestId,
+    };
     if (!url.pathname.startsWith('/api/')) {
       if (serveStatic(req, res, url.pathname)) return;
       res.writeHead(404, headers);
@@ -860,8 +916,15 @@ export function createApp(config = {}) {
     try {
       const r = routes.find((x) => x.method === req.method && x.re.test(url.pathname));
       if (!r) fail(404, 'Không có API này.');
-      // Chống CSRF: yêu cầu ghi phải là JSON hoặc có header riêng (form từ trang khác không đặt được).
-      if (req.method !== 'GET' && !(req.headers['content-type'] ?? '').includes('application/json') && !req.headers['x-smartexam']) fail(400, 'Yêu cầu không hợp lệ.');
+      // Chống CSRF: yêu cầu ghi phải là JSON hoặc có header riêng, đồng thời Origin (nếu trình duyệt gửi) phải khớp Host.
+      if (req.method !== 'GET') {
+        if (!(req.headers['content-type'] ?? '').includes('application/json') && !req.headers['x-smartexam']) {
+          fail(400, 'Yêu cầu không hợp lệ.');
+        }
+        if (!originMatchesHost(req)) {
+          fail(403, 'Nguồn gửi yêu cầu không hợp lệ.');
+        }
+      }
       const m = url.pathname.match(r.re);
       let params;
       try {
@@ -907,6 +970,7 @@ export function createApp(config = {}) {
         body,
         raw,
         ip: req.socket?.remoteAddress,
+        requestId,
         setCookie: (c) => cookieOut.push(c),
       });
       if (cookieOut.length) res.setHeader('set-cookie', cookieOut);
@@ -921,8 +985,14 @@ export function createApp(config = {}) {
       send(200, result ?? {});
     } catch (e) {
       const status = e.status ?? 500;
-      if (!e.status) console.error(e);
-      send(status, { error: status >= 500 && !(e instanceof HttpError) && !e.status ? 'Lỗi máy chủ. Thử lại; nếu vẫn lỗi, báo quản trị kèm giờ xảy ra.' : e.message, ...(e.extra ?? {}) });
+      if (!e.status) console.error(`[${requestId}] ${req.method} ${url.pathname} -> ${status}`, e);
+      const code = e.extra?.code ?? ERROR_CODE_BY_STATUS[status] ?? 'ERROR';
+      send(status, {
+        error: status >= 500 && !(e instanceof HttpError) && !e.status ? 'Lỗi máy chủ. Thử lại; nếu vẫn lỗi, báo quản trị kèm mã yêu cầu.' : e.message,
+        code,
+        requestId,
+        ...(e.extra ?? {}),
+      });
     }
   }
 

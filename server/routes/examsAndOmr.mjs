@@ -74,11 +74,11 @@ export function registerExamAndOmrRoutes(ctx) {
   });
 
   route('DELETE', '/api/blueprints/:id', STAFF, ({ user, params, ip }) => {
-    const b = db.get('SELECT * FROM blueprint_templates WHERE id = ?', params.id);
+    const b = db.get('SELECT * FROM blueprint_templates WHERE id = ? AND school_id = ?', params.id, user.school_id);
     if (!b) fail(404, 'Không tìm thấy mẫu.');
     const target = `blueprint:${b.id}`;
     if (b.owner_id !== user.id) deny(user, 'blueprint_delete', target, 'Chỉ giáo viên tạo mẫu mới xóa được.', ip);
-    db.run('DELETE FROM blueprint_templates WHERE id = ?', b.id);
+    db.run('DELETE FROM blueprint_templates WHERE id = ? AND school_id = ?', b.id, user.school_id);
     audit(user, 'blueprint_delete', b.name, ip, { target, old: b.blueprint });
     return { ok: true };
   });

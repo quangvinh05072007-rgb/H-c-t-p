@@ -411,7 +411,7 @@ export function registerQuestionRoutes(ctx) {
   });
 
   route('POST', '/api/questions/:id/restore', ADMIN, ({ user, params, body, ip }) => {
-    const q = db.get('SELECT * FROM questions WHERE id = ?', params.id);
+    const q = db.get('SELECT * FROM questions WHERE id = ? AND school_id = ?', params.id, user.school_id);
     if (!q) fail(404, 'Không tìm thấy câu hỏi.');
     const target = `question:${q.id}`;
     if (!canManageQuestion(user, q)) deny(user, 'question_restore', target, 'Chỉ giáo viên tạo câu mới khôi phục được câu này.', ip);
@@ -475,7 +475,7 @@ export function registerQuestionRoutes(ctx) {
   });
 
   route('POST', '/api/questions/bulk/:id/undo', ADMIN, ({ user, params, ip }) => {
-    const op = db.get('SELECT * FROM bulk_ops WHERE id = ?', params.id);
+    const op = db.get('SELECT * FROM bulk_ops WHERE id = ? AND school_id = ?', params.id, user.school_id);
     if (!op) fail(404, 'Không tìm thấy thao tác.');
     const target = `bulk:${op.id}`;
     if (op.user_id !== user.id) deny(user, 'bulk_undo', target, 'Chỉ người thực hiện mới hoàn tác được.', ip);
@@ -484,7 +484,7 @@ export function registerQuestionRoutes(ctx) {
     const skipped = [];
     db.tx(() => {
       for (const b of op.before) {
-        const cur = db.get('SELECT * FROM questions WHERE id = ?', b.id);
+        const cur = db.get('SELECT * FROM questions WHERE id = ? AND school_id = ?', b.id, user.school_id);
         if (!cur || (db.get('SELECT MAX(version) v FROM question_versions WHERE qid = ?', b.id).v ?? 0) !== b.ver) {
           skipped.push(b.id);
           continue;
@@ -529,7 +529,7 @@ export function registerQuestionRoutes(ctx) {
   });
 
   route('DELETE', '/api/questions/:id', ADMIN, ({ user, params, body, ip }) => {
-    const q = db.get('SELECT * FROM questions WHERE id = ?', params.id);
+    const q = db.get('SELECT * FROM questions WHERE id = ? AND school_id = ?', params.id, user.school_id);
     if (!q) fail(404, 'Không tìm thấy câu hỏi.');
     const target = `question:${q.id}`;
     if (!canManageQuestion(user, q)) deny(user, 'question_delete', target, 'Chỉ quản trị nội dung mới xóa được câu này.', ip);

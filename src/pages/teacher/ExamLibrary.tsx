@@ -451,17 +451,27 @@ export function ExamLibrary() {
               ))}
             </div>
 
-            <div className="nx-filter-anchor" style={{ marginLeft: 'auto' }}>
-              <button
-                type="button"
-                className={`nx-filter-btn ${extraFilterCount > 0 ? 'has-active' : ''}`}
-                aria-expanded={filterOpen}
-                onClick={() => setFilterOpen((v) => !v)}
-              >
-                <Folder size={14} aria-hidden="true" />
-                <span>Lọc thêm</span>
-                {extraFilterCount > 0 && <span className="nx-filter-badge">{extraFilterCount}</span>}
-              </button>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, marginLeft: 'auto' }}>
+              <div className="ex-view-toggle" role="group" aria-label="Kiểu hiển thị">
+                <button type="button" className={viewMode === 'list' ? 'on' : ''} onClick={() => changeViewMode('list')} title="Bảng dữ liệu" aria-label="Bảng dữ liệu">
+                  <List size={14} aria-hidden="true" />
+                </button>
+                <button type="button" className={viewMode === 'grid' ? 'on' : ''} onClick={() => changeViewMode('grid')} title="Lưới Bento" aria-label="Lưới Bento">
+                  <LayoutGrid size={14} aria-hidden="true" />
+                </button>
+              </div>
+
+              <div className="nx-filter-anchor">
+                <button
+                  type="button"
+                  className={`nx-filter-btn ${extraFilterCount > 0 ? 'has-active' : ''}`}
+                  aria-expanded={filterOpen}
+                  onClick={() => setFilterOpen((v) => !v)}
+                >
+                  <Folder size={14} aria-hidden="true" />
+                  <span>Lọc thêm</span>
+                  {extraFilterCount > 0 && <span className="nx-filter-badge mono-num">{extraFilterCount}</span>}
+                </button>
 
               {filterOpen && (
                 <div className="nx-filter-popover" role="dialog" aria-label="Bộ lọc nâng cao">
@@ -530,23 +540,16 @@ export function ExamLibrary() {
                     </select>
                   </label>
 
-                  <div className="nx-filter-popover-foot">
-                    <div className="ex-view-toggle" role="group" aria-label="Kiểu hiển thị">
-                      <button type="button" className={viewMode === 'list' ? 'on' : ''} onClick={() => changeViewMode('list')} title="Danh sách">
-                        <List size={14} />
-                      </button>
-                      <button type="button" className={viewMode === 'grid' ? 'on' : ''} onClick={() => changeViewMode('grid')} title="Thẻ gọn">
-                        <LayoutGrid size={14} />
-                      </button>
-                    </div>
-                    {hasFilters && (
+                  {hasFilters && (
+                    <div className="nx-filter-popover-foot">
                       <button type="button" className="btn ghost sm" onClick={() => { clearFilters(); setFilterOpen(false); }}>
                         Xóa lọc
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
               )}
+              </div>
             </div>
           </div>
 
@@ -588,8 +591,8 @@ export function ExamLibrary() {
                     </div>
 
                     <div className="kl-tcell kl-tcell-spec" role="cell">
-                      <div className="kl-trow-primary tabular-nums">{e.questionCount} câu · {e.durationMin} phút</div>
-                      <div className="kl-trow-sub tabular-nums">{e.variantCount} mã đề</div>
+                      <div className="kl-trow-primary mono-num">{e.questionCount} câu · {e.durationMin} phút</div>
+                      <div className="kl-trow-sub mono-num">{e.variantCount} mã đề</div>
                     </div>
 
                     <div className="kl-tcell kl-tcell-usage" role="cell">
@@ -601,7 +604,7 @@ export function ExamLibrary() {
                             : STATUS_LABEL[e.status]}
                         </span>
                       </div>
-                      <div className="kl-trow-sub tabular-nums">
+                      <div className="kl-trow-sub mono-num">
                         {e.avgScore !== null ? (
                           <>
                             TB <b style={{ color: scoreColor(e.avgScore) }}>{fmtScore(e.avgScore)}</b> · {e.submissions} bài

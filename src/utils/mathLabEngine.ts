@@ -74,7 +74,8 @@ export type UnitCircleAnalysis = {
 
 function round(v: number, digits = 3): number {
   const f = 10 ** digits;
-  return Math.round(v * f) / f;
+  const r = Math.round(v * f) / f;
+  return Object.is(r, -0) ? 0 : r;
 }
 
 function fmtNum(n: number): string {

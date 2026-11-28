@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/app.mjs';
+import { seedSample } from '../server/seed.mjs';
 import {
   generateParametricQuestion,
   gradeShortEquivalent,
@@ -13,6 +14,7 @@ import {
 } from '../server/parametric-gen.mjs';
 
 let server;
+let app;
 let baseUrl;
 let tmpDb;
 
@@ -32,8 +34,9 @@ async function req(method, urlPath, body, cookie) {
 
 before(async () => {
   tmpDb = path.join(os.tmpdir(), `smartexam-bt-${Date.now()}.sqlite`);
-  const app = createApp({ dbPath: tmpDb, secureCookie: false });
-  server = http.createServer(app.handler);
+  app = createApp({ dbFile: tmpDb });
+  seedSample(app);
+  server = http.createServer(app.handle);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const addr = server.address();
   baseUrl = `http://127.0.0.1:${addr.port}`;
@@ -41,6 +44,7 @@ before(async () => {
 
 after(async () => {
   if (server) await new Promise((resolve) => server.close(resolve));
+  app?.db?.close();
   for (const suffix of ['', '-wal', '-shm']) {
     try {
       fs.unlinkSync(`${tmpDb}${suffix}`);
@@ -85,7 +89,7 @@ describe('Breakthrough Pillar 1 — Parametric Generator, Symbolic Grading & Ins
   });
 
   it('serves parametric variants with hints and grades via genId on /api/practice/instant/*', async () => {
-    const login = await req('POST', '/api/auth/login', { username: 'hs.an.nm', password: 'demo1234' });
+    const login = await req('POST', '/api/login', { username: 'hs.an.nm', password: 'demo1234' });
     assert.equal(login.status, 200);
     const cookie = login.cookie;
 
@@ -118,7 +122,7 @@ describe('Breakthrough Pillar 1 — Parametric Generator, Symbolic Grading & Ins
 
 describe('Breakthrough Pillar 3 — Teacher 2D Form Heatmap & 1-Click Gap Remediation', () => {
   it('returns 2D Student x Tier-4 Form heatmap and creates personalized remediation assignments', async () => {
-    const login = await req('POST', '/api/auth/login', { username: 'gv.lan', password: 'demo1234' });
+    const login = await req('POST', '/api/login', { username: 'gv.lan', password: 'demo1234' });
     assert.equal(login.status, 200);
     const cookie = login.cookie;
 

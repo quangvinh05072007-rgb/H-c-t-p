@@ -4,7 +4,7 @@ import { ImportJobs } from '../import-jobs.mjs';
 import { importFile, importText, answerFileToText, answerEntriesFromText, tagDrafts } from '../importers.mjs';
 import { applyAnswerEntries } from '../../shared/parse.mjs';
 import { imageOptions, makeVariants } from '../../shared/generate.mjs';
-import { sniffImage, readDocx } from '../../shared/docx.mjs';
+import { sniffImage, readDocx, assertSafeZip } from '../../shared/docx.mjs';
 import { mapDocxImages } from '../../shared/docxImageMap.mjs';
 import { buildAiPrompt } from '../../shared/aiPrompt.mjs';
 import { repairPackageText } from '../../shared/packageRepair.mjs';
@@ -229,7 +229,13 @@ export function registerImportAndLessonRoutes(ctx) {
     } catch {
       fail(400, 'File .zip bị hỏng hoặc không đọc được.');
     }
+    try {
+      assertSafeZip(zip, 80 * 1024 * 1024);
+    } catch (err) {
+      fail(400, err?.message || 'File .zip quá lớn sau khi giải nén.');
+    }
     const files = Object.values(zip.files).filter((f) => !f.dir && !/(^|\/)(__MACOSX|\.)/.test(f.name));
+    if (files.length > 500) fail(400, 'File .zip chứa quá nhiều tệp (tối đa 500 tệp).');
     const jsonFile = files.find((f) => /(^|\/)(goi|package)\.json$/i.test(f.name)) ?? files.find((f) => /\.json$/i.test(f.name));
     if (!jsonFile) fail(400, 'Trong .zip cần có một file .json (nên đặt tên goi.json).');
     const base = jsonFile.name.includes('/') ? jsonFile.name.slice(0, jsonFile.name.lastIndexOf('/') + 1) : '';

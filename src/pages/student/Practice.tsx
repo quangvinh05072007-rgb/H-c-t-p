@@ -178,8 +178,8 @@ export function PracticeHub() {
       <header className="nx-header">
         <div className="nx-header-main">
           <h1>Luyện đề</h1>
-          <p className="nx-header-sub tabular-nums">
-            {totalCount} đề thi thử, kiểm tra định kỳ và ôn tập.
+          <p className="nx-header-sub">
+            <span className="mono-num">{totalCount}</span> đề thi thử, kiểm tra định kỳ và ôn tập.
           </p>
         </div>
       </header>
@@ -227,94 +227,95 @@ export function PracticeHub() {
             ))}
           </div>
 
-          <div className="nx-filter-anchor">
-            <button
-              type="button"
-              className={`nx-filter-btn ${extraFilterCount > 0 ? 'has-active' : ''}`}
-              aria-expanded={advOpen}
-              onClick={() => setAdvOpen((v) => !v)}
-            >
-              <SlidersHorizontal size={14} aria-hidden="true" />
-              <span>Lọc thêm</span>
-              {extraFilterCount > 0 && <span className="nx-filter-badge">{extraFilterCount}</span>}
-            </button>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, marginLeft: 'auto' }}>
+            <div className="ex-view-toggle" role="group" aria-label="Kiểu hiển thị">
+              <button
+                type="button"
+                className={viewMode === 'grid' ? 'on' : ''}
+                onClick={() => changeViewMode('grid')}
+                title="Lưới Bento"
+                aria-label="Lưới Bento"
+              >
+                <LayoutGrid size={14} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className={viewMode === 'list' ? 'on' : ''}
+                onClick={() => changeViewMode('list')}
+                title="Bảng dữ liệu"
+                aria-label="Bảng dữ liệu"
+              >
+                <List size={14} aria-hidden="true" />
+              </button>
+            </div>
 
-            {advOpen && (
-              <div className="nx-filter-popover" role="dialog" aria-label="Bộ lọc nâng cao">
-                <div className="nx-filter-group">
-                  <label htmlFor="st-grade-sel">Khối lớp</label>
-                  <select id="st-grade-sel" className="nx-select" value={grade} onChange={(e) => setGrade(e.target.value)}>
-                    <option value="all">Mọi khối</option>
-                    <option value="12">Lớp 12</option>
-                    <option value="11">Lớp 11</option>
-                    <option value="10">Lớp 10</option>
-                  </select>
-                </div>
+            <div className="nx-filter-anchor">
+              <button
+                type="button"
+                className={`nx-filter-btn ${extraFilterCount > 0 ? 'has-active' : ''}`}
+                aria-expanded={advOpen}
+                onClick={() => setAdvOpen((v) => !v)}
+              >
+                <SlidersHorizontal size={14} aria-hidden="true" />
+                <span>Lọc thêm</span>
+                {extraFilterCount > 0 && <span className="nx-filter-badge mono-num">{extraFilterCount}</span>}
+              </button>
 
-                <div className="nx-filter-group">
-                  <label htmlFor="st-cat-sel">Loại đề</label>
-                  <select id="st-cat-sel" className="nx-select" value={cat} onChange={(e) => setCat(e.target.value)}>
-                    <option value="all">Mọi loại đề</option>
-                    {EXAM_CATEGORIES.map((c) => (
-                      <option key={c.code} value={c.code}>
-                        {c.label}{catCounts[c.code] ? ` (${catCounts[c.code]})` : ''}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              {advOpen && (
+                <div className="nx-filter-popover" role="dialog" aria-label="Bộ lọc nâng cao">
+                  <div className="nx-filter-group">
+                    <label htmlFor="st-grade-sel">Khối lớp</label>
+                    <select id="st-grade-sel" className="nx-select" value={grade} onChange={(e) => setGrade(e.target.value)}>
+                      <option value="all">Mọi khối</option>
+                      <option value="12">Lớp 12</option>
+                      <option value="11">Lớp 11</option>
+                      <option value="10">Lớp 10</option>
+                    </select>
+                  </div>
 
-                <div className="nx-filter-group">
-                  <label htmlFor="st-dur-sel">Thời lượng</label>
-                  <select id="st-dur-sel" className="nx-select" value={durationFilter} onChange={(e) => setDurationFilter(e.target.value as DurationFilter)}>
-                    <option value="all">Mọi thời lượng</option>
-                    <option value="short">≤ 30 phút</option>
-                    <option value="medium">31–60 phút</option>
-                    <option value="long">&gt; 60 phút</option>
-                  </select>
-                </div>
+                  <div className="nx-filter-group">
+                    <label htmlFor="st-cat-sel">Loại đề</label>
+                    <select id="st-cat-sel" className="nx-select" value={cat} onChange={(e) => setCat(e.target.value)}>
+                      <option value="all">Mọi loại đề</option>
+                      {EXAM_CATEGORIES.map((c) => (
+                        <option key={c.code} value={c.code}>
+                          {c.label}{catCounts[c.code] ? ` (${catCounts[c.code]})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-                <div className="nx-filter-group">
-                  <label htmlFor="st-sort-sel">Sắp xếp</label>
-                  <select id="st-sort-sel" className="nx-select" value={sortBy} onChange={(e) => setSortBy(e.target.value as SortOption)}>
-                    <option value="newest">Mới nhất</option>
-                    <option value="popular">Nhiều bạn làm</option>
-                    <option value="shortest">Ngắn nhất</option>
-                    <option value="fewest">Ít câu nhất</option>
-                  </select>
-                </div>
+                  <div className="nx-filter-group">
+                    <label htmlFor="st-dur-sel">Thời lượng</label>
+                    <select id="st-dur-sel" className="nx-select" value={durationFilter} onChange={(e) => setDurationFilter(e.target.value as DurationFilter)}>
+                      <option value="all">Mọi thời lượng</option>
+                      <option value="short">≤ 30 phút</option>
+                      <option value="medium">31–60 phút</option>
+                      <option value="long">&gt; 60 phút</option>
+                    </select>
+                  </div>
 
-                <div className="nx-filter-group">
-                  <label>Kiểu hiển thị</label>
-                  <div className="nx-seg" role="group" aria-label="Kiểu hiển thị">
-                    <button
-                      type="button"
-                      className={viewMode === 'list' ? 'is-active' : ''}
-                      onClick={() => changeViewMode('list')}
-                      style={{ flex: 1, justifyContent: 'center', display: 'inline-flex', alignItems: 'center', gap: 5 }}
-                    >
-                      <List size={13} aria-hidden="true" /> Danh sách
+                  <div className="nx-filter-group">
+                    <label htmlFor="st-sort-sel">Sắp xếp</label>
+                    <select id="st-sort-sel" className="nx-select" value={sortBy} onChange={(e) => setSortBy(e.target.value as SortOption)}>
+                      <option value="newest">Mới nhất</option>
+                      <option value="popular">Nhiều bạn làm</option>
+                      <option value="shortest">Ngắn nhất</option>
+                      <option value="fewest">Ít câu nhất</option>
+                    </select>
+                  </div>
+
+                  <div className="nx-filter-foot">
+                    <button type="button" className="btn ghost sm" onClick={resetAllFilters} disabled={!hasAnyFilter}>
+                      Đặt lại
                     </button>
-                    <button
-                      type="button"
-                      className={viewMode === 'grid' ? 'is-active' : ''}
-                      onClick={() => changeViewMode('grid')}
-                      style={{ flex: 1, justifyContent: 'center', display: 'inline-flex', alignItems: 'center', gap: 5 }}
-                    >
-                      <LayoutGrid size={13} aria-hidden="true" /> Thẻ gọn
+                    <button type="button" className="btn primary sm" onClick={() => setAdvOpen(false)}>
+                      Xong
                     </button>
                   </div>
                 </div>
-
-                <div className="nx-filter-foot">
-                  <button type="button" className="btn ghost sm" onClick={resetAllFilters} disabled={!hasAnyFilter}>
-                    Đặt lại
-                  </button>
-                  <button type="button" className="btn primary sm" onClick={() => setAdvOpen(false)}>
-                    Xong
-                  </button>
-                </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -334,87 +335,94 @@ export function PracticeHub() {
         </div>
       ) : viewMode === 'grid' ? (
         <div className="ex-grid">
-          {filtered.map((exam) => {
-            const tone = CAT_TONE[exam.category] ?? 'teal';
-            return (
-              <button key={exam.id} type="button" className={`ex-card is-${tone}`} onClick={() => setPicked(exam)}>
-                <div className="ex-card-top">
-                  <span className="ex-card-cat">{CATEGORY_SHORT[exam.category] ?? exam.categoryLabel}</span>
-                  {exam.inProgress ? (
-                    <span className="ex-status is-warn">Đang làm</span>
-                  ) : exam.bestScore !== null ? (
-                    <span className="ex-best" style={{ color: scoreColor(exam.bestScore) }}>
-                      <Trophy size={13} aria-hidden="true" /> {fmtScore(exam.bestScore)}
-                    </span>
-                  ) : (
-                    <span className="ex-new">Chưa làm</span>
-                  )}
-                </div>
-                <div className="ex-card-title">{exam.title}</div>
-                <div className="ex-card-bottom">
-                  <span className="ex-card-specs">
-                    <span>{exam.durationMin} phút</span>
-                    <span className="ex-dot" aria-hidden="true">·</span>
-                    <span>{exam.questionCount} câu</span>
-                    {exam.grade ? (
-                      <>
-                        <span className="ex-dot" aria-hidden="true">·</span>
-                        <span>Lớp {exam.grade}</span>
-                      </>
-                    ) : null}
+          {filtered.map((exam) => (
+            <button key={exam.id} type="button" className="ex-card" onClick={() => setPicked(exam)}>
+              <div className="ex-card-top">
+                <span className="ex-card-cat">{CATEGORY_SHORT[exam.category] ?? exam.categoryLabel}</span>
+                {exam.inProgress ? (
+                  <span className="ex-status is-warn">
+                    <span className="nx-dot is-warn" aria-hidden="true" /> Đang làm
                   </span>
-                  <span className="ex-card-right">
-                    {exam.attemptCount ? <span className="ex-attempts">{exam.attemptCount} lần</span> : null}
-                    <ChevronRight size={15} aria-hidden="true" />
+                ) : exam.bestScore !== null ? (
+                  <span className="ex-best mono-num" style={{ color: scoreColor(exam.bestScore) }}>
+                    <Trophy size={12} aria-hidden="true" /> {fmtScore(exam.bestScore)}
                   </span>
-                </div>
-              </button>
-            );
-          })}
+                ) : (
+                  <span className="ex-new">
+                    <span className="nx-dot is-neutral" aria-hidden="true" /> Chưa làm
+                  </span>
+                )}
+              </div>
+              <div className="ex-card-title">{exam.title}</div>
+              <div className="ex-card-bottom">
+                <span className="ex-card-specs mono-num">
+                  <span>{exam.durationMin}p</span>
+                  <span className="ex-dot" aria-hidden="true">·</span>
+                  <span>{exam.questionCount} câu</span>
+                  {exam.grade ? (
+                    <>
+                      <span className="ex-dot" aria-hidden="true">·</span>
+                      <span>Lớp {exam.grade}</span>
+                    </>
+                  ) : null}
+                </span>
+                <span className="ex-card-right">
+                  {exam.attemptCount ? <span className="ex-attempts mono-num">{exam.attemptCount} lần</span> : null}
+                  <ChevronRight size={14} aria-hidden="true" />
+                </span>
+              </div>
+            </button>
+          ))}
         </div>
       ) : (
-        <div className="ex-list" role="list">
-          {filtered.map((exam) => {
-            const tone = CAT_TONE[exam.category] ?? 'teal';
-            return (
-              <button key={exam.id} type="button" role="listitem" className={`ex-row is-${tone}`} onClick={() => setPicked(exam)}>
-                <div className="ex-row-main">
-                  <div className="ex-row-title">{exam.title}</div>
-                  <div className="ex-row-meta">
-                    <span className="ex-row-cat">{CATEGORY_LABEL[exam.category] ?? exam.categoryLabel}</span>
-                    <span className="ex-dot" aria-hidden="true">·</span>
-                    <span>{exam.durationMin} phút</span>
-                    <span className="ex-dot" aria-hidden="true">·</span>
-                    <span>{exam.questionCount} câu</span>
-                    {exam.grade ? (
-                      <>
-                        <span className="ex-dot" aria-hidden="true">·</span>
-                        <span>Lớp {exam.grade}</span>
-                      </>
-                    ) : null}
-                    {exam.attemptCount ? (
-                      <>
-                        <span className="ex-dot" aria-hidden="true">·</span>
-                        <span>Đã làm {exam.attemptCount} lần</span>
-                      </>
-                    ) : null}
-                  </div>
+        <div className="ex-list" role="table" aria-label="Danh sách đề luyện tập">
+          <div className="ex-list-head" role="row">
+            <span role="columnheader">Đề thi</span>
+            <span role="columnheader">Quy mô</span>
+            <span role="columnheader" style={{ textAlign: 'right' }}>Trạng thái</span>
+            <span aria-hidden="true" />
+          </div>
+          {filtered.map((exam) => (
+            <button key={exam.id} type="button" role="row" className="ex-row" onClick={() => setPicked(exam)}>
+              <div className="ex-row-main" role="cell">
+                <div className="ex-row-title">{exam.title}</div>
+                <div className="ex-row-meta">
+                  <span className="ex-row-cat">{CATEGORY_LABEL[exam.category] ?? exam.categoryLabel}</span>
+                  {exam.grade ? (
+                    <>
+                      <span className="ex-dot" aria-hidden="true">·</span>
+                      <span>Lớp {exam.grade}</span>
+                    </>
+                  ) : null}
+                  {exam.attemptCount ? (
+                    <>
+                      <span className="ex-dot" aria-hidden="true">·</span>
+                      <span className="mono-num">{exam.attemptCount} lần làm</span>
+                    </>
+                  ) : null}
                 </div>
-                <div className="ex-row-side">
-                  {exam.inProgress ? (
-                    <span className="ex-status is-warn">Đang làm</span>
-                  ) : exam.bestScore !== null ? (
-                    <span className="ex-best" style={{ color: scoreColor(exam.bestScore) }}>
-                      <Trophy size={13} aria-hidden="true" /> {fmtScore(exam.bestScore)}
-                    </span>
-                  ) : (
-                    <span className="ex-new">Chưa làm</span>
-                  )}
-                  <ChevronRight size={15} className="ex-row-chevron" aria-hidden="true" />
-                </div>
-              </button>
-            );
-          })}
+              </div>
+              <div className="ex-row-spec mono-num" role="cell">
+                {exam.questionCount} câu · {exam.durationMin} phút
+              </div>
+              <div className="ex-row-side" role="cell">
+                {exam.inProgress ? (
+                  <span className="ex-status is-warn">
+                    <span className="nx-dot is-warn" aria-hidden="true" /> Đang làm
+                  </span>
+                ) : exam.bestScore !== null ? (
+                  <span className="ex-best mono-num" style={{ color: scoreColor(exam.bestScore) }}>
+                    <Trophy size={12} aria-hidden="true" /> {fmtScore(exam.bestScore)}
+                  </span>
+                ) : (
+                  <span className="ex-new">
+                    <span className="nx-dot is-neutral" aria-hidden="true" /> Chưa làm
+                  </span>
+                )}
+              </div>
+              <ChevronRight size={14} className="ex-row-chevron" aria-hidden="true" />
+            </button>
+          ))}
         </div>
       )}
 

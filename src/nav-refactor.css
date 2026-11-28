@@ -3,43 +3,43 @@
    ========================================================================== */
 
 :root {
-  --nav-bg: #f3f2ee;
+  --nav-bg: #f3f3f1;
   --nav-surface: #ffffff;
-  --nav-soft: #e6f4f1;
-  --nav-hover: #eae8e2;
-  --nav-primary: #0f766e;
-  --nav-accent: #0f766e;
-  --nav-ink: #18181b;
-  --nav-muted: #57534e;
-  --nav-border: #e5e3dc;
+  --nav-soft: rgba(13, 148, 136, 0.1);
+  --nav-hover: #e8e8e4;
+  --nav-primary: #0d9488;
+  --nav-accent: #0d9488;
+  --nav-ink: #09090b;
+  --nav-muted: #71717a;
+  --nav-border: #e4e4e7;
   --nav-active-bg: #ffffff;
-  --nav-active-border: #e2e0d8;
-  --nav-active-shadow: 0 1px 2px rgba(24, 24, 27, 0.05);
-  --nav-pop-ink: #18181b;
-  --nav-pop-muted: #57534e;
-  --nav-pop-hover: #f3f2ee;
-  --nav-pop-border: #e5e3dc;
-  --nav-shadow: 0 14px 32px -8px rgba(24, 24, 27, 0.14), 0 4px 10px rgba(24, 24, 27, 0.06);
+  --nav-active-border: #e4e4e7;
+  --nav-active-shadow: none;
+  --nav-pop-ink: #09090b;
+  --nav-pop-muted: #71717a;
+  --nav-pop-hover: #f3f3f1;
+  --nav-pop-border: #e4e4e7;
+  --nav-shadow: 0 8px 24px -4px rgba(9, 9, 11, 0.1), 0 0 0 1px rgba(9, 9, 11, 0.04);
 }
 
 [data-theme='dark'] {
-  --nav-bg: #151518;
-  --nav-surface: #1d1d22;
-  --nav-soft: rgba(20, 184, 166, 0.15);
-  --nav-hover: rgba(255, 255, 255, 0.06);
+  --nav-bg: #121215;
+  --nav-surface: #18181c;
+  --nav-soft: rgba(45, 212, 191, 0.14);
+  --nav-hover: rgba(255, 255, 255, 0.05);
   --nav-primary: #2dd4bf;
   --nav-accent: #2dd4bf;
-  --nav-ink: #f4f4f5;
+  --nav-ink: #fafafa;
   --nav-muted: #a1a1aa;
-  --nav-border: #25252b;
-  --nav-active-bg: #222228;
-  --nav-active-border: #303038;
-  --nav-active-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
-  --nav-pop-ink: #f4f4f5;
+  --nav-border: #27272a;
+  --nav-active-bg: #18181c;
+  --nav-active-border: #27272a;
+  --nav-active-shadow: none;
+  --nav-pop-ink: #fafafa;
   --nav-pop-muted: #a1a1aa;
-  --nav-pop-hover: rgba(255, 255, 255, 0.07);
-  --nav-pop-border: #2c2c34;
-  --nav-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
+  --nav-pop-hover: rgba(255, 255, 255, 0.06);
+  --nav-pop-border: #27272a;
+  --nav-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
 }
 
 /* Harmonious Editorial Sidebar Rail */
@@ -124,8 +124,8 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  border-radius: 9px;
-  transition: background-color 0.14s ease, box-shadow 0.14s ease;
+  border-radius: 4px;
+  transition: background-color 0.12s ease;
 }
 
 .nav-item-row:hover {
@@ -134,7 +134,7 @@
 
 .nav-item-row.is-active {
   background: var(--nav-active-bg);
-  box-shadow: inset 0 0 0 1px var(--nav-active-border), var(--nav-active-shadow);
+  box-shadow: inset 0 0 0 1px var(--nav-active-border);
 }
 
 .nav-item-row.is-active::before {
@@ -145,23 +145,23 @@
 .workspace-app .sidebar button.nav.nav-primary-link {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   flex: 1;
   min-width: 0;
-  height: 38px;
-  min-height: 38px;
-  padding: 0 11px;
-  border-radius: 9px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 4px;
   background: transparent;
   color: var(--nav-muted);
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 500;
   text-decoration: none;
   border: none;
   cursor: pointer;
   text-align: left;
   font-family: inherit;
-  transition: color 0.14s ease, background-color 0.14s ease;
+  transition: color 0.12s ease, background-color 0.12s ease;
 }
 
 .workspace-app .sidebar.collapsed a.nav.nav-primary-link,
@@ -273,17 +273,17 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 32px;
-  padding: 0 10px;
-  border-radius: 7px;
-  font-size: 13px;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 4px;
+  font-size: 12.5px;
   font-weight: 500;
   color: var(--nav-muted);
   text-decoration: none;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  transition: background-color 0.14s ease, color 0.14s ease;
+  transition: background-color 0.12s ease, color 0.12s ease;
 }
 
 .nav-sub-link svg {
@@ -318,10 +318,10 @@
 .sidebar-footer-account {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   width: 100%;
-  padding: 8px 10px;
-  border-radius: 10px;
+  padding: 7px 9px;
+  border-radius: 4px;
   border: none;
   background: transparent;
   font-family: inherit;
@@ -329,7 +329,7 @@
   cursor: pointer;
   text-decoration: none;
   color: var(--nav-ink);
-  transition: background-color 0.15s ease, color 0.15s ease;
+  transition: background-color 0.12s ease, color 0.12s ease;
 }
 
 .sidebar-footer-account:hover {
@@ -364,14 +364,14 @@
 /* Compact Popover / Dropdown for Sidebar & Mobile Tabbar */
 .nav-popover {
   position: absolute;
-  left: calc(100% + 10px);
+  left: calc(100% + 8px);
   top: 0;
-  min-width: 236px;
+  min-width: 232px;
   background: var(--nav-surface);
   border: 1px solid var(--nav-pop-border);
-  border-radius: 12px;
+  border-radius: 6px;
   box-shadow: var(--nav-shadow);
-  padding: 6px;
+  padding: 5px;
   z-index: 130;
   display: flex;
   flex-direction: column;
@@ -384,9 +384,9 @@
 }
 
 .nav-popover-header {
-  padding: 6px 10px 8px;
+  padding: 6px 9px 8px;
   border-bottom: 1px solid var(--nav-pop-border);
-  margin-bottom: 4px;
+  margin-bottom: 3px;
 }
 
 .nav-popover-header strong {
@@ -408,14 +408,14 @@
 .nav-popover-item {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   width: 100%;
-  padding: 8px 10px;
+  padding: 7px 9px;
   border: none;
-  border-radius: 8px;
+  border-radius: 4px;
   background: transparent;
   color: var(--nav-pop-ink);
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 500;
   font-family: inherit;
   text-decoration: none;

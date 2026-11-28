@@ -62,3 +62,90 @@ export function computeClassProgress(
   if (!total) return 0;
   return Math.max(0, Math.min(100, Math.round((done / total) * 100)));
 }
+
+export interface UpcomingTestItem {
+  id: string;
+  kind: 'scheduled' | 'timed-exam' | 'milestone';
+  title: string;
+  scheduleLabel: string;
+  metaLabel: string;
+  tone: DeadlineTone;
+  assignmentId?: number;
+  attemptId?: number | null;
+  state?: string;
+}
+
+export function buildUpcomingTests<
+  T extends {
+    id: number;
+    title: string;
+    state?: string;
+    mode?: string;
+    open_at?: number | null;
+    close_at?: number | null;
+    duration_min?: number | null;
+    attempt_id?: number | null;
+  },
+>(
+  assignments: T[],
+  examCountdown: { year: number; days: number },
+  nowMs = Date.now(),
+  formatDateTime: (ms: number) => string = (ms) =>
+    new Date(ms).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }),
+): UpcomingTestItem[] {
+  const items: UpcomingTestItem[] = [];
+
+  const scheduled = assignments
+    .filter((a) => a.state === 'upcoming')
+    .sort((a, b) => (a.open_at ?? Infinity) - (b.open_at ?? Infinity));
+
+  for (const a of scheduled) {
+    items.push({
+      id: `upcoming-${a.id}`,
+      kind: 'scheduled',
+      title: a.title,
+      scheduleLabel: a.open_at ? `Mở ${formatDateTime(a.open_at)}` : 'Sắp mở',
+      metaLabel: a.mode === 'exam' ? `Kiểm tra ${a.duration_min || 45} phút` : 'Bài tập lớp',
+      tone: 'info',
+      assignmentId: a.id,
+      attemptId: a.attempt_id,
+      state: a.state,
+    });
+  }
+
+  const timedOpen = assignments
+    .filter((a) => (a.state === 'open' || a.state === 'doing') && a.mode === 'exam')
+    .sort((a, b) => (a.close_at ?? Infinity) - (b.close_at ?? Infinity));
+
+  for (const a of timedOpen) {
+    const deadline = a.close_at ? formatDeadlineInfo(a.close_at, nowMs, formatDateTime) : { label: 'Đang mở', tone: 'info' as DeadlineTone };
+    items.push({
+      id: `exam-${a.id}`,
+      kind: 'timed-exam',
+      title: a.title,
+      scheduleLabel: deadline.label,
+      metaLabel: `Đề thi ${a.duration_min || 45} phút`,
+      tone: deadline.tone,
+      assignmentId: a.id,
+      attemptId: a.attempt_id,
+      state: a.state,
+    });
+  }
+
+  items.push({
+    id: `thpt-${examCountdown.year}`,
+    kind: 'milestone',
+    title: `Kỳ thi Tốt nghiệp THPT ${examCountdown.year}`,
+    scheduleLabel: `Còn ${examCountdown.days} ngày`,
+    metaLabel: 'Cấu trúc chuẩn 2025 · 90 phút',
+    tone: 'info',
+  });
+
+  return items;
+}
+
+export function computeWeeklyTotal(week: { day: string; questions: number }[] | undefined): number {
+  if (!Array.isArray(week)) return 0;
+  return week.reduce((sum, d) => sum + Math.max(0, Number(d?.questions ?? 0)), 0);
+}
+

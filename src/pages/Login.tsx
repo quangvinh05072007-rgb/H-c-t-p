@@ -32,6 +32,7 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
   const [displayName, setDisplayName] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [inviteCode, setInviteCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [showRoleModal, setShowRoleModal] = useState(false);
@@ -76,12 +77,14 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
     setBusy(true);
     setError(null);
     try {
-      const res = await post('/api/register', {
+      const payload: Record<string, string> = {
         displayName: displayName.trim(),
         username: username.trim(),
         password,
         role,
-      });
+      };
+      if (role === 'teacher' && inviteCode.trim()) payload.inviteCode = inviteCode.trim();
+      const res = await post('/api/register', payload);
       if (res.token) setSessionToken(res.token);
       onLogin(res.user);
     } catch (err: any) {
@@ -91,13 +94,19 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
     }
   };
 
+  const minPasswordLength = authMode === 'register' && role === 'teacher' ? 8 : 6;
+
   const handleFormSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (authMode === 'login') {
       if (!username.trim() || !password) return;
       doLogin(username, password);
     } else {
-      if (!displayName.trim() || !username.trim() || password.length < 6) return;
+      if (!displayName.trim() || !username.trim() || password.length < minPasswordLength) return;
+      if (role === 'teacher' && !inviteCode.trim()) {
+        setError('Vui lòng nhập mã mời Giáo viên do quản trị hệ thống cấp.');
+        return;
+      }
       doRegister();
     }
   };
@@ -110,11 +119,11 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
   return (
     <div className="lg-split">
       {/* Left Architectural Editorial Showcase */}
-      <section className="lg-showcase" aria-label="Giới thiệu SmartExam AI">
+      <section className="lg-showcase" aria-label="Giới thiệu SmartExam">
         <div className="lg-showcase-inner">
           <div className="lg-showcase-brand">
             <AzotaLogo size={36} />
-            <span>SmartExam AI</span>
+            <span>SmartExam</span>
           </div>
 
           <div>
@@ -185,8 +194,8 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
               display: 'grid',
               gridTemplateColumns: '1fr 1fr',
               gap: 4,
-              padding: 4,
-              borderRadius: 10,
+              padding: 3,
+              borderRadius: 6,
               background: 'var(--surface-2)',
               border: '1px solid var(--line)',
             }}
@@ -197,15 +206,15 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
               aria-selected={authMode === 'login'}
               onClick={() => switchMode('login')}
               style={{
-                padding: '8px 10px',
-                borderRadius: 7,
-                border: 'none',
+                padding: '7px 10px',
+                borderRadius: 4,
+                border: authMode === 'login' ? '1px solid var(--line)' : '1px solid transparent',
                 cursor: 'pointer',
                 fontWeight: 600,
-                fontSize: 13.5,
+                fontSize: 13,
                 background: authMode === 'login' ? 'var(--surface)' : 'transparent',
                 color: authMode === 'login' ? 'var(--ink)' : 'var(--ink-3)',
-                boxShadow: authMode === 'login' ? 'var(--shadow-sm)' : 'none',
+                boxShadow: 'none',
               }}
             >
               Đăng nhập
@@ -216,15 +225,15 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
               aria-selected={authMode === 'register'}
               onClick={() => switchMode('register')}
               style={{
-                padding: '8px 10px',
-                borderRadius: 7,
-                border: 'none',
+                padding: '7px 10px',
+                borderRadius: 4,
+                border: authMode === 'register' ? '1px solid var(--line)' : '1px solid transparent',
                 cursor: 'pointer',
                 fontWeight: 600,
-                fontSize: 13.5,
+                fontSize: 13,
                 background: authMode === 'register' ? 'var(--surface)' : 'transparent',
                 color: authMode === 'register' ? 'var(--ink)' : 'var(--ink-3)',
-                boxShadow: authMode === 'register' ? 'var(--shadow-sm)' : 'none',
+                boxShadow: 'none',
               }}
             >
               Đăng ký tài khoản
@@ -290,6 +299,20 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
                     placeholder={role === 'teacher' ? 'VD: Thầy Trần Văn Minh' : 'VD: Nguyễn Minh An'}
                   />
                 </label>
+
+                {role === 'teacher' && (
+                  <label className="field">
+                    <span>Mã mời Giáo viên (do quản trị cấp)</span>
+                    <input
+                      className="input"
+                      autoComplete="off"
+                      value={inviteCode}
+                      onChange={(e) => setInviteCode(e.target.value)}
+                      required
+                      placeholder="Nhập mã mời giáo viên"
+                    />
+                  </label>
+                )}
               </>
             )}
 
@@ -306,7 +329,11 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
             </label>
 
             <label className="field">
-              <span>{authMode === 'register' ? 'Mật khẩu (tối thiểu 6 ký tự)' : 'Mật khẩu'}</span>
+              <span>
+                {authMode === 'register'
+                  ? `Mật khẩu (tối thiểu ${minPasswordLength} ký tự)`
+                  : 'Mật khẩu'}
+              </span>
               <input
                 className="input"
                 type="password"
@@ -314,7 +341,7 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
-                minLength={authMode === 'register' ? 6 : undefined}
+                minLength={authMode === 'register' ? minPasswordLength : undefined}
                 placeholder="Nhập mật khẩu"
               />
             </label>
@@ -332,7 +359,10 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
                 busy ||
                 !username.trim() ||
                 !password ||
-                (authMode === 'register' && (!displayName.trim() || password.length < 6))
+                (authMode === 'register' &&
+                  (!displayName.trim() ||
+                    password.length < minPasswordLength ||
+                    (role === 'teacher' && !inviteCode.trim())))
               }
             >
               {busy

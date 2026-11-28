@@ -1,10 +1,22 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, Award, CircleCheck, Flame, RotateCcw, Sparkles, Target } from 'lucide-react';
+import {
+  ArrowRight,
+  Award,
+  CalendarClock,
+  CircleCheck,
+  ClipboardList,
+  Flame,
+  RotateCcw,
+  Target,
+  TrendingUp,
+} from 'lucide-react';
 import { get, post, put } from '../../api';
 import { ErrorBox, fmtDateTime, fmtScore, go, Loading, scoreColor, useApp, useAsync } from '../../ui/kit';
 import {
+  buildUpcomingTests,
   computeGoalPercent,
   computeNextExamCountdown,
+  computeWeeklyTotal,
   formatDeadlineInfo,
   partitionStudentAssignments,
 } from '../../utils/studentHomeHelpers';
@@ -47,7 +59,8 @@ export function StudentHome() {
 
   const home = data.home;
   const assignments: any[] = home.assignments ?? [];
-  const { open, upcoming, done } = partitionStudentAssignments(assignments);
+  const { open, done } = partitionStudentAssignments(assignments);
+  const upcomingTests = buildUpcomingTests(assignments, exam, Date.now(), fmtDateTime);
 
   const recent = home.recentAttempt || done[0] || null;
   const practiceInProgress = home.practiceInProgress;
@@ -56,6 +69,7 @@ export function StudentHome() {
   const streak = home.streak ?? 0;
   const goalPercent = computeGoalPercent(today.questions, today.goal);
   const goal: GoalPlan | null = goalOverride ?? data.goal ?? null;
+  const weeklyTotal = computeWeeklyTotal(goal?.week);
   const todoCount = open.length + (practiceInProgress ? 1 : 0);
   const feedback = home.teacherFeedback;
 
@@ -93,7 +107,6 @@ export function StudentHome() {
   const enrolledClasses = user.classes?.length ? user.classes : user.class ? [user.class] : [];
   const classLine = enrolledClasses.length ? `Lớp ${enrolledClasses[0].name} · ` : '';
 
-  // Single Priority #1 Spotlight Action (eliminates choice paralysis!)
   const spotlight = (() => {
     if (practiceInProgress) {
       return {
@@ -134,264 +147,357 @@ export function StudentHome() {
   })();
 
   return (
-    <div className="su-page sh-page" style={{ gap: 20 }}>
-      <header className="nx-header" style={{ borderBottom: 'none', paddingBottom: 0 }}>
+    <div className="su-page sh-bento-page">
+      <header className="nx-header sh-bento-header">
         <div className="nx-header-main">
-          <div className="nx-header-kicker tabular-nums">
-            {classLine}Còn {exam.days} ngày tới kỳ thi THPT {exam.year}
+          <div className="nx-header-kicker">
+            {classLine}Còn <span className="mono-num">{exam.days}</span> ngày tới kỳ thi THPT <span className="mono-num">{exam.year}</span>
           </div>
           <h1>{greeting}, {user.displayName}</h1>
         </div>
       </header>
 
-      {/* Single #1 Priority Action Spotlight (Sole Primary CTA on page) */}
-      <section className="nx-spotlight" aria-label="Việc ưu tiên ngay lúc này">
-        <div className="nx-spotlight-body">
-          <span className="nx-spotlight-kicker">
-            <Sparkles size={13} aria-hidden="true" /> {spotlight.kicker}
-          </span>
-          <h2 className="nx-spotlight-title">{spotlight.title}</h2>
-          <span className="nx-spotlight-meta">{spotlight.meta}</span>
-        </div>
-        <button type="button" className="btn primary" disabled={busy} onClick={spotlight.onAction}>
-          {spotlight.cta} <ArrowRight size={15} aria-hidden="true" />
-        </button>
-      </section>
+      {/* High-density 12-column Bento Workspace */}
+      <div className="sh-bento-grid" data-testid="student-bento-grid">
+        {/* Focus Strip Bento Cell */}
+        <section className="widget-card sh-bento-cell sh-bento-focus nx-spotlight" data-testid="bento-focus" aria-label="Việc ưu tiên ngay lúc này">
+          <div className="nx-spotlight-body">
+            <span className="nx-spotlight-kicker">{spotlight.kicker}</span>
+            <h2 className="nx-spotlight-title">{spotlight.title}</h2>
+            <span className="nx-spotlight-meta">{spotlight.meta}</span>
+          </div>
+          <button type="button" className="btn primary" disabled={busy} onClick={spotlight.onAction}>
+            {spotlight.cta} <ArrowRight size={15} aria-hidden="true" />
+          </button>
+        </section>
 
-      {/* Hairline 4-metric calm summary strip with semantic icon medallions */}
-      <section className="nx-stats-strip" aria-label="Tiến độ hôm nay">
-        <div className="nx-stats-cell">
+        {/* 4 Compact KPI Bento Cells */}
+        <div className="widget-card sh-bento-cell sh-bento-kpi" data-testid="bento-kpi-today">
           <div className="nx-stat-head">
             <span className="nx-stats-label">Hôm nay</span>
-            <span className="nx-stat-ico is-blue" aria-hidden="true"><Target size={15} /></span>
+            <span className="nx-stat-ico is-blue" aria-hidden="true"><Target size={14} /></span>
           </div>
-          <strong className="nx-stats-value">
+          <strong className="nx-stats-value mono-num">
             {today.questions || 0}<small>/{today.goal || 10} câu</small>
           </strong>
-          <span className="nx-stats-sub">{goalPercent}% mục tiêu ngày</span>
+          <div className="sh-kpi-meter" aria-hidden="true">
+            <span style={{ width: `${goalPercent}%` }} />
+          </div>
+          <span className="nx-stats-sub"><span className="mono-num">{goalPercent}%</span> mục tiêu ngày</span>
         </div>
 
-        <div className="nx-stats-cell">
+        <div className="widget-card sh-bento-cell sh-bento-kpi" data-testid="bento-kpi-streak">
           <div className="nx-stat-head">
             <span className="nx-stats-label">Chuỗi học</span>
-            <span className="nx-stat-ico is-green" aria-hidden="true"><Flame size={15} /></span>
+            <span className="nx-stat-ico is-green" aria-hidden="true"><Flame size={14} /></span>
           </div>
-          <strong className="nx-stats-value">
+          <strong className="nx-stats-value mono-num">
             {streak}<small>ngày</small>
           </strong>
-          <span className="nx-stats-sub">Duy trì đều mỗi ngày</span>
+          <span className="nx-stats-sub">Tuần này <span className="mono-num">{weeklyTotal}</span> câu</span>
         </div>
 
-        <button type="button" className="nx-stats-cell" onClick={() => go('/so-tay-loi-sai')}>
+        <button type="button" className="widget-card sh-bento-cell sh-bento-kpi is-interactive" data-testid="bento-kpi-mistakes" onClick={() => go('/so-tay-loi-sai')}>
           <div className="nx-stat-head">
             <span className="nx-stats-label">Câu sai đến hạn</span>
-            <span className={`nx-stat-ico ${dueCount > 0 ? 'is-amber' : 'is-green'}`} aria-hidden="true"><RotateCcw size={15} /></span>
+            <span className={`nx-stat-ico ${dueCount > 0 ? 'is-amber' : 'is-green'}`} aria-hidden="true"><RotateCcw size={14} /></span>
           </div>
-          <strong className="nx-stats-value" style={{ color: dueCount > 0 ? 'var(--warn)' : 'var(--good)' }}>
+          <strong className="nx-stats-value mono-num" style={{ color: dueCount > 0 ? 'var(--warn)' : 'var(--good)' }}>
             {dueCount}
           </strong>
           <span className="nx-stats-sub">{dueCount > 0 ? 'Mở sổ lỗi sai' : 'Không tồn đọng'}</span>
         </button>
 
-        <button type="button" className="nx-stats-cell" onClick={() => go('/ho-so')}>
+        <button type="button" className="widget-card sh-bento-cell sh-bento-kpi is-interactive" data-testid="bento-kpi-recent" onClick={() => go('/ho-so')}>
           <div className="nx-stat-head">
             <span className="nx-stats-label">Bài gần nhất</span>
-            <span className={`nx-stat-ico ${recent?.score10 != null && recent.score10 < 5 ? 'is-rose' : 'is-indigo'}`} aria-hidden="true"><Award size={15} /></span>
+            <span className={`nx-stat-ico ${recent?.score10 != null && recent.score10 < 5 ? 'is-rose' : 'is-indigo'}`} aria-hidden="true"><Award size={14} /></span>
           </div>
-          <strong className="nx-stats-value" style={{ color: recent?.score10 != null ? scoreColor(recent.score10) : undefined }}>
+          <strong className="nx-stats-value mono-num" style={{ color: recent?.score10 != null ? scoreColor(recent.score10) : undefined }}>
             {recent?.score10 != null ? fmtScore(recent.score10) : '—'}
             {recent?.score10 != null && <small>/10</small>}
           </strong>
           <span className="nx-stats-sub">{recent ? recent.title : 'Xem kết quả học tập'}</span>
         </button>
-      </section>
 
-      {feedback && (
-        <section className="nx-panel" aria-label="Lời phê của giáo viên" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-          <div className="nx-row-copy">
-            <div className="nx-row-title">{feedback.teacherStamp || 'Lời phê mới từ giáo viên'} · {feedback.title}</div>
-            {feedback.teacherFeedback && <div className="nx-row-sub">“{feedback.teacherFeedback}”</div>}
-          </div>
-          <a className="btn sm" href={`#/ket-qua/${feedback.id}`}>Xem lời phê</a>
-        </section>
-      )}
-
-      {/* Clean 2-column workspace */}
-      <div className="su-split">
-        <div className="su-col" style={{ gap: 16 }}>
-          <section className="nx-panel" aria-label="Bài trên lớp">
-            <div className="nx-panel-head">
-              <h2>Bài trên lớp</h2>
-              <div className="nx-seg" role="tablist">
-                <button type="button" role="tab" aria-selected={tab === 'todo'} className={tab === 'todo' ? 'is-active' : ''} onClick={() => setTab('todo')}>
-                  Cần làm ({todoCount})
-                </button>
-                <button type="button" role="tab" aria-selected={tab === 'done'} className={tab === 'done' ? 'is-active' : ''} onClick={() => setTab('done')}>
-                  Đã nộp ({done.length})
-                </button>
-              </div>
+        {feedback && (
+          <section className="widget-card sh-bento-cell sh-bento-feedback" aria-label="Lời phê của giáo viên">
+            <div className="nx-row-copy">
+              <div className="nx-row-title">{feedback.teacherStamp || 'Lời phê mới từ giáo viên'} · {feedback.title}</div>
+              {feedback.teacherFeedback && <div className="nx-row-sub">“{feedback.teacherFeedback}”</div>}
             </div>
+            <a className="btn sm" href={`#/ket-qua/${feedback.id}`}>Xem lời phê</a>
+          </section>
+        )}
 
-            {tab === 'todo' ? (
-              todoCount === 0 && upcoming.length === 0 ? (
-                <div className="row" style={{ gap: 10, padding: '8px 0' }}>
-                  <CircleCheck size={16} style={{ color: 'var(--good)' }} aria-hidden="true" />
-                  <span className="small muted">Đã hoàn thành hết bài trên lớp. Bạn có thể chuyển sang Tự học.</span>
-                </div>
-              ) : (
-                <div className="nx-row-list">
-                  {open.map((a) => {
-                    const d = formatDeadlineInfo(a.close_at, Date.now(), fmtDateTime);
-                    return (
-                      <div key={a.id} className="nx-row-item">
-                        <div className="nx-row-copy">
-                          <div className="nx-row-title">{a.title}</div>
-                          <div className="nx-row-sub">
-                            {d.label} · {a.mode === 'exam' ? `Thi ${a.duration_min || 45} phút` : 'Bài tập'}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          className="btn sm"
-                          disabled={busy}
-                          onClick={() => (a.attempt_id ? go(`/thi/${a.attempt_id}`) : startAssignment(a.id))}
-                        >
-                          {a.state === 'doing' ? 'Làm tiếp' : 'Vào làm'}
-                        </button>
+        {/* Functional Bento Cell 1: Active Assignments */}
+        <section className="widget-card sh-bento-cell sh-bento-assignments" data-testid="bento-active-assignments" aria-label="Bài tập đang mở">
+          <div className="sh-bento-head">
+            <div className="sh-bento-title-wrap">
+              <ClipboardList size={15} className="sh-bento-ico" aria-hidden="true" />
+              <h2>Bài tập đang mở</h2>
+              <span className="sh-bento-count mono-num">{tab === 'todo' ? todoCount : done.length}</span>
+            </div>
+            <div className="nx-seg" role="tablist" aria-label="Lọc bài tập">
+              <button type="button" role="tab" aria-selected={tab === 'todo'} className={tab === 'todo' ? 'is-active' : ''} onClick={() => setTab('todo')}>
+                Đang mở ({todoCount})
+              </button>
+              <button type="button" role="tab" aria-selected={tab === 'done'} className={tab === 'done' ? 'is-active' : ''} onClick={() => setTab('done')}>
+                Đã nộp ({done.length})
+              </button>
+            </div>
+          </div>
+
+          {tab === 'todo' ? (
+            todoCount === 0 ? (
+              <div className="sh-bento-empty">
+                <CircleCheck size={16} style={{ color: 'var(--good)', flexShrink: 0 }} aria-hidden="true" />
+                <span>Đã hoàn thành hết bài tập đang mở.</span>
+                <a className="su-link small" href="#/luyen-tap">Mở kho đề</a>
+              </div>
+            ) : (
+              <div className="nx-row-list">
+                {practiceInProgress && (
+                  <div className="nx-row-item">
+                    <div className="nx-row-copy">
+                      <div className="nx-row-title">{practiceInProgress.title}</div>
+                      <div className="nx-row-sub">
+                        <span className="sh-inline-warn">Đang làm dở</span> · Tự luyện
                       </div>
-                    );
-                  })}
-                  {upcoming.map((a) => (
+                    </div>
+                    <button type="button" className="btn sm" disabled={busy} onClick={() => go(`/thi/${practiceInProgress.id}`)}>
+                      Làm tiếp
+                    </button>
+                  </div>
+                )}
+                {open.map((a) => {
+                  const d = formatDeadlineInfo(a.close_at, Date.now(), fmtDateTime);
+                  return (
                     <div key={a.id} className="nx-row-item">
                       <div className="nx-row-copy">
                         <div className="nx-row-title">{a.title}</div>
-                        <div className="nx-row-sub">Mở lúc {fmtDateTime(a.open_at)}</div>
+                        <div className="nx-row-sub">
+                          <span className={d.tone === 'bad' ? 'sh-inline-bad' : d.tone === 'warn' ? 'sh-inline-warn' : undefined}>{d.label}</span>
+                          {' · '}
+                          <span className="mono-num">{a.mode === 'exam' ? `Thi ${a.duration_min || 45} phút` : 'Bài tập'}</span>
+                        </div>
                       </div>
-                      <span className="tiny muted">Sắp mở</span>
-                    </div>
-                  ))}
-                </div>
-              )
-            ) : done.length === 0 ? (
-              <div className="small muted" style={{ padding: '8px 0' }}>Chưa nộp bài nào.</div>
-            ) : (
-              <div className="nx-row-list">
-                {done.slice(0, 5).map((a) => (
-                  <div key={a.id} className="nx-row-item">
-                    <div className="nx-row-copy">
-                      <div className="nx-row-title">{a.title}</div>
-                      <div className="nx-row-sub">Đã nộp</div>
-                    </div>
-                    {a.score10 != null && (
-                      <strong className="tabular-nums small" style={{ color: scoreColor(a.score10) }}>
-                        {fmtScore(a.score10)}
-                      </strong>
-                    )}
-                    <a className="btn sm" href={`#/ket-qua/${a.attempt_id}`}>Xem</a>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-
-          {goal && goal.plan.length > 0 && (
-            <section className="nx-panel" aria-label="Gợi ý hôm nay">
-              <div className="nx-panel-head">
-                <h2>Gợi ý luyện thêm</h2>
-                <a className="su-link small" href="#/luyen-vo-han">Luyện nhanh</a>
-              </div>
-              <div className="nx-row-list">
-                {goal.plan.slice(0, 3).map((p, i) => (
-                  <div key={i} className="nx-row-item">
-                    <div className="nx-row-copy">
-                      <div className="nx-row-title" style={{ textDecoration: p.done ? 'line-through' : undefined, opacity: p.done ? 0.6 : 1 }}>
-                        {p.label}
-                      </div>
-                    </div>
-                    {p.kind === 'review' && (
-                      <button type="button" className="btn sm" disabled={busy} onClick={() => startReview(p.count)}>
-                        Ôn ngay
+                      <button
+                        type="button"
+                        className="btn sm"
+                        disabled={busy}
+                        onClick={() => (a.attempt_id ? go(`/thi/${a.attempt_id}`) : startAssignment(a.id))}
+                      >
+                        {a.state === 'doing' ? 'Làm tiếp' : 'Vào làm'}
                       </button>
-                    )}
-                    {p.kind === 'topic' && p.topic && (
-                      <button type="button" className="btn sm" disabled={busy} onClick={() => startTopicPractice(p.topic!, p.label)}>
-                        Luyện
-                      </button>
-                    )}
-                    {p.kind === 'daily' && !p.done && (
-                      <button type="button" className="btn sm" onClick={() => go('/luyen-vo-han')}>
-                        Làm tiếp
-                      </button>
-                    )}
-                  </div>
-                ))}
+                    </div>
+                  );
+                })}
               </div>
-            </section>
-          )}
-        </div>
-
-        <div className="su-col" style={{ gap: 16 }}>
-          <section className="nx-panel" aria-label="Mục tiêu & Nhịp học">
-            <div className="nx-panel-head">
-              <h2>Mục tiêu điểm</h2>
-              <select className="nx-select" style={{ height: 32, fontSize: 12.5 }} value={goal?.target ?? ''} onChange={(e) => saveTarget(e.target.value)} aria-label="Chọn mục tiêu điểm">
-                <option value="">Chưa đặt</option>
-                {TARGET_OPTIONS.map((v) => (
-                  <option key={v} value={v}>{fmtScore(v)} điểm</option>
-                ))}
-              </select>
+            )
+          ) : done.length === 0 ? (
+            <div className="sh-bento-empty">
+              <span>Chưa có bài nào đã nộp.</span>
             </div>
+          ) : (
+            <div className="nx-row-list">
+              {done.slice(0, 5).map((a) => (
+                <div key={a.id} className="nx-row-item">
+                  <div className="nx-row-copy">
+                    <div className="nx-row-title">{a.title}</div>
+                    <div className="nx-row-sub">Đã nộp{a.duration_min ? ` · ${a.duration_min} phút` : ''}</div>
+                  </div>
+                  {a.score10 != null && (
+                    <strong className="mono-num small" style={{ color: scoreColor(a.score10) }}>
+                      {fmtScore(a.score10)}
+                    </strong>
+                  )}
+                  <a className="btn sm" href={`#/ket-qua/${a.attempt_id}`}>Xem</a>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
 
+        {/* Functional Bento Cell 2: Learning Progress (Tall Right Cell) */}
+        <section className="widget-card sh-bento-cell sh-bento-progress" data-testid="bento-learning-progress" aria-label="Tiến độ học tập">
+          <div className="sh-bento-head">
+            <div className="sh-bento-title-wrap">
+              <TrendingUp size={15} className="sh-bento-ico" aria-hidden="true" />
+              <h2>Tiến độ học tập</h2>
+            </div>
+            <select
+              className="nx-select sh-target-select"
+              value={goal?.target ?? ''}
+              onChange={(e) => saveTarget(e.target.value)}
+              aria-label="Chọn mục tiêu điểm"
+            >
+              <option value="">Mục tiêu: Chưa đặt</option>
+              {TARGET_OPTIONS.map((v) => (
+                <option key={v} value={v}>Mục tiêu {fmtScore(v)}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="sh-progress-summary">
             {goal?.forecast ? (
-              <div className="small muted tabular-nums">
-                Dự báo hiện tại: <strong style={{ color: scoreColor(goal.forecast.score) }}>{fmtScore(goal.forecast.score)}</strong> (khoảng {fmtScore(goal.forecast.low)}–{fmtScore(goal.forecast.high)})
+              <div className="sh-forecast-readout">
+                <span className="tiny muted">Dự báo điểm thi</span>
+                <div className="sh-forecast-nums">
+                  <strong className="mono-num" style={{ color: scoreColor(goal.forecast.score) }}>
+                    {fmtScore(goal.forecast.score)}
+                  </strong>
+                  <span className="tiny muted mono-num">
+                    ({fmtScore(goal.forecast.low)}–{fmtScore(goal.forecast.high)})
+                  </span>
+                </div>
               </div>
             ) : (
-              <div className="small muted">Làm thêm 2 bài từ 10 câu để mở dự báo điểm tự động.</div>
+              <div className="small muted">Hoàn thành thêm 2 bài từ 10 câu để mở dự báo điểm tự động.</div>
             )}
+          </div>
 
-            {goal?.week && (
-              <div className="su-week" aria-label="Số câu đã làm 7 ngày qua" style={{ marginTop: 4 }}>
+          {goal?.week && (
+            <div className="sh-week-block">
+              <div className="sh-week-head">
+                <span className="tiny muted">Nhịp học 7 ngày qua</span>
+                <span className="tiny muted mono-num">{weeklyTotal} câu</span>
+              </div>
+              <div className="su-week sh-bento-week" aria-label="Số câu đã làm 7 ngày qua">
                 {goal.week.map((d) => {
                   const h = Math.min(1, d.questions / (goal.dailyGoal || 10));
                   const wd = WEEKDAY[new Date(`${d.day}T12:00:00+07:00`).getDay()];
                   return (
                     <div key={d.day} className="su-week-day" title={`${d.day}: ${d.questions} câu`}>
                       <div className="su-week-bar">
-                        <span style={{ height: `${Math.max(h * 100, d.questions ? 8 : 0)}%`, background: h >= 1 ? 'var(--good)' : 'var(--primary)' }} />
+                        <span style={{ height: `${Math.max(h * 100, d.questions ? 10 : 0)}%`, background: h >= 1 ? 'var(--good)' : 'var(--primary)' }} />
                       </div>
-                      <small>{wd}</small>
+                      <small className="mono-num">{wd}</small>
                     </div>
                   );
                 })}
               </div>
-            )}
+            </div>
+          )}
 
-            {(goal?.gainTopics?.length ?? 0) > 0 && (
-              <div className="nx-row-list" style={{ marginTop: 4 }}>
-                {goal!.gainTopics.slice(0, 2).map((t) => (
-                  <div key={t.topic} className="nx-row-item">
-                    <div className="nx-row-copy">
-                      <div className="nx-row-title">{t.name}</div>
-                      <div className="nx-row-sub tabular-nums">Thành thạo {Math.round(t.mastery * 100)}%</div>
+          {(goal?.gainTopics?.length ?? 0) > 0 && (
+            <div className="sh-topics-block">
+              <div className="sh-section-label">Chuyên đề cần củng cố</div>
+              <div className="nx-row-list">
+                {goal!.gainTopics.slice(0, 3).map((t) => {
+                  const pct = Math.round(t.mastery * 100);
+                  return (
+                    <div key={t.topic} className="nx-row-item sh-topic-item">
+                      <div className="nx-row-copy">
+                        <div className="sh-topic-line">
+                          <span className="nx-row-title">{t.name}</span>
+                          <span className="tiny muted mono-num">{pct}%</span>
+                        </div>
+                        <div className="sh-topic-bar" aria-hidden="true">
+                          <span style={{ width: `${Math.max(4, pct)}%` }} />
+                        </div>
+                      </div>
+                      <button type="button" className="btn sm" disabled={busy} onClick={() => startTopicPractice(t.topic, t.name)}>
+                        Luyện
+                      </button>
                     </div>
-                    <button type="button" className="btn sm" disabled={busy} onClick={() => startTopicPractice(t.topic, t.name)}>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div className="sh-bento-foot">
+            <span className="tiny muted">Bản đồ năng lực &amp; lịch sử</span>
+            <a className="su-link small" href="#/ho-so" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              Xem kết quả <ArrowRight size={13} aria-hidden="true" />
+            </a>
+          </div>
+        </section>
+
+        {/* Functional Bento Cell 3: Upcoming Tests */}
+        <section className="widget-card sh-bento-cell sh-bento-tests" data-testid="bento-upcoming-tests" aria-label="Bài kiểm tra sắp tới">
+          <div className="sh-bento-head">
+            <div className="sh-bento-title-wrap">
+              <CalendarClock size={15} className="sh-bento-ico" aria-hidden="true" />
+              <h2>Lịch kiểm tra sắp tới</h2>
+              <span className="sh-bento-count mono-num">{upcomingTests.length}</span>
+            </div>
+            <a className="su-link small" href="#/luyen-tap">Kho đề thi</a>
+          </div>
+
+          <div className="nx-row-list">
+            {upcomingTests.slice(0, 4).map((item) => (
+              <div key={item.id} className="nx-row-item">
+                <div className="nx-row-copy">
+                  <div className="nx-row-title">{item.title}</div>
+                  <div className="nx-row-sub">
+                    <span className={item.tone === 'bad' ? 'sh-inline-bad' : item.tone === 'warn' ? 'sh-inline-warn' : undefined}>
+                      {item.scheduleLabel}
+                    </span>
+                    {' · '}
+                    <span className="mono-num">{item.metaLabel}</span>
+                  </div>
+                </div>
+                {item.kind === 'scheduled' ? (
+                  <span className="tiny muted sh-upcoming-tag">Sắp mở</span>
+                ) : item.kind === 'timed-exam' && item.assignmentId ? (
+                  <button
+                    type="button"
+                    className="btn sm"
+                    disabled={busy}
+                    onClick={() => (item.attemptId ? go(`/thi/${item.attemptId}`) : startAssignment(item.assignmentId!))}
+                  >
+                    {item.state === 'doing' ? 'Thi tiếp' : 'Vào thi'}
+                  </button>
+                ) : (
+                  <button type="button" className="btn sm" disabled={busy} onClick={() => startMock()}>
+                    Thi thử
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Optional Recommended Quick Practice Bento Strip */}
+        {goal && goal.plan.length > 0 && (
+          <section className="widget-card sh-bento-cell sh-bento-plan" data-testid="bento-quick-plan" aria-label="Gợi ý luyện thêm">
+            <div className="sh-bento-head">
+              <div className="sh-bento-title-wrap">
+                <h2>Gợi ý luyện nhanh</h2>
+                <span className="sh-bento-count mono-num">{goal.plan.slice(0, 3).length}</span>
+              </div>
+              <a className="su-link small" href="#/luyen-vo-han">Luyện vô hạn</a>
+            </div>
+            <div className="sh-plan-grid">
+              {goal.plan.slice(0, 3).map((p, i) => (
+                <div key={i} className="sh-plan-item">
+                  <span className="nx-row-title" style={{ textDecoration: p.done ? 'line-through' : undefined, opacity: p.done ? 0.55 : 1 }}>
+                    {p.label}
+                  </span>
+                  {p.kind === 'review' && (
+                    <button type="button" className="btn sm" disabled={busy} onClick={() => startReview(p.count)}>
+                      Ôn ngay
+                    </button>
+                  )}
+                  {p.kind === 'topic' && p.topic && (
+                    <button type="button" className="btn sm" disabled={busy} onClick={() => startTopicPractice(p.topic!, p.label)}>
                       Luyện
                     </button>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <div style={{ paddingTop: 8, borderTop: '1px solid var(--line-subtle, var(--line))', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span className="tiny muted">Bản đồ năng lực &amp; lịch sử</span>
-              <a className="su-link small" href="#/ho-so" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                Xem kết quả <ArrowRight size={13} aria-hidden="true" />
-              </a>
+                  )}
+                  {p.kind === 'daily' && !p.done && (
+                    <button type="button" className="btn sm" onClick={() => go('/luyen-vo-han')}>
+                      Làm tiếp
+                    </button>
+                  )}
+                </div>
+              ))}
             </div>
           </section>
-        </div>
+        )}
       </div>
     </div>
   );
 }
+

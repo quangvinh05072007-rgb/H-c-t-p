@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, BellRing, CircleCheck, ClipboardCheck, FilePlus2, FolderOpen, Sparkles, Users } from 'lucide-react';
+import { ArrowRight, BellRing, CircleCheck, ClipboardCheck, FilePlus2, FolderOpen, Users } from 'lucide-react';
 import { get } from '../../api';
 import { ErrorBox, fmtDateTime, fmtScore, go, Loading, scoreColor, useApp, useAsync } from '../../ui/kit';
 
@@ -108,11 +108,11 @@ export function TeacherHome() {
         </div>
       </header>
 
-      {/* Cohesive Dark Slate-Cobalt Teacher Focus Anchor */}
+      {/* Minimalist Focus Strip (Quiet Chrome 2026) */}
       <section className="nx-spotlight is-teacher" aria-label="Tiêu điểm giảng dạy">
         <div className="nx-spotlight-body">
           <span className="nx-spotlight-kicker">
-            <Sparkles size={13} aria-hidden="true" /> {focusBanner.kicker}
+            <span className="nx-focus-dot" aria-hidden="true" /> {focusBanner.kicker}
           </span>
           <h2 className="nx-spotlight-title">{focusBanner.title}</h2>
           <span className="nx-spotlight-meta">{focusBanner.meta}</span>
@@ -122,43 +122,43 @@ export function TeacherHome() {
         </button>
       </section>
 
-      {/* Single calm hairline summary strip with semantic medallions */}
+      {/* Single calm hairline summary strip */}
       <section className="nx-stats-strip" aria-label="Tóm tắt nhanh">
         <button type="button" className="nx-stats-cell" onClick={() => go('/lop-hoc')}>
           <div className="nx-stat-head">
             <span className="nx-stats-label">Lớp phụ trách</span>
-            <span className="nx-stat-ico is-blue" aria-hidden="true"><Users size={15} /></span>
+            <span className="nx-stat-ico is-blue" aria-hidden="true"><Users size={14} /></span>
           </div>
-          <strong className="nx-stats-value">{data.classes.length}</strong>
-          <span className="nx-stats-sub">{totalStudents} học sinh</span>
+          <strong className="nx-stats-value mono-num">{data.classes.length}</strong>
+          <span className="nx-stats-sub"><span className="mono-num">{totalStudents}</span> học sinh</span>
         </button>
 
         <div className="nx-stats-cell">
           <div className="nx-stat-head">
             <span className="nx-stats-label">Bài đang mở</span>
-            <span className="nx-stat-ico is-green" aria-hidden="true"><ClipboardCheck size={15} /></span>
+            <span className="nx-stat-ico is-green" aria-hidden="true"><ClipboardCheck size={14} /></span>
           </div>
-          <strong className="nx-stats-value">{running.length}</strong>
+          <strong className="nx-stats-value mono-num">{running.length}</strong>
           <span className="nx-stats-sub">
-            {upcoming.length > 0 ? `${upcoming.length} sắp mở` : `${closed.length} bài đã đóng`}
+            {upcoming.length > 0 ? <><span className="mono-num">{upcoming.length}</span> sắp mở</> : <><span className="mono-num">{closed.length}</span> bài đã đóng</>}
           </span>
         </div>
 
         <button type="button" className="nx-stats-cell" onClick={() => go('/thu-vien')}>
           <div className="nx-stat-head">
             <span className="nx-stats-label">Đề trong kho</span>
-            <span className="nx-stat-ico is-indigo" aria-hidden="true"><FolderOpen size={15} /></span>
+            <span className="nx-stat-ico is-indigo" aria-hidden="true"><FolderOpen size={14} /></span>
           </div>
-          <strong className="nx-stats-value">{data.exams.length}</strong>
+          <strong className="nx-stats-value mono-num">{data.exams.length}</strong>
           <span className="nx-stats-sub">Sẵn sàng giao lớp</span>
         </button>
 
         <div className="nx-stats-cell">
           <div className="nx-stat-head">
             <span className="nx-stats-label">Cần xử lý</span>
-            <span className={`nx-stat-ico ${data.todo.length > 0 ? 'is-amber' : 'is-green'}`} aria-hidden="true"><BellRing size={15} /></span>
+            <span className={`nx-stat-ico ${data.todo.length > 0 ? 'is-amber' : 'is-green'}`} aria-hidden="true"><BellRing size={14} /></span>
           </div>
-          <strong className="nx-stats-value" style={{ color: data.todo.length > 0 ? 'var(--warn)' : 'var(--good)' }}>
+          <strong className="nx-stats-value mono-num" style={{ color: data.todo.length > 0 ? 'var(--warn)' : 'var(--good)' }}>
             {data.todo.length}
           </strong>
           <span className="nx-stats-sub">{data.todo.length > 0 ? 'Cần phản hồi' : 'Không tồn đọng'}</span>
@@ -233,13 +233,13 @@ export function TeacherHome() {
                     <div key={a.id} className="nx-row-item">
                       <div className="nx-row-copy">
                         <div className="nx-row-title">{a.title}</div>
-                        <div className="nx-row-sub tabular-nums">
-                          Lớp {a.class_name} · {a.submitted ?? 0}/{a.students ?? 0} đã nộp ·{' '}
+                        <div className="nx-row-sub">
+                          Lớp {a.class_name} · <span className="mono-num">{a.submitted ?? 0}/{a.students ?? 0}</span> đã nộp ·{' '}
                           {isUpcoming ? `Mở ${fmtDateTime(a.open_at)}` : tab === 'open' ? rem.label : 'Đã chấm'}
                         </div>
                       </div>
                       {tab === 'closed' && a.avg !== null && a.avg !== undefined && (
-                        <strong className="tabular-nums small" style={{ color: scoreColor(a.avg), flexShrink: 0 }}>
+                        <strong className="mono-num small" style={{ color: scoreColor(a.avg), flexShrink: 0 }}>
                           TB {fmtScore(a.avg)}
                         </strong>
                       )}
