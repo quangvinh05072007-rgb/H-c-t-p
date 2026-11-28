@@ -1239,12 +1239,12 @@ export function registerClassroomAndTeacherRoutes(ctx) {
 
   route('POST', '/api/attempts/:id/accept-late', STAFF, ({ user, params, ip }) => {
     const att = db.get('SELECT * FROM attempts WHERE id = ? AND school_id = ?', params.id, user.school_id);
-    if (!att || !att.late || att.late.accepted) fail(400, 'Bài này không có bản đồng bộ muộn chờ duyệt.');
+    if (!att || !att.assignment_id || !att.late || att.late.accepted) fail(400, 'Bài này không có bản đồng bộ muộn chờ duyệt.');
     const asg = db.get('SELECT class_id FROM assignments WHERE id = ?', att.assignment_id);
-    if (!teacherClassIds(user).includes(asg.class_id)) fail(403, 'Bạn không phụ trách lớp này.');
+    if (!asg || !teacherClassIds(user).includes(asg.class_id)) fail(403, 'Bạn không phụ trách lớp này.');
     db.tx(() => {
       db.run('DELETE FROM evidence WHERE attempt_id = ?', att.id);
-      finalize({ ...att, checked: {} }, att.late.responses, att.late.times, att.status);
+      finalize({ ...att, checked: {} }, att.late.responses, att.late.times, att.status, { rescore: true });
       db.run('UPDATE attempts SET late_json = ? WHERE id = ?', JSON.stringify({ ...att.late, accepted: true, acceptedBy: user.id }), att.id);
     });
     audit(user, 'late_accept', `bài làm #${att.id}`, ip, { target: `attempt:${att.id}`, old: { score10: att.score10 }, new: { score10: db.get('SELECT score10 FROM attempts WHERE id = ?', att.id).score10 } });

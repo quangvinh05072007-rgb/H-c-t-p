@@ -22,7 +22,7 @@ if not exist node_modules (
 )
 
 rem Tu dong kiem tra dist\index.html co cu hon ma nguon (src, shared, public, index.html, package.json) hay khong
-node -e "const fs=require('fs'),path=require('path');const dist='dist/index.html';if(!fs.existsSync(dist))process.exit(10);const dm=fs.statSync(dist).mtimeMs;const walk=(p)=>{if(!fs.existsSync(p))return;const st=fs.statSync(p);if(st.isFile()){if(st.mtimeMs>dm)process.exit(10);return;}for(const f of fs.readdirSync(p))walk(path.join(p,f));};['src','shared','public','index.html','package.json','vite.config.ts'].forEach(walk);"
+node -e "const fs=require('fs'),path=require('path');const dist='dist/index.html';if(!fs.existsSync(dist))process.exit(10);const dm=fs.statSync(dist).mtimeMs;const walk=(p)=>{if(!fs.existsSync(p))return;const st=fs.statSync(p);if(st.isFile()){if(st.mtimeMs>dm)process.exit(10);return;}for(const f of fs.readdirSync(p))walk(path.join(p,f));};['src','shared','public','index.html','package.json','vite.config.ts','.env'].forEach(walk);"
 if errorlevel 10 (
   echo Phat hien ma nguon moi hon ban build: dang build lai giao dien...
   call npm run build
@@ -33,7 +33,7 @@ if errorlevel 10 (
   )
 )
 
-for /f "delims=" %%p in ('node -e "const fs=require('fs');const r=(f)=>fs.existsSync(f)?JSON.parse(fs.readFileSync(f,'utf8')):{};const c={...r('config.json'),...r('config.local.json')};console.log(process.env.PORT||c.port||4700);"') do set SE_PORT=%%p
+for /f "delims=" %%p in ('node -e "const fs=require('fs');if(fs.existsSync('.env'))process.loadEnvFile('.env');const r=(f)=>fs.existsSync(f)?JSON.parse(fs.readFileSync(f,'utf8')):{};const c={...r('config.json'),...r('config.local.json')};console.log(process.env.PORT||c.port||4700);"') do set SE_PORT=%%p
 
 echo Dang khoi dong SmartExam tren cong %SE_PORT%...
 start "" /min cmd /c "timeout /t 3 >nul & start http://localhost:%SE_PORT%"

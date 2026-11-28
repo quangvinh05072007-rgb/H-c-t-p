@@ -24,7 +24,7 @@ const DEMO_FALLBACK: Record<string, { name: string; sub: string }> = {
 };
 
 const DEMO_ALLOWED =
-  (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_ENABLE_DEMO !== 'false';
+  (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_ENABLE_DEMO === 'true';
 
 export function Login({ onLogin }: { onLogin: (u: User) => void }) {
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
