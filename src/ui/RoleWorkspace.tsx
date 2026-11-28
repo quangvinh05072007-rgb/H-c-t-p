@@ -1,4 +1,4 @@
-import { ArrowUpRight, BookOpen, ClipboardList, FilePlus2, FolderOpen, GraduationCap, RotateCcw, ScanLine, TrendingUp, Zap } from 'lucide-react';
+import { ArrowUpRight, BookOpen, ClipboardList, FilePlus2, FolderOpen, GraduationCap, RotateCcw, ScanLine, Zap } from 'lucide-react';
 
 export type WorkspaceLink = { href: string; label: string; aliases?: string[] };
 

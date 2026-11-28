@@ -58,7 +58,8 @@
 @media (max-width:640px) {
   .se-section-nav { gap:4px; padding:2px; margin-bottom:10px; }
   .se-section-nav a { flex:1 1 auto; text-align:center; font-size:12px; padding:10px 7px; }
-  .se-signature-hero.nx-spotlight,.se-signature-hero.nx-spotlight.is-teacher { padding:18px !important; min-height:0; }
+  .se-signature-hero.nx-spotlight,.se-signature-hero.nx-spotlight.is-teacher { padding:18px !important; min-height:0; flex-direction:column; align-items:stretch; }
+  .se-signature-hero > .btn { width:100%; justify-content:center; }
   .se-math-signature { width:70%; opacity:.22; }
   .se-action-grid { gap:8px; }
   .se-action-tile { padding:9px; gap:8px; min-height:70px; }
