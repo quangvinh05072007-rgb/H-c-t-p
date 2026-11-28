@@ -102,6 +102,16 @@ test('Nhập gói kèm đề gốc: lưu file, tải lại được, không lưu
   assert.equal(file.status, 200);
   assert.match(file.type, /pdf/);
   assert.deepEqual(file.data, pdf);
+  const teacher = await login('gv.lan');
+  assert.equal((await teacher('GET', `/api/documents/${ex.document.id}`)).status, 404);
+  assert.equal((await admin('POST', `/api/exams/${ex.id}/share`, { visibility: 'school' })).status, 200);
+  const shared = await teacher('GET', `/api/exams/${ex.id}`);
+  assert.equal(shared.status, 200);
+  assert.equal(shared.data.exam.document, null, 'Đề chia sẻ không tự động cấp quyền file gốc');
+  assert.equal((await teacher('GET', `/api/documents/${ex.document.id}`)).status, 404);
+  const cloned = await teacher('POST', `/api/exams/${ex.id}/clone`, { title: 'Bản sao riêng' });
+  assert.equal(cloned.status, 200);
+  assert.equal((await teacher('GET', `/api/exams/${cloned.data.id}`)).data.exam.document, null);
   const q = raw("SELECT document_id FROM questions WHERE stem = 'Đề có file gốc A: gốc tọa độ'");
   assert.equal(q.document_id, ex.document.id);
 
