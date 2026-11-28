@@ -852,16 +852,18 @@ export function registerClassroomAndTeacherRoutes(ctx) {
   route('POST', '/api/assignments', STAFF, ({ user, body, ip }) => {
     const examId = posInt(body.examId);
     const exam = examId ? db.get('SELECT * FROM exams WHERE id = ? AND school_id = ?', examId, user.school_id) : null;
-    if (!exam || (exam.visibility !== 'school' && exam.created_by !== user.id)) fail(400, 'Chọn đề để giao.');
-    const classIds = (Array.isArray(body.classIds) ? body.classIds : [body.classId]).map(Number).filter(Boolean);
+    if (!exam || exam.trashed_at || (user.role !== 'admin' && exam.visibility !== 'school' && exam.created_by !== user.id)) fail(400, 'Chọn đề để giao.');
+    const classIds = [...new Set((Array.isArray(body.classIds) ? body.classIds : [body.classId]).map(Number))];
+    if (classIds.some(id => !Number.isSafeInteger(id) || id <= 0)) fail(400, 'Mã lớp không hợp lệ.');
     if (!classIds.length) fail(400, 'Chọn ít nhất một lớp.');
     const mine = teacherClassIds(user);
     for (const c of classIds) if (!mine.includes(c)) fail(403, 'Bạn chỉ giao đề cho lớp mình phụ trách.');
     const mode = body.mode === 'homework' ? 'homework' : 'exam';
-    const openAt = Number(body.openAt) || now();
-    const closeAt = Number(body.closeAt) || openAt + 7 * 86400000;
-    if (closeAt <= openAt) fail(400, 'Giờ đóng phải sau giờ mở.');
-    const duration = Math.max(5, Number(body.durationMin) || exam.duration_min);
+    const openAt = body.openAt == null ? now() : Number(body.openAt);
+    const closeAt = body.closeAt == null ? openAt + 7 * 86400000 : Number(body.closeAt);
+    if (!Number.isSafeInteger(openAt) || !Number.isSafeInteger(closeAt) || openAt <= 0 || closeAt <= openAt) fail(400, 'Giờ đóng phải sau giờ mở.');
+    const duration = body.durationMin == null ? exam.duration_min : Number(body.durationMin);
+    if (!Number.isInteger(duration) || duration < 5 || duration > 600) fail(400, 'Thời gian làm bài từ 5 đến 600 phút.');
     const codes = exam.variants.map((v) => v.code);
     const variantMode = body.variantMode === 'list' ? 'list' : body.variantMode === 'per_student' ? 'per_student' : 'random';
     const list = variantMode === 'list' && body.variantList && typeof body.variantList === 'object' ? body.variantList : {};
