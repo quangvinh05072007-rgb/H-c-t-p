@@ -22,6 +22,7 @@ import { CATEGORY_SHORT, EXAM_CATEGORIES } from '../../../shared/examCategory.mj
 import { TERM_LABEL } from '../../../shared/examMeta.mjs';
 import { ErrorBox, fmtScore, go, Loading, scoreColor, useApp, useAsync, useRoute } from '../../ui/kit';
 import { AssignExamDrawer } from '../../ui/AssignExamDrawer';
+import { matchesViSearch } from '../../utils/vietnameseSearch';
 
 type ExamRow = {
   id: number;
@@ -144,7 +145,7 @@ export function ExamLibrary() {
   );
 
   const shown = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = search.trim();
     const selFolderNum = folderId ? Number(folderId) : null;
     const selGradeNum = grade ? Number(grade) : null;
 
@@ -158,7 +159,7 @@ export function ExamLibrary() {
       if (category && e.category !== category) return false;
       if (status === 'ready' && e.locked) return false;
       if (status === 'locked' && !e.locked) return false;
-      if (q && !`${e.title} ${e.author} ${e.source ?? ''} ${e.session ?? ''} ${e.tags.join(' ')}`.toLowerCase().includes(q)) return false;
+      if (q && !matchesViSearch(`${e.title} ${e.author} ${e.source ?? ''} ${e.session ?? ''} ${e.tags.join(' ')}`, q)) return false;
       return true;
     });
     list = [...list].sort((a, b) =>
@@ -243,14 +244,8 @@ export function ExamLibrary() {
     setCloningId(exam.id);
     setActionMenu(null);
     try {
-      const detail = await get<{ exam: any }>(`/api/exams/${exam.id}`);
-      const items = (detail.exam?.items ?? []).map((it: any) => ({ qid: it.qid }));
-      if (!items.length) throw new Error('Đề gốc chưa có câu hỏi để nhân bản.');
-      const res = await post<{ id: number }>('/api/exams', {
+      const res = await post<{ id: number }>(`/api/exams/${exam.id}/clone`, {
         title: `${exam.title} (Bản sao)`,
-        items,
-        durationMin: exam.durationMin || 90,
-        variants: Math.max(2, exam.variantCount || 4),
       });
       toast(`Đã nhân bản đề #${res.id}.`);
       reload();
@@ -431,7 +426,7 @@ export function ExamLibrary() {
                 ...(!isAdmin ? [{ key: 'mine', label: `Của tôi (${counts.mine})`, onClick: () => { setScope('mine'); setGrade(''); } }] : []),
                 { key: '12', label: 'Lớp 12', onClick: () => { setScope('all'); setGrade('12'); } },
                 { key: '11', label: 'Lớp 11', onClick: () => { setScope('all'); setGrade('11'); } },
-                ...(isAdmin ? [{ key: '10', label: 'Lớp 10', onClick: () => { setScope('all'); setGrade('10'); } }] : []),
+                { key: '10', label: 'Lớp 10', onClick: () => { setScope('all'); setGrade('10'); } },
               ].map((t) => (
                 <button
                   key={t.key}
