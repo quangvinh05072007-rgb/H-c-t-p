@@ -37,6 +37,7 @@ export function AssignExamDrawer({
 
   const [classIds, setClassIds] = useState<number[]>(defaultClassId ? [defaultClassId] : []);
   const [mode, setMode] = useState<'exam' | 'homework'>('exam');
+  const [writtenWork, setWrittenWork] = useState(false);
   const [openAt, setOpenAt] = useState(() => toLocal(Date.now()));
   const [closeAt, setCloseAt] = useState(() => toLocal(Date.now() + 7 * 86400000));
   const [duration, setDuration] = useState<number>(durationMin);
@@ -96,6 +97,7 @@ export function AssignExamDrawer({
         examId,
         classIds: validSelected,
         mode,
+        writtenWork: mode === 'homework' && writtenWork,
         variantMode,
         variantList: variantMode === 'list' ? Object.fromEntries((roster.data ?? []).filter(s => variantList[s.id]).map(s => [s.id, variantList[s.id]])) : undefined,
         openAt: new Date(openAt).getTime(),
@@ -236,6 +238,7 @@ export function AssignExamDrawer({
                 </div>
               </section>
 
+              {mode === 'homework' && <label className="row small"><input type="checkbox" checked={writtenWork} onChange={e => setWrittenWork(e.target.checked)} /> Cho phép nộp bài tự luận PDF/ảnh (chấm riêng)</label>}
               {mode === 'exam' && (
                 <div className="field">
                   <label htmlFor="drawer-duration" className="row" style={{ gap: 6, alignItems: 'center' }}>
