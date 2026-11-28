@@ -1,16 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  ArrowRight,
-  BookOpen,
   ChevronLeft,
   ChevronRight,
-  Dumbbell,
   Maximize2,
   Minimize2,
 } from 'lucide-react';
 import { api, get, post } from '../../api';
-import { useApp } from '../../ui/kit';
+import { AzotaLogo, useApp } from '../../ui/kit';
 import { Item, Review } from '../../ui/Question';
 import { TopicMaterialReader } from '../../ui/selfstudy/TopicMaterialReader';
 import { TopicFormSummary, TopicPracticeView } from '../../ui/selfstudy/TopicPracticeView';
@@ -81,6 +78,7 @@ export function TopicStudyWorkspace({
   // Admin-uploaded study materials map
   const [materials, setMaterials] = useState<Record<string, TopicMaterialMeta>>({});
   const [materialsLoading, setMaterialsLoading] = useState(true);
+  const [materialsError, setMaterialsError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -103,9 +101,10 @@ export function TopicStudyWorkspace({
 
   const loadMaterials = useCallback(() => {
     setMaterialsLoading(true);
+    setMaterialsError(null);
     get<{ materials: Record<string, TopicMaterialMeta> }>('/api/lessons/materials')
       .then((res) => setMaterials(res?.materials ?? {}))
-      .catch(() => setMaterials({}))
+      .catch(() => setMaterialsError('Không tải được học liệu. Vui lòng thử lại.'))
       .finally(() => setMaterialsLoading(false));
   }, []);
 
@@ -258,11 +257,12 @@ export function TopicStudyWorkspace({
 
   const switchTab = (next: WorkspaceTab) => {
     setActiveTab(next);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    document.getElementById('main-content')?.scrollTo({ top: 0 });
+    window.scrollTo({ top: 0 });
   };
 
   const content = (
-    <div className={focusMode ? 'tl-focus-inner tdoc-workspace' : 'selfstudy-shell tdoc-workspace'}>
+    <div className={'selfstudy-shell tdoc-workspace' + (focusMode ? ' is-focused' : '')}>
       {/* Hidden input for quick Admin upload if admin previews a topic */}
       {isAdmin && (
         <input
@@ -278,116 +278,52 @@ export function TopicStudyWorkspace({
         />
       )}
 
-      {focusMode ? (
-        <div className="tdoc-focus-bar" role="banner">
-          <div className="tdoc-focus-left">
-            <button type="button" className="btn ghost sm" onClick={onBack}>
-              <ArrowLeft size={14} aria-hidden="true" />
-              <span>Chuyên đề</span>
-            </button>
-            <strong className="tdoc-focus-title" title={topic.name}>
-              {topic.name}
-            </strong>
+      <header className="tdoc-chrome">
+        <div className="tdoc-topbar">
+          <button type="button" className="tdoc-back-link" onClick={onBack}
+            title="Về danh sách chuyên đề" aria-label="Về danh sách chuyên đề">
+            <ArrowLeft size={17} aria-hidden="true" />
+          </button>
+          <a className="tdoc-brand" href="#/" aria-label="SmartExam — Trang chủ">
+            <AzotaLogo size={25} />
+            <span>SmartExam</span>
+          </a>
+          <div className="tdoc-identity">
+            <span className="tdoc-grade-label">Toán {topic.grade}</span>
+            <span className="tdoc-sep" aria-hidden="true">·</span>
+            <h1 className="tdoc-title" title={topic.name}>{topic.name}</h1>
           </div>
-          <div className="tdoc-focus-right">
-            <div className="tdoc-tabs is-compact" role="tablist" aria-label="Chế độ xem chuyên đề">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'knowledge'}
-                className={`tdoc-tab ${activeTab === 'knowledge' ? 'is-active' : ''}`}
-                onClick={() => switchTab('knowledge')}
-              >
-                <BookOpen size={14} aria-hidden="true" />
-                <span>Kiến thức</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'practice'}
-                className={`tdoc-tab ${activeTab === 'practice' ? 'is-active' : ''}`}
-                onClick={() => switchTab('practice')}
-              >
-                <Dumbbell size={14} aria-hidden="true" />
-                <span>Luyện tập</span>
-              </button>
-            </div>
-            <button type="button" className="btn sm" onClick={() => setFocusMode(false)}>
-              <Minimize2 size={14} aria-hidden="true" />
-              <span>Thoát tập trung</span>
-            </button>
-          </div>
+          {isAdmin && <a className="tdoc-admin-link" href="#/bai-tu-hoc">Quản trị</a>}
         </div>
-      ) : (
-        <>
-          {/* 1. Clean Top Breadcrumb & Lesson Order */}
-          <div className="tdoc-topbar">
-            <nav className="tdoc-breadcrumb" aria-label="Đường dẫn chuyên đề">
-              <button type="button" className="tdoc-back-link" onClick={onBack}>
-                <ArrowLeft size={15} aria-hidden="true" />
-                <span>Chuyên đề</span>
-              </button>
-              <span className="tdoc-sep" aria-hidden="true">/</span>
-              <span className="tdoc-grade-label">Toán {topic.grade}</span>
-            </nav>
-
-            <span className="tdoc-order-text tabular-nums">
-              Bài {topicIndex + 1}/{totalTopics}
-            </span>
-          </div>
-
-          {/* 2. Clean Topic Header */}
-          <header className="tdoc-header">
-            <h1 className="tdoc-title">{topic.name}</h1>
-            <p className="tdoc-subtitle">Lý thuyết, phương pháp giải và bài tập vận dụng.</p>
-          </header>
-
-          {/* 3. Two-Tab Bar (Kiến thức | Luyện tập) + Focus Mode */}
-          <div className="tdoc-tabbar">
-            <div className="tdoc-tabs" role="tablist" aria-label="Nội dung chuyên đề">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'knowledge'}
-                className={`tdoc-tab ${activeTab === 'knowledge' ? 'is-active' : ''}`}
-                onClick={() => switchTab('knowledge')}
-              >
-                <BookOpen size={15} aria-hidden="true" />
-                <span>Kiến thức</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'practice'}
-                className={`tdoc-tab ${activeTab === 'practice' ? 'is-active' : ''}`}
-                onClick={() => switchTab('practice')}
-              >
-                <Dumbbell size={15} aria-hidden="true" />
-                <span>Luyện tập</span>
-              </button>
-            </div>
-
-            <button
-              type="button"
-              className="tdoc-focus-btn"
-              onClick={() => setFocusMode(true)}
-              aria-label="Bật chế độ tập trung"
-              title="Bật chế độ tập trung"
-            >
-              <Maximize2 size={14} aria-hidden="true" />
-              <span>Chế độ tập trung</span>
+        <div className="tdoc-tabbar">
+          <div className="tdoc-tabs" role="group" aria-label="Nội dung chuyên đề">
+            <button type="button" aria-pressed={activeTab === 'knowledge'}
+              className={`tdoc-tab ${activeTab === 'knowledge' ? 'is-active' : ''}`}
+              onClick={() => switchTab('knowledge')}>
+              <span>Kiến thức</span>
+            </button>
+            <button type="button" aria-pressed={activeTab === 'practice'}
+              className={`tdoc-tab ${activeTab === 'practice' ? 'is-active' : ''}`}
+              onClick={() => switchTab('practice')}>
+              <span>Luyện tập</span>
             </button>
           </div>
-        </>
-      )}
+          <button type="button" className="tdoc-focus-btn"
+            aria-pressed={focusMode} onClick={() => setFocusMode((v) => !v)}
+            title={focusMode ? 'Thoát tập trung (Esc)' : 'Tập trung'}
+            aria-label={focusMode ? 'Thoát tập trung' : 'Tập trung'}>
+            {focusMode ? <Minimize2 size={15} aria-hidden="true" /> : <Maximize2 size={15} aria-hidden="true" />}
+            <span>{focusMode ? 'Thoát tập trung' : 'Tập trung'}</span>
+          </button>
+        </div>
+      </header>
 
       {/* 4. Main Content Area */}
       {activeTab === 'knowledge' ? (
-        <TopicMaterialReader
+        materialsError ? <div className="tdoc-shell tdoc-empty" role="alert"><p>{materialsError}</p><button type="button" className="btn sm" onClick={loadMaterials}>Thử lại</button></div> : <TopicMaterialReader
           material={activeMaterial}
           loading={materialsLoading}
           topicName={topic.name}
-          onGoPractice={() => switchTab('practice')}
           canUpload={isAdmin}
           uploading={uploading}
           onTriggerUpload={() => fileInputRef.current?.click()}
@@ -449,37 +385,11 @@ export function TopicStudyWorkspace({
             </button>
           </div>
 
-          {activeTab === 'knowledge' ? (
-            <button
-              type="button"
-              className="btn primary tdoc-cta-btn"
-              onClick={() => switchTab('practice')}
-            >
-              <span>Luyện tập ngay</span>
-              <ArrowRight size={15} aria-hidden="true" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="btn sm tdoc-cta-secondary"
-              onClick={() => switchTab('knowledge')}
-            >
-              <BookOpen size={14} aria-hidden="true" />
-              <span>Xem lại tài liệu</span>
-            </button>
-          )}
+          <span className="tdoc-order-text tabular-nums">{topicIndex + 1} / {totalTopics}</span>
         </nav>
       )}
     </div>
   );
-
-  if (focusMode) {
-    return (
-      <div className="tl-focus-mode" role="dialog" aria-label={`Chế độ tập trung: ${topic.name}`}>
-        {content}
-      </div>
-    );
-  }
 
   return content;
 }

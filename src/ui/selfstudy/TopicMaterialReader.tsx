@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import '../../topic-studio-compact.css';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {
@@ -66,13 +67,13 @@ export function TopicMaterialReader({
     if (!el || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver((entries) => {
       const w = entries[0]?.contentRect?.width;
-      if (w && w > 240) {
-        setContainerWidth(Math.min(820, Math.max(300, Math.floor(w - 48))));
+      if (w && w > 0) {
+        setContainerWidth(Math.min(1000, Math.max(1, Math.floor(w))));
       }
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [material?.url]);
+  }, [material?.url, loading]);
 
   // Reset pagination/zoom when switching topic or file
   useEffect(() => {
@@ -162,7 +163,7 @@ export function TopicMaterialReader({
 
   // Render active PDF page sharply onto Hi-DPI canvas
   useEffect(() => {
-    if (!pdfDoc || kind !== 'pdf') return;
+    if (!pdfDoc || kind !== 'pdf' || docLoading || loading) return;
     let cancelled = false;
 
     async function renderPage() {
@@ -213,7 +214,7 @@ export function TopicMaterialReader({
         renderTaskRef.current = null;
       }
     };
-  }, [pdfDoc, pageNum, zoom, containerWidth, kind]);
+  }, [pdfDoc, pageNum, zoom, containerWidth, kind, docLoading, loading]);
 
   const handleDownload = async () => {
     if (!material) return;
