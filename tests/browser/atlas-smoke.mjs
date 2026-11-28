@@ -42,12 +42,34 @@ try {
         await page.screenshot({path:path.join(out,role+'-'+size.name+'-'+theme+'.png'),fullPage:true});
       }
       if(role==='teacher'){
+        await page.goto(base+'/#/thu-vien');
+        await page.locator('.atlas-workflow-rail').waitFor();
+        await page.screenshot({path:path.join(out,'exam-studio-'+size.name+'.png'),fullPage:true});
+        await page.goto(base+'/#/lop-hoc');
+        await page.locator('.atlas-classes').waitFor();
+        await page.screenshot({path:path.join(out,'classes-'+size.name+'.png'),fullPage:true});
         await page.goto(base+'/#/danh-gia');
         await page.locator('.se-assessment-page').waitFor();
         await page.getByRole('button',{name:/Đang mở/}).first().click();
         assert.equal(await page.locator('.se-assessment-kpi.is-current').count(),1);
         await page.screenshot({path:path.join(out,'assessment-'+size.name+'.png'),fullPage:true});
       } else {
+        await page.goto(base+'/#/tu-hoc');
+        await page.locator('.atlas-study .atlas-filter-board').waitFor();
+        await page.getByRole('button',{name:/Cần củng cố/}).first().click();
+        assert.equal(await page.locator('.atlas-filter-cell[aria-pressed="true"]').count(),1);
+        await page.screenshot({path:path.join(out,'study-'+size.name+'.png'),fullPage:true});
+        await page.goto(base+'/#/math-lab');
+        await page.locator('.atlas-math-lab').waitFor();
+        await page.getByLabel('Dự đoán của em').fill('Dự đoán kiểm thử');
+        await page.getByRole('button',{name:/Tích phân & diện tích/}).click();
+        await page.locator('.atlas-math-lab').waitFor();
+        await page.getByRole('button',{name:/Khảo sát hàm số/}).click();
+        assert.equal(await page.getByLabel('Dự đoán của em').inputValue(),'Dự đoán kiểm thử');
+        await page.screenshot({path:path.join(out,'math-lab-'+size.name+'.png'),fullPage:true});
+        await page.goto(base+'/#/luyen-tap');
+        await page.locator('.atlas-filter-board').waitFor();
+        await page.screenshot({path:path.join(out,'practice-'+size.name+'.png'),fullPage:true});
         await page.goto(base+'/#/so-tay-loi-sai');
         await page.getByRole('heading',{name:'Sổ tay lỗi sai',exact:true}).waitFor();
         await page.locator('.se-section-nav a[aria-current="page"]').waitFor();
