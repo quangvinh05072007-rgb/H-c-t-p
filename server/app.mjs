@@ -142,7 +142,7 @@ export function createApp(config = {}) {
   /** Đề xem được: quản trị thấy toàn bộ đề hệ thống; giáo viên thấy đề dùng chung (có sẵn) hoặc đề mình tạo. */
   function visibleExam(user, id) {
     const e = db.get('SELECT * FROM exams WHERE id = ?', id);
-    if (!e || e.school_id !== user.school_id) fail(404, 'Không tìm thấy đề.');
+    if (!e || e.school_id !== user.school_id || e.trashed_at) fail(404, 'Không tìm thấy đề.');
     if (user.role !== 'admin' && e.visibility === 'private' && e.created_by !== user.id) fail(404, 'Không tìm thấy đề.');
     return e;
   }
