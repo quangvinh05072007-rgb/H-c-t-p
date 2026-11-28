@@ -84,3 +84,77 @@ test('Word upload retains original bytes and denies cross-owner reads or attachi
   assert.equal(duplicate.status, 200);
   assert.notEqual(duplicate.data.documentId, id);
 });
+
+test('Teacher workspace draft, nested folder and reversible trash isolation', async () => {
+  const lan = await login('gv.lan'), minh = await login('gv.minh');
+  const draft = { title: 'Nháp riêng', questions: [{ stem: 'Chỉ mình tôi' }] };
+  assert.equal((await lan('PUT', '/api/teacher/exam-drafts/word', draft)).status, 200);
+  assert.deepEqual((await lan('GET', '/api/teacher/exam-drafts/word')).data.draft, draft);
+  assert.equal((await minh('GET', '/api/teacher/exam-drafts/word')).data.draft, null);
+  assert.equal((await lan('DELETE', '/api/teacher/exam-drafts/word')).status, 200);
+  assert.equal((await lan('GET', '/api/teacher/exam-drafts/word')).data.draft, null);
+  const parent = await lan('POST', '/api/exam-folders', { name: 'Năm học' });
+  assert.equal(parent.status, 200);
+  assert.equal((await minh('POST', '/api/exam-folders', { name: 'Sai quyền', parentId: parent.data.id })).status, 404);
+  const child = await lan('POST', '/api/exam-folders', { name: 'Học kỳ I', parentId: parent.data.id });
+  assert.equal(child.status, 200);
+  assert.equal((await lan('GET', '/api/exam-folders')).data.folders.find(f => f.id === child.data.id).parent_id, parent.data.id);
+  assert.equal((await lan('DELETE', '/api/exam-folders/' + parent.data.id)).status, 200);
+  assert.equal((await lan('GET', '/api/exam-folders')).data.folders.find(f => f.id === child.data.id).parent_id, null);
+  const q = await lan('POST', '/api/questions', { type: 'mcq', stem: 'Câu kiểm tra thùng rác', options: ['1','2','3','4'], answer: 0, topic: 'T11.DAOHAM', level: 1 });
+  const exam = await lan('POST', '/api/exams', { title: 'Đề sẽ khôi phục', items: [{ qid: q.data.id }], durationMin: 15 });
+  assert.equal(exam.status, 200);
+  const id = exam.data.id;
+  assert.equal((await minh('POST', '/api/exams/' + id + '/trash', {})).status, 404);
+  assert.equal((await lan('POST', '/api/exams/' + id + '/trash', {})).status, 200);
+  assert.equal((await lan('GET', '/api/exams/' + id)).status, 404);
+  assert.equal((await lan('GET', '/api/exams')).data.exams.some(e => e.id === id), false);
+  assert.equal((await lan('GET', '/api/teacher/exam-trash')).data.exams.some(e => e.id === id), true);
+  assert.equal((await minh('POST', '/api/exams/' + id + '/restore', {})).status, 404);
+  assert.equal((await lan('POST', '/api/assignments', { examId: id, classId: 1 })).status, 400);
+  assert.equal((await lan('POST', '/api/exams/' + id + '/restore', {})).status, 200);
+  assert.equal((await lan('GET', '/api/exams/' + id)).status, 200);
+});
+
+test('Class archive preserves data and blocks new assignments, roster and join', async () => {
+  const lan = await login('gv.lan'), minh = await login('gv.minh'), student = await login('hs.an.nm');
+  const cls = await lan('POST', '/api/classes', { name: 'Lớp lưu trữ thử', grade: 12, academicYear: '2025-2026' });
+  assert.equal(cls.status, 200);
+  const id = cls.data.id;
+  assert.equal((await minh('POST', '/api/classes/' + id + '/archive', { archived: true })).status, 403);
+  assert.equal((await lan('POST', '/api/classes/' + id + '/archive', { archived: true })).status, 200);
+  const detail = await lan('GET', '/api/classes/' + id);
+  assert.equal(detail.data.class.academicYear, '2025–2026');
+  assert.ok(detail.data.class.archived_at);
+  assert.equal((await student('POST', '/api/student/class/join', { code: cls.data.code })).status, 404);
+  assert.equal((await lan('POST', '/api/classes/' + id + '/students/preview', { rows: [{ name: 'Học sinh mới' }] })).status, 409);
+  const exam = (await lan('GET', '/api/exams')).data.exams.find(e => e.mine || e.visibility === 'school');
+  assert.ok(exam);
+  assert.equal((await lan('POST', '/api/assignments', { examId: exam.id, classId: id })).status, 409);
+  assert.equal((await lan('POST', '/api/classes/' + id + '/archive', { archived: false })).status, 200);
+  assert.equal((await student('POST', '/api/student/class/join', { code: cls.data.code })).status, 200);
+});
+
+test('Written homework accepts only assigned student files and stores manual grade independently', async () => {
+  const lan = await login('gv.lan'), minh = await login('gv.minh'), student = await login('hs.an.nm');
+  const exam = (await lan('GET', '/api/exams')).data.exams.find(e => e.mine || e.visibility === 'school');
+  const a = await lan('POST', '/api/assignments', { examId: exam.id, classIds: [1, 1], mode: 'homework', writtenWork: true, showResult: 'after_submit', openAt: Date.now() - 1000, closeAt: Date.now() + 3600000 });
+  assert.equal(a.status, 200, JSON.stringify(a.data));
+  assert.equal(a.data.ids.length, 1);
+  const id = a.data.ids[0];
+  const sid = (await student('GET', '/api/me')).data.user.id;
+  const path = '/api/student/written-work/' + id;
+  assert.equal((await student('POST', path, undefined, Buffer.from('not a file'))).status, 400);
+  const pdf = Buffer.from('%PDF-1.4\n%%EOF');
+  assert.equal((await student('POST', path + '?filename=bai.pdf', undefined, pdf)).status, 200);
+  const teacherPath = '/api/assignments/' + id + '/written-work';
+  assert.equal((await minh('GET', teacherPath)).status, 404);
+  assert.equal((await lan('GET', teacherPath + '/' + sid + '/file')).status, 200);
+  assert.equal((await minh('POST', teacherPath + '/' + sid + '/grade', { score: 9 })).status, 404);
+  assert.equal((await lan('POST', teacherPath + '/' + sid + '/grade', { score: 11 })).status, 400);
+  assert.equal((await lan('POST', teacherPath + '/' + sid + '/grade', { score: 8.5, feedback: 'Trình bày tốt' })).status, 200);
+  assert.equal((await student('GET', path)).data.submission.score, 8.5);
+  assert.equal((await student('POST', path + '?filename=replace.pdf', undefined, pdf)).status, 409);
+  assert.equal(app.db.get('SELECT COUNT(*) n FROM attempts WHERE assignment_id = ?', id).n, 0);
+  assert.equal((await lan('POST', '/api/exams/' + exam.id + '/trash', {})).status, 409);
+});
