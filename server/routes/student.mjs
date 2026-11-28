@@ -1,5 +1,5 @@
 import { toQuestion } from '../db.mjs';
-import { posInt } from '../security.mjs';
+import { LoginLimiter, posInt } from '../security.mjs';
 import { gradeQuestion } from '../../shared/grading.mjs';
 import { overdueDays } from '../../shared/spaced.mjs';
 import { buildProgress } from '../../shared/progress.mjs';
@@ -136,7 +136,7 @@ export function registerStudentRoutes(ctx) {
 
     const rawClasses = enrolledIds.length
       ? db.all(
-          `SELECT c.id, c.name, c.grade, c.code, u.display_name teacher,
+          `SELECT c.id, c.name, c.grade, u.display_name teacher,
                   (SELECT COUNT(DISTINCT s.id) FROM users s WHERE s.role = 'student' AND s.active = 1 AND (s.id IN (SELECT student_id FROM class_members WHERE class_id = c.id) OR s.class_id = c.id)) students,
                   (SELECT COUNT(*) FROM class_modules cm WHERE cm.class_id = c.id) module_count,
                   (SELECT COUNT(*) FROM assignments a WHERE a.class_id = c.id AND (a.target_json IS NULL OR EXISTS (SELECT 1 FROM json_each(a.target_json) j WHERE j.value = ?))) assignment_count,
@@ -156,8 +156,8 @@ export function registerStudentRoutes(ctx) {
       : [];
 
     const allClasses = rawClasses.map((c) => {
-      const totalTasks = Number(c.assignment_count || 0) + Number(c.material_count || 0);
-      const doneTasks = Number(c.done_count || 0) + Number(c.viewed_count || 0);
+      const totalTasks = Number(c.assignment_count || 0);
+      const doneTasks = Number(c.done_count || 0);
       const progressPct = totalTasks > 0 ? Math.round((doneTasks / totalTasks) * 100) : 0;
       return {
         ...c,
@@ -190,7 +190,7 @@ export function registerStudentRoutes(ctx) {
     }
 
     const cls = db.get(
-      `SELECT c.id, c.name, c.grade, c.code, u.display_name teacher,
+      `SELECT c.id, c.name, c.grade, u.display_name teacher,
               (SELECT COUNT(DISTINCT s.id) FROM users s WHERE s.role = 'student' AND s.active = 1 AND (s.id IN (SELECT student_id FROM class_members WHERE class_id = c.id) OR s.class_id = c.id)) students
        FROM classes c
        LEFT JOIN users u ON u.id = c.teacher_id
@@ -267,19 +267,11 @@ export function registerStudentRoutes(ctx) {
       )?.c || 0,
     );
 
-    const classmates = classStudents(classId).map((s) => ({
-      id: s.id,
-      display_name: s.display_name,
-      username: s.username,
-      xp: s.xp,
-      streak: s.streak,
-    }));
-
     return {
       class: { ...cls, academicYear: '2026–2027', subject: 'Toán học' },
       assignments: items,
       allClasses,
-      classmates,
+      classmates: [],
       modules,
       announcements,
       activeClassId: classId,
@@ -312,23 +304,35 @@ export function registerStudentRoutes(ctx) {
     return { ok: true, viewedAt: t };
   });
 
+  const joinCodeLimiter = new LoginLimiter(8, 10 * 60 * 1000);
+  const joinCodeKey = (user) => String(user.id);
+  function checkJoinCodeRate(user) {
+    if (joinCodeLimiter.blocked(joinCodeKey(user), now())) fail(429, 'Đã nhập sai mã nhiều lần. Hãy thử lại sau 10 phút.');
+  }
+
   route('POST', '/api/student/class/switch', ['student'], ({ user, body, ip }) => {
     const targetId = posInt(body?.classId);
     if (!targetId) fail(400, 'Thiếu thông tin lớp cần chuyển.');
+    const enrolled = studentClassIds(user.id).includes(targetId);
+    if (!enrolled) checkJoinCodeRate(user);
     const cls = db.get('SELECT id, name, grade, code FROM classes WHERE id = ? AND school_id = ?', targetId, user.school_id);
-    if (!cls) fail(404, 'Không tìm thấy lớp học.');
-    const enrolledIds = studentClassIds(user.id);
-    if (!enrolledIds.includes(cls.id)) {
+    if (!cls) {
+      if (!enrolled) joinCodeLimiter.fail(joinCodeKey(user), now());
+      fail(404, 'Không tìm thấy lớp học.');
+    }
+    if (!enrolled) {
       const providedCode = String(body?.code ?? '').trim().toUpperCase();
       if (!providedCode || providedCode !== String(cls.code ?? '').trim().toUpperCase()) {
+        joinCodeLimiter.fail(joinCodeKey(user), now());
         fail(403, 'Vui lòng nhập đúng mã lớp do giáo viên cung cấp để tham gia lớp học này.');
       }
       db.run('INSERT OR IGNORE INTO class_members (class_id, student_id, joined_at) VALUES (?,?,?)', cls.id, user.id, now());
     }
     db.run('UPDATE users SET class_id = ? WHERE id = ?', cls.id, user.id);
-    audit(user, 'class_switch', `${cls.name} (${cls.code})`, ip);
+    audit(user, 'class_switch', `${cls.name} (#${cls.id})`, ip);
     const updated = db.get('SELECT * FROM users WHERE id = ?', user.id);
-    return { ok: true, class: cls, user: publicUser(updated) };
+    const { code: _joinCode, ...classSummary } = cls;
+    return { ok: true, class: classSummary, user: publicUser(updated) };
   });
 
   route('GET', '/api/student/notifications', ['student'], ({ user }) => {
@@ -377,6 +381,7 @@ export function registerStudentRoutes(ctx) {
   route('POST', '/api/student/class/join', ['student'], ({ user, body, ip }) => {
     const raw = String(body.code ?? '').trim();
     if (!raw) fail(400, 'Vui lòng nhập mã lớp học.');
+    checkJoinCodeRate(user);
     const code = raw.toUpperCase();
     const cls = db.get(
       `SELECT c.id, c.name, c.grade, c.code, u.display_name teacher
@@ -386,14 +391,18 @@ export function registerStudentRoutes(ctx) {
       code,
       user.school_id,
     );
-    if (!cls) fail(404, 'Mã lớp không hợp lệ hoặc không tìm thấy lớp.');
+    if (!cls) {
+      joinCodeLimiter.fail(joinCodeKey(user), now());
+      fail(404, 'Mã lớp không hợp lệ hoặc không tìm thấy lớp.');
+    }
     db.tx(() => {
       db.run('INSERT OR IGNORE INTO class_members (class_id, student_id, joined_at) VALUES (?,?,?)', cls.id, user.id, now());
       db.run('UPDATE users SET class_id = ? WHERE id = ?', cls.id, user.id);
     });
-    audit(user, 'class_join', `${cls.name} (${cls.code})`, ip);
+    audit(user, 'class_join', `${cls.name} (#${cls.id})`, ip);
     const updated = db.get('SELECT * FROM users WHERE id = ?', user.id);
-    return { ok: true, class: cls, user: publicUser(updated) };
+    const { code: _joinCode, ...classSummary } = cls;
+    return { ok: true, class: classSummary, user: publicUser(updated) };
   });
 
   route('POST', '/api/student/class/leave', ['student'], ({ user, body, ip }) => {
@@ -407,7 +416,7 @@ export function registerStudentRoutes(ctx) {
         const nextActive = u?.class_id === leaveId ? (remaining[0]?.class_id ?? null) : u?.class_id ?? (remaining[0]?.class_id ?? null);
         db.run('UPDATE users SET class_id = ? WHERE id = ?', nextActive, user.id);
       });
-      audit(user, 'class_leave', cls ? `${cls.name} (${cls.code})` : 'Rời lớp', ip);
+      audit(user, 'class_leave', cls ? `${cls.name} (#${cls.id})` : 'Rời lớp', ip);
     }
     const updated = db.get('SELECT * FROM users WHERE id = ?', user.id);
     return { ok: true, user: publicUser(updated) };

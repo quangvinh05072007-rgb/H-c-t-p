@@ -254,7 +254,7 @@ export function createApp(config = {}) {
     if (!u) return null;
     const enrolled = u.role === 'student'
       ? db.all(
-          `SELECT c.id, c.name, c.grade, c.code, t.display_name teacher_name
+          `SELECT c.id, c.name, c.grade, t.display_name teacher_name
            FROM class_members cm
            JOIN classes c ON c.id = cm.class_id
            LEFT JOIN users t ON t.id = c.teacher_id
@@ -263,9 +263,9 @@ export function createApp(config = {}) {
           u.id,
         )
       : [];
-    let cls = u.class_id ? db.get('SELECT id, name, grade, code FROM classes WHERE id = ?', u.class_id) : null;
+    let cls = u.class_id ? db.get('SELECT id, name, grade FROM classes WHERE id = ?', u.class_id) : null;
     if (u.role === 'student' && !cls && enrolled.length) {
-      cls = { id: enrolled[0].id, name: enrolled[0].name, grade: enrolled[0].grade, code: enrolled[0].code };
+      cls = { id: enrolled[0].id, name: enrolled[0].name, grade: enrolled[0].grade };
     }
     if (u.role === 'student' && cls && !enrolled.some((c) => c.id === cls.id)) {
       enrolled.unshift({ ...cls, teacher_name: null });

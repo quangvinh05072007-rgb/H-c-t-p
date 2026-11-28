@@ -220,15 +220,11 @@ export function AnnouncementsView({
    -------------------------------------------------------------------------- */
 export function MembersView({
   cls,
-  role,
   members,
-  currentUsername,
   onCopyCode,
 }: {
   cls: ClassInfo;
-  role: 'student' | 'teacher';
   members: ClassMember[];
-  currentUsername: string;
   onCopyCode: () => void;
 }) {
   const [search, setSearch] = useState('');
@@ -243,13 +239,13 @@ export function MembersView({
     <div className="cls-extra-wrap">
       <div className="cls-section-head">
         <div>
-          <h2 className="cls-section-title">{role === 'teacher' ? 'Học sinh' : 'Thành viên lớp học'}</h2>
+          <h2 className="cls-section-title">Danh sách học sinh</h2>
           <p className="cls-section-subtitle">
-            1 giáo viên phụ trách · {members.length} học sinh đang theo học
+            {members.length} học sinh đang theo học
           </p>
         </div>
 
-        {role !== 'student' && (
+        {members.length > 0 && (
           <button type="button" className="cls-btn cls-btn-primary" onClick={() => setShowInvite(true)}>
             <UserPlus size={16} />
             <span>Mời học sinh</span>
@@ -257,27 +253,14 @@ export function MembersView({
         )}
       </div>
 
-      {/* Teacher Card */}
-      {role === 'student' && <div className="cls-surface-card cls-teacher-banner">
-        <div className="cls-member-left">
-          <div className="cls-avatar is-teacher">
-            <GraduationCap size={18} />
-          </div>
-          <div>
-            <div className="cls-member-name">{cls.teacher || 'Giáo viên bộ môn'}</div>
-            <div className="cls-muted-text">Giáo viên phụ trách lớp {cls.name}</div>
-          </div>
-        </div>
-        <span className="cls-status-tag is-primary">Giáo viên</span>
-      </div>}
-
       {/* Student Roster Search */}
       <div className="cls-modules-toolbar">
         <div className="cls-search-box cls-search-sm">
           <Search size={15} className="cls-search-icon" />
           <input
             type="search"
-            placeholder="Tìm học sinh theo tên hoặc tài khoản…"
+            aria-label="Tìm học sinh"
+            placeholder="Tìm theo tên hoặc tài khoản…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -303,6 +286,9 @@ export function MembersView({
               ? 'Chia sẻ mã tham gia lớp để học sinh tự đăng ký vào lớp.'
               : 'Thử xóa từ khóa tìm kiếm để xem toàn bộ danh sách.'}
           </p>
+          {!members.length && <button type="button" className="btn primary" onClick={() => setShowInvite(true)}>
+            <UserPlus size={16} aria-hidden="true" /> Mời học sinh
+          </button>}
         </div>
       ) : (
         <div className="cls-table-surface">
@@ -312,51 +298,33 @@ export function MembersView({
                 <th style={{ width: 52 }}>STT</th>
                 <th>Họ và tên</th>
                 <th>Tài khoản</th>
-                <th>Chuỗi học tập</th>
-                {role !== 'student' && <th>Hoạt động gần nhất</th>}
-                {role !== 'student' && <th className="text-right">Hồ sơ</th>}
+                <th>Hoạt động gần nhất</th>
+                <th className="text-right">Hồ sơ</th>
               </tr>
             </thead>
             <tbody>
               {filtered.map((s, idx) => {
-                const isMe = s.username === currentUsername;
                 const initial = s.display_name.trim().split(/\s+/).slice(-1)[0]?.slice(0, 1) || 'H';
                 return (
-                  <tr key={s.id} className={isMe ? 'cls-row-self' : ''}>
+                  <tr key={s.id}>
                     <td className="cls-muted-text tabular-nums">{idx + 1}</td>
                     <td>
                       <div className="cls-member-cell">
                         <span className="cls-avatar is-student">{initial}</span>
                         <div>
                           <span className="cls-table-primary">{s.display_name}</span>
-                          {isMe && <span className="cls-self-tag">Bạn</span>}
                         </div>
                       </div>
                     </td>
                     <td>
                       <code className="cls-code-chip">{s.username}</code>
                     </td>
-                    <td className="tabular-nums">
-                      {s.streak > 0 ? (
-                        <span className="cls-streak-inline">
-                          <Flame size={14} /> {s.streak} ngày
-                        </span>
-                      ) : (
-                        <span className="cls-muted-text">—</span>
-                      )}
+                    <td className="cls-muted-text tabular-nums">{s.last_active_day || 'Chưa hoạt động'}</td>
+                    <td className="text-right">
+                      <a className="cls-btn cls-btn-sm cls-btn-ghost" href={`#/hoc-sinh/${s.id}`}>
+                        Xem hồ sơ <ArrowRight size={14} />
+                      </a>
                     </td>
-                    {role !== 'student' && (
-                      <td className="cls-muted-text tabular-nums">
-                        {s.last_active_day || 'Chưa hoạt động'}
-                      </td>
-                    )}
-                    {role !== 'student' && (
-                      <td className="text-right">
-                        <a className="cls-btn cls-btn-sm cls-btn-ghost" href={`#/hoc-sinh/${s.id}`}>
-                          Xem hồ sơ <ArrowRight size={14} />
-                        </a>
-                      </td>
-                    )}
                   </tr>
                 );
               })}
@@ -405,10 +373,14 @@ export function ClassInfoView({
   role,
   onCopyCode,
   onLeaveClass,
+  onRotateCode,
+  rotatingCode,
 }: {
   cls: ClassInfo;
   role: 'student' | 'teacher';
-  onCopyCode: () => void;
+  onCopyCode?: () => void;
+  onRotateCode?: () => void;
+  rotatingCode?: boolean;
   onLeaveClass?: () => Promise<void>;
 }) {
   const [confirmLeave, setConfirmLeave] = useState(false);
@@ -430,7 +402,7 @@ export function ClassInfoView({
       <div className="cls-section-head">
         <div>
           <h2 className="cls-section-title">Thông tin lớp học</h2>
-          <p className="cls-section-subtitle">Chi tiết môn học, giáo viên phụ trách và mã tham gia.</p>
+          <p className="cls-section-subtitle">Chi tiết môn học và giáo viên phụ trách.</p>
         </div>
       </div>
 
@@ -458,7 +430,7 @@ export function ClassInfoView({
           </div>
         </div>
 
-        <div className="cls-surface-card cls-info-card">
+        {role === 'teacher' && <div className="cls-surface-card cls-info-card">
           <div className="cls-info-code-block">
             <div className="cls-info-code-head">
               <Info size={16} />
@@ -470,14 +442,12 @@ export function ClassInfoView({
                 <Copy size={14} /> Sao chép mã
               </button>
             </div>
-            <p className="cls-muted-text">
-              {role === 'student'
-                ? 'Bạn có thể dùng mã này để tham gia lại lớp bất kỳ lúc nào.'
-                : 'Cung cấp mã này cho học sinh nhập tại mục Lớp học của tôi.'}
-            </p>
+            <p className="cls-muted-text">Chỉ gửi mã cho học sinh thuộc lớp. Đổi mã nếu mã cũ bị chia sẻ ra ngoài.</p>
+            {onRotateCode && <button type="button" className="btn sm" disabled={rotatingCode} onClick={onRotateCode}>
+              {rotatingCode ? 'Đang đổi mã…' : 'Đổi mã tham gia'}
+            </button>}
           </div>
-
-        </div>
+        </div>}
       </div>
 
       {role === 'student' && onLeaveClass && (
@@ -485,7 +455,7 @@ export function ClassInfoView({
           <div>
             <h3>Rời khỏi lớp học</h3>
             <p>
-              Sau khi rời lớp {cls.name}, bạn có thể quay lại bất kỳ lúc nào bằng mã tham gia <strong>{cls.code}</strong>. Các lớp khác bạn đang tham gia vẫn giữ nguyên.
+              Sau khi rời lớp {cls.name}, bạn có thể quay lại bất kỳ lúc nào bằng mã do giáo viên cung cấp. Các lớp khác bạn đang tham gia vẫn giữ nguyên.
             </p>
           </div>
           <button type="button" className="cls-btn cls-btn-danger" onClick={() => setConfirmLeave(true)}>

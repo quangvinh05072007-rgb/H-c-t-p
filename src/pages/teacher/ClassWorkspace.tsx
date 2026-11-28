@@ -21,7 +21,6 @@ import { ClassHeatmapPanel } from '../../ui/teacher/ClassHeatmapPanel';
 import { Assignments, Report } from './Report';
 import { Appeals } from './Appeals';
 import { ClassroomHeaderAndTabs } from '../classroom/ClassroomHeaderAndTabs';
-import { ModuleTimeline } from '../classroom/ModuleTimeline';
 import { AssessmentTab } from '../classroom/AssessmentTab';
 import { AnnouncementsView, ClassInfoView, MembersView } from '../classroom/ClassExtraViews';
 import { formatDeadlineShort } from '../classroom/classroomState';
@@ -30,7 +29,8 @@ import type { ClassroomSummary, ClassroomTab, TeacherClassPayload } from '../cla
 type LegacyTab = ClassroomTab | 'students' | 'work' | 'results' | 'settings';
 
 function normalizeTab(tab?: LegacyTab): ClassroomTab {
-  if (!tab) return 'overview';
+  if (!tab) return 'people';
+  if (tab === 'modules') return 'quizzes';
   if (tab === 'students') return 'people';
   if (tab === 'work') return 'quizzes';
   if (tab === 'results') return 'grades';
@@ -40,7 +40,7 @@ function normalizeTab(tab?: LegacyTab): ClassroomTab {
 
 export function ClassWorkspace({
   id,
-  tab = 'overview',
+  tab = 'people',
   assignmentId,
 }: {
   id: number;
@@ -51,6 +51,7 @@ export function ClassWorkspace({
   const { query } = useRoute();
 
   const [activeTab, setActiveTab] = useState<ClassroomTab>(() => normalizeTab(tab));
+  const [rotatingCode, setRotatingCode] = useState(false);
   const [busyAction, setBusyAction] = useState(false);
 
   const view = query.get('view');
@@ -68,7 +69,7 @@ export function ClassWorkspace({
     setResultTab(view === 'support' || view === 'analysis' ? 'analysis' : view === 'appeals' ? 'appeals' : 'scores');
   }, [view, id]);
 
-  const { data, error, loading, reload } = useAsync(() => get<TeacherClassPayload>(`/api/classes/${id}`), [id]);
+  const { data, error, loading, reload, setData } = useAsync(() => get<TeacherClassPayload>(`/api/classes/${id}`), [id]);
   const { data: listData } = useAsync(() => get<{ classes: ClassroomSummary[] }>('/api/classes?limit=50'), []);
   const { data: weakData, reload: reloadWeak } = useAsync(
     () => get<{ weakGroups: { topic: string; topicName: string; count: number; avgMastery: number }[] }>(`/api/classes/${id}/weak-groups`).catch(() => ({ weakGroups: [] })),
@@ -149,8 +150,8 @@ export function ClassWorkspace({
 
   const copyClassCode = async () => {
     try {
-      await navigator.clipboard?.writeText(cls.code);
-      toast(`Đã sao chép mã lớp ${cls.code}`);
+      await navigator.clipboard.writeText(cls.code);
+      toast('Đã sao chép mã tham gia.');
     } catch {
       toast('Chưa sao chép được mã lớp.');
     }
@@ -219,7 +220,6 @@ export function ClassWorkspace({
         allClasses={allClasses}
         onSwitchClass={(cid) => go(`/lop/${cid}`)}
         counts={{
-          modules: modules.length,
           openQuizzes: stats.openExamsCount,
           openHomework: stats.openHwCount,
           announcements: announcements.length,
@@ -232,6 +232,7 @@ export function ClassWorkspace({
         }}
       />
 
+      <div className="cc-work-pane">
       {activeTab === 'overview' && (
         <div className="cc-overview">
           <div className="cc-metrics" aria-label="Số liệu lớp">
@@ -258,17 +259,6 @@ export function ClassWorkspace({
             <button className="cc-follow-row" type="button" onClick={() => { setResultTab('appeals'); setActiveTab('grades'); }}><span>Khiếu nại cần xử lý</span><strong>{data?.appealsCount ?? 0}</strong><ArrowRight size={15} /></button>
           </section>
         </div>
-      )}
-
-      {/* MODULES TAB (Full Teacher CRUD) */}
-      {activeTab === 'modules' && (
-        <ModuleTimeline
-          classId={id}
-          role={user.role}
-          modules={modules}
-          assignments={assignments}
-          onReload={reload}
-        />
       )}
 
       {(activeTab === 'quizzes' || activeTab === 'assignments') && (
@@ -521,17 +511,29 @@ export function ClassWorkspace({
       {activeTab === 'people' && (
         <MembersView
           cls={cls}
-          role="teacher"
           members={students}
-          currentUsername={user.username}
           onCopyCode={copyClassCode}
         />
       )}
 
       {/* CLASS INFO TAB */}
       {activeTab === 'info' && (
-        <ClassInfoView cls={cls} role="teacher" onCopyCode={copyClassCode} />
+        <ClassInfoView cls={{ ...cls, students: students.length }} role="teacher" onCopyCode={copyClassCode}
+          rotatingCode={rotatingCode} onRotateCode={async () => {
+            if (rotatingCode || !window.confirm('Đổi mã tham gia? Mã cũ sẽ hết hiệu lực, học sinh trong lớp vẫn giữ nguyên.')) return;
+            setRotatingCode(true);
+            try {
+              const { code } = await post<{ code: string }>(`/api/classes/${id}/join-code/rotate`, {});
+              if (data) setData({ ...data, class: { ...cls, code } });
+              toast('Đã đổi mã tham gia lớp.');
+            } catch (error) {
+              toast(error instanceof Error ? error.message : 'Không đổi được mã lớp.');
+            } finally {
+              setRotatingCode(false);
+            }
+          }} />
       )}
+      </div>
     </div>
   );
 }
