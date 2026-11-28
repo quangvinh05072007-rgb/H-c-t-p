@@ -84,8 +84,12 @@ export function registerExamAndOmrRoutes(ctx) {
   });
 
   // ---- nhân bản & tạo đề ----
-  function saveNewExam(user, { title, qids, durationMin, variantCount, blueprint, parentId = null }) {
+  function saveNewExam(user, { title, qids, durationMin, variantCount, blueprint, parentId = null, sourceSnapshot = {} }) {
     const qmap = questionsMap(user.school_id, qids);
+    for (const qid of qids) {
+      if (sourceSnapshot[qid]) qmap[qid] = sourceSnapshot[qid];
+      else if (!qmap[qid] || !canSeeQuestion(user, qmap[qid])) fail(400, 'Câu hỏi không thuộc nguồn được phép sử dụng.');
+    }
     const items = qids.map((qid) => ({ qid, type: qmap[qid].type, topic: qmap[qid].topic, form: qmap[qid].form ?? null, level: qmap[qid].level, group: qmap[qid].group_id ?? null, fixedOptions: imageOptions(qmap[qid]) }));
     const variants = makeVariants(items, variantCount, `${user.id}-${now()}-${title}`);
     return Number(
@@ -128,7 +132,7 @@ export function registerExamAndOmrRoutes(ctx) {
       qids.push(id);
     }
     if (kept === e.items.length) fail(400, 'Ngân hàng chưa có câu thay thế nào phù hợp. Bổ sung câu cùng chuyên đề và mức độ (xem tab Độ phủ).');
-    const id = saveNewExam(user, { title: `${e.title} – đề tương đương`, qids, durationMin: e.duration_min, variantCount: e.variants.length || 4, blueprint: e.blueprint, parentId: e.id });
+    const id = saveNewExam(user, { title: `${e.title} – đề tương đương`, qids, durationMin: e.duration_min, variantCount: e.variants.length || 4, blueprint: e.blueprint, parentId: e.id, sourceSnapshot: e.snapshot });
     const warnings = [];
     if (relaxed) warnings.push(`${relaxed} câu không có câu cùng chuyên đề và mức độ, đã lấy câu gần nhất (cùng chuyên đề hoặc cùng mức độ).`);
     if (kept) warnings.push(`${kept} câu giữ nguyên vì không có câu thay thế${e.items.some((x) => x.group) ? ' hoặc là câu chùm' : ''}.`);
