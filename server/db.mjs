@@ -157,6 +157,8 @@ CREATE INDEX IF NOT EXISTS cann_class ON class_announcements(class_id, pinned DE
 
 /** Cột thêm sau bản đầu: thêm vào CSDL cũ mà không mất dữ liệu (chạy lại nhiều lần vẫn an toàn). */
 const ADDED_COLUMNS = [
+  ['classes', 'academic_year', "TEXT NOT NULL DEFAULT '2026–2027'"],
+  ['classes', 'archived_at', 'INTEGER'],
   ['exams', 'trashed_at', 'INTEGER'],
   ['users', 'must_change_password', 'INTEGER NOT NULL DEFAULT 0'],
   ['questions', 'ocr_text', 'TEXT'],
