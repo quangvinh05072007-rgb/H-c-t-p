@@ -24,12 +24,13 @@ export function TeacherHome() {
   const { user } = useApp();
   const { data, error, loading, reload } = useAsync(async () => {
     const [classes, assignments, todo] = await Promise.all([
-      get<{ classes: any[] }>('/api/classes?limit=50'),
+      get<{ classes: any[]; total?: number }>('/api/classes?limit=100'),
       get<{ assignments: any[] }>('/api/assignments'),
-      get<{ items: TodoItem[] }>('/api/teacher/todo').catch(() => ({ items: [] })),
+      get<{ items: TodoItem[] }>('/api/teacher/todo'),
     ]);
     return {
       classes: classes.classes ?? [],
+      classCount: classes.total ?? classes.classes?.length ?? 0,
       assignments: assignments.assignments ?? [],
       todo: todo.items ?? [],
     };
@@ -64,8 +65,8 @@ export function TeacherHome() {
           <h1>{greeting}, {user?.displayName || 'Thầy/Cô'}</h1>
           <p className="nx-header-sub">
             {data.todo.length > 0
-              ? `Có ${data.todo.length} việc cần xem · ${running.length} bài đang mở trên ${data.classes.length} lớp.`
-              : `Mọi lớp đều ổn định · ${running.length} bài đang mở trên ${data.classes.length} lớp.`}
+              ? `Có ${data.todo.length} việc cần xem · ${running.length} bài đang mở trên ${data.classCount} lớp.`
+              : `Không có việc cần xử lý · ${running.length} bài đang mở trên ${data.classCount} lớp.`}
           </p>
         </div>
         <time className="teacher-home-date" dateTime={new Date(now).toISOString()}>
@@ -88,7 +89,7 @@ export function TeacherHome() {
         ))}
       </section>
       <nav className="teacher-quick-tags" aria-label="Chọn nhanh công việc">
-        <a href="#/lop-hoc"><GraduationCap size={15} aria-hidden="true" /> {data.classes.length} lớp phụ trách</a>
+        <a href="#/lop-hoc"><GraduationCap size={15} aria-hidden="true" /> {data.classCount} lớp phụ trách</a>
         <button type="button" onClick={() => {
           setTab('open');
           document.getElementById('teacher-assignments')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
