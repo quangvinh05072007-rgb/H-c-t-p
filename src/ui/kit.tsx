@@ -47,6 +47,7 @@ export type User = {
   classes?: EnrolledClass[];
   xp: number;
   streak: number;
+  mustChangePassword?: boolean;
 };
 export const AppCtx = createContext<{ meta: Meta; user: User; refreshUser: () => void; toast: (s: string) => void }>(null as any);
 export const useApp = () => useContext(AppCtx);
