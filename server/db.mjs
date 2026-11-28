@@ -76,6 +76,13 @@ CREATE TABLE IF NOT EXISTS images (
   cx INTEGER NOT NULL DEFAULT 0, cy INTEGER NOT NULL DEFAULT 0, created_by INTEGER, created_at INTEGER NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS img_sha ON images(school_id, sha);
+CREATE TABLE IF NOT EXISTS written_work_submissions (
+  assignment_id INTEGER NOT NULL REFERENCES assignments(id),
+  student_id INTEGER NOT NULL REFERENCES users(id), school_id INTEGER NOT NULL,
+  filename TEXT NOT NULL, mime TEXT NOT NULL, data BLOB NOT NULL,
+  submitted_at INTEGER NOT NULL, score REAL, feedback TEXT, graded_by INTEGER, graded_at INTEGER,
+  PRIMARY KEY (assignment_id, student_id)
+);
 CREATE TABLE IF NOT EXISTS teacher_exam_drafts (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   draft_key TEXT NOT NULL, body_json TEXT NOT NULL, updated_at INTEGER NOT NULL,
@@ -157,6 +164,7 @@ CREATE INDEX IF NOT EXISTS cann_class ON class_announcements(class_id, pinned DE
 
 /** Cột thêm sau bản đầu: thêm vào CSDL cũ mà không mất dữ liệu (chạy lại nhiều lần vẫn an toàn). */
 const ADDED_COLUMNS = [
+  ['assignments', 'written_work', 'INTEGER NOT NULL DEFAULT 0'],
   ['classes', 'academic_year', "TEXT NOT NULL DEFAULT '2026–2027'"],
   ['classes', 'archived_at', 'INTEGER'],
   ['exams', 'trashed_at', 'INTEGER'],
