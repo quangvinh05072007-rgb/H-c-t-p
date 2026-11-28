@@ -54,7 +54,7 @@ type ExamRow = {
   variantCount: number;
   uses: number;
 };
-type FolderRow = { id: number; name: string; n: number };
+type FolderRow = { id: number; name: string; n: number; parent_id?: number | null };
 type TeacherViewMode = 'list' | 'grid';
 
 const TEACHER_VIEW_STORAGE_KEY = 'smartexam_teacher_exams_view';
@@ -193,14 +193,21 @@ export function ExamLibrary() {
     setSearch('');
   };
 
-  const folderList = folders.data?.folders ?? [];
+  const rawFolders = folders.data?.folders ?? [];
+  const folderPath = (folder: FolderRow) => {
+    const parts = [folder.name], seen = new Set([folder.id]);
+    let parent = rawFolders.find(f => f.id === folder.parent_id);
+    while (parent && !seen.has(parent.id)) { parts.unshift(parent.name); seen.add(parent.id); const parentId = parent.parent_id; parent = rawFolders.find(f => f.id === parentId); }
+    return parts.join(' / ');
+  };
+  const folderList = rawFolders.map(f => ({ ...f, label: folderPath(f) })).sort((a, b) => a.label.localeCompare(b.label, 'vi'));
   const activeFolder = folderId ? folderList.find((f) => String(f.id) === folderId) ?? null : null;
 
-  const newFolder = async () => {
+  const newFolder = async (parentId: number | null = null) => {
     const name = window.prompt('Tên thư mục mới (vd "Ôn thi HK2 – 12A1"):', '');
     if (!name?.trim()) return;
     try {
-      const r = await post<{ id: number }>('/api/exam-folders', { name });
+      const r = await post<{ id: number }>('/api/exam-folders', { name, parentId });
       await folders.reload();
       setFolderId(String(r.id));
       toast(`Đã tạo thư mục "${name.trim()}".`);
@@ -343,7 +350,7 @@ export function ExamLibrary() {
                   checked={e.folderIds.includes(f.id)}
                   onChange={() => toggleInFolder(e, f.id)}
                 />
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</span>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.label}</span>
               </label>
             ))
           )}
@@ -531,14 +538,15 @@ export function ExamLibrary() {
                       <select className="nx-select" style={{ flex: 1 }} value={folderId} onChange={(e) => setFolderId(e.target.value)}>
                         <option value="">Mọi thư mục</option>
                         {folderList.map((f) => (
-                          <option key={f.id} value={String(f.id)}>{f.name} ({f.n})</option>
+                          <option key={f.id} value={String(f.id)}>{f.label} ({f.n})</option>
                         ))}
                       </select>
-                      <button type="button" className="btn sm" onClick={newFolder} title="Tạo thư mục mới" aria-label="Tạo thư mục mới" style={{ padding: '0 8px' }}>
+                      <button type="button" className="btn sm" onClick={() => newFolder()} title="Tạo thư mục mới" aria-label="Tạo thư mục mới" style={{ padding: '0 8px' }}>
                         <FolderPlus size={14} />
                       </button>
                       {activeFolder && (
                         <>
+                          <button type="button" className="btn sm" onClick={() => newFolder(activeFolder.id)} title="Tạo thư mục con" aria-label="Tạo thư mục con"><FolderPlus size={13} /> Con</button>
                           <button type="button" className="btn sm" onClick={() => renameFolder(activeFolder)} title="Đổi tên thư mục" style={{ padding: '0 8px' }}>
                             <Pencil size={13} />
                           </button>
