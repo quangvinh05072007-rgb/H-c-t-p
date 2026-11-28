@@ -1059,7 +1059,7 @@ export function registerStudentRoutes(ctx) {
     const count = Math.min(20, Math.max(1, Number(body.count) || 10));
     const locked = lockedAnswerData(user.id);
 
-    let pool = db.all("SELECT id, type, topic, level, status FROM questions WHERE school_id = ? AND status = 'approved'", user.school_id);
+    let pool = db.all("SELECT id, type, topic, level, status FROM questions WHERE school_id = ? AND status = 'approved' AND (scope IS NULL OR scope != 'private')", user.school_id);
     if (locked.questionIds.size) pool = pool.filter((q) => !locked.questionIds.has(q.id));
     let picked = [];
     if (requestedIds.length > 0) {
@@ -1092,7 +1092,7 @@ export function registerStudentRoutes(ctx) {
     const mode = body.mode ?? 'weak';
     const count = Math.min(20, Math.max(3, Number(body.count) || 8));
     const locked = lockedAnswerData(user.id);
-    let pool = db.all("SELECT id, type, topic, form, level, status FROM questions WHERE school_id = ? AND status = 'approved'", user.school_id);
+    let pool = db.all("SELECT id, type, topic, form, level, status FROM questions WHERE school_id = ? AND status = 'approved' AND (scope IS NULL OR scope != 'private')", user.school_id);
     if (locked.questionIds.size) pool = pool.filter((q) => !locked.questionIds.has(q.id));
     const mastery = studentMastery(user.id);
     const hist = {};
@@ -1502,7 +1502,7 @@ export function registerStudentRoutes(ctx) {
 
     const locked = lockedAnswerData(user.id);
     const allApproved = db.all(
-      "SELECT id, type, topic, form, level, status, stem, options_json, answer_json, explanation, source FROM questions WHERE school_id = ? AND status = 'approved'",
+      "SELECT id, type, topic, form, level, status, stem, options_json, answer_json, explanation, source FROM questions WHERE school_id = ? AND status = 'approved' AND (scope IS NULL OR scope != 'private')",
       user.school_id,
     ).map(toQuestion).filter((q) => !locked.questionIds.has(q.id));
 
@@ -1637,7 +1637,7 @@ export function registerStudentRoutes(ctx) {
     }
 
     const qid = posInt(body.qid ?? body.questionId);
-    const row = qid ? db.get("SELECT * FROM questions WHERE id = ? AND school_id = ? AND status = 'approved'", qid, user.school_id) : null;
+    const row = qid ? db.get("SELECT * FROM questions WHERE id = ? AND school_id = ? AND status = 'approved' AND (scope IS NULL OR scope != 'private')", qid, user.school_id) : null;
     if (!row) fail(404, 'Không tìm thấy câu hỏi.');
     const q = toQuestion(row);
 
@@ -1716,11 +1716,11 @@ export function registerStudentRoutes(ctx) {
     const masteryMap = studentMastery(user.id);
     const formMasteryMap = studentFormMastery(user.id);
     const qCounts = db.all(
-      "SELECT topic, COUNT(*) count FROM questions WHERE school_id = ? AND status = 'approved' GROUP BY topic",
+      "SELECT topic, COUNT(*) count FROM questions WHERE school_id = ? AND status = 'approved' AND (scope IS NULL OR scope != 'private') GROUP BY topic",
       user.school_id,
     );
     const fCounts = db.all(
-      "SELECT form, COUNT(*) count FROM questions WHERE school_id = ? AND status = 'approved' AND form IS NOT NULL GROUP BY form",
+      "SELECT form, COUNT(*) count FROM questions WHERE school_id = ? AND status = 'approved' AND (scope IS NULL OR scope != 'private') AND form IS NOT NULL GROUP BY form",
       user.school_id,
     );
     const countsByTopic = Object.fromEntries(qCounts.map((r) => [r.topic, r.count]));

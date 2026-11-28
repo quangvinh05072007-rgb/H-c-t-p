@@ -355,7 +355,7 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     const t = now();
 
     const bankApproved = db.all(
-      "SELECT id, type, topic, form, level, status, group_id, options_json FROM questions WHERE school_id = ? AND status = 'approved'",
+      "SELECT id, type, topic, form, level, status, group_id, options_json FROM questions WHERE school_id = ? AND status = 'approved' AND (scope IS NULL OR scope != 'private')",
       user.school_id,
     );
     const gradeFallbackForms = FORMS.filter((f) => f.grade === cls.grade).slice(0, 3).map((f) => f.code);
@@ -527,7 +527,7 @@ export function registerClassroomAndTeacherRoutes(ctx) {
 
   function assignTopicPractice(user, cid, topic, ids, opts, ip) {
     const count = Math.min(30, Math.max(3, Math.floor(Number(opts.count) || 10)));
-    const rawPool = db.all("SELECT id, type, topic, form, level, status FROM questions WHERE school_id = ? AND status = 'approved' AND topic = ?", user.school_id, topic);
+    const rawPool = db.all("SELECT id, type, topic, form, level, status FROM questions WHERE school_id = ? AND status = 'approved' AND (scope IS NULL OR scope != 'private') AND topic = ?", user.school_id, topic);
     if (!rawPool.length) fail(400, 'Ngân hàng chưa có câu đã duyệt cho chuyên đề này.');
     const formFilter = opts.form && FORM_BY_CODE[opts.form] ? String(opts.form) : null;
     const formPool = formFilter ? rawPool.filter((q) => q.form === formFilter) : [];
@@ -1300,7 +1300,7 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     if (!cls) fail(404, 'Không tìm thấy lớp.');
     const topic = body.topic ? String(body.topic) : null;
     const form = body.form && FORM_BY_CODE[body.form] ? String(body.form) : null;
-    let pool = db.all("SELECT id, type, topic, form, level, status FROM questions WHERE school_id = ? AND status = 'approved'", user.school_id);
+    let pool = db.all("SELECT id, type, topic, form, level, status FROM questions WHERE school_id = ? AND status = 'approved' AND (scope IS NULL OR scope != 'private')", user.school_id);
     if (topic && topic !== 'all') {
       const filtered = pool.filter((q) => q.topic === topic);
       if (filtered.length >= 3) pool = filtered;
@@ -1503,13 +1503,13 @@ export function registerClassroomAndTeacherRoutes(ctx) {
         .map(([qid]) => Number(qid));
       const approvedRows = rankedQids.length
         ? db.all(
-            `SELECT id, type FROM questions WHERE school_id = ? AND status = 'approved' AND id IN (${rankedQids.map(() => '?').join(',')})`,
+            `SELECT id, type FROM questions WHERE school_id = ? AND status = 'approved' AND (scope IS NULL OR scope != 'private') AND id IN (${rankedQids.map(() => '?').join(',')})`,
             user.school_id, ...rankedQids,
           )
         : [];
       let picked = approvedRows.slice(0, 8);
       if (picked.length < 5) {
-        const extra = db.all("SELECT id, type FROM questions WHERE school_id = ? AND status = 'approved' LIMIT 8", user.school_id);
+        const extra = db.all("SELECT id, type FROM questions WHERE school_id = ? AND status = 'approved' AND (scope IS NULL OR scope != 'private') LIMIT 8", user.school_id);
         const seen = new Set(picked.map((x) => x.id));
         for (const q of extra) {
           if (!seen.has(q.id)) {

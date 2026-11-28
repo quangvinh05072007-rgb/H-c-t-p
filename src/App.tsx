@@ -481,7 +481,7 @@ export function App() {
                 <a href="#/thu-vien" className="btn ghost sm">
                   <ArrowLeft size={14} aria-hidden="true" /> Quay lại Kho đề
                 </a>
-                <span className="tiny muted">Chế độ tập trung · Xưởng soạn đề A4</span>
+                <span className="tiny muted">Soạn đề</span>
               </div>
               <div className="row" style={{ gap: 6 }}>
                 <button

@@ -1008,7 +1008,7 @@ export function createApp(config = {}) {
         const bodyLimit =
           url.pathname === '/api/import/package'
             ? 50 * 1024 * 1024
-            : url.pathname === '/api/import' || url.pathname === '/api/import/answers' || url.pathname === '/api/import/jobs'
+            : url.pathname === '/api/import' || url.pathname === '/api/import/answers' || url.pathname === '/api/import/jobs' || url.pathname === '/api/exams/import-word'
             ? 26 * 1024 * 1024
             : /^\/api\/(admin\/)?lessons\/[^/]+\/material$/.test(url.pathname)
             ? 22 * 1024 * 1024
