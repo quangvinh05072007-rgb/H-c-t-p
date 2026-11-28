@@ -158,7 +158,7 @@ export function registerExamAndOmrRoutes(ctx) {
     const e = visibleExam(user, params.id);
     const fresh = questionsMap(user.school_id, e.items.map((x) => x.qid));
     const snapshot = {};
-    for (const it of e.items) snapshot[it.qid] = fresh[it.qid] && fresh[it.qid].status === 'approved' ? fresh[it.qid] : e.snapshot[it.qid];
+    for (const it of e.items) snapshot[it.qid] = fresh[it.qid] && fresh[it.qid].status === 'approved' && canSeeQuestion(user, fresh[it.qid]) ? fresh[it.qid] : e.snapshot[it.qid];
     const items = e.items.map((x) => ({ ...x, group: snapshot[x.qid]?.group_id ?? x.group ?? null, fixedOptions: imageOptions(snapshot[x.qid]) }));
     const variants = makeVariants(items, e.variants.length, `${user.id}-${now()}`);
     const title = String(body.title ?? '').trim() || `${e.title} (bản sao)`;
@@ -241,7 +241,7 @@ export function registerExamAndOmrRoutes(ctx) {
 
   route('GET', '/api/documents/:id', STAFF, ({ user, params }) => {
     const d = db.get('SELECT * FROM documents WHERE id = ? AND school_id = ?', params.id, user.school_id);
-    if (!d) fail(404, 'Không tìm thấy file đề gốc.');
+    if (!d || (user.role !== 'admin' && d.uploaded_by !== user.id)) fail(404, 'Không tìm thấy file đề gốc.');
     return { __file: { name: d.name, type: d.mime, data: Buffer.from(d.data) } };
   });
 
@@ -464,7 +464,7 @@ export function registerExamAndOmrRoutes(ctx) {
     return { exam: { id: e.id, title: e.title, durationMin: e.duration_min, items: e.items, variants: e.variants.map((v) => v.code), blueprint: e.blueprint,
       mine: e.created_by === user.id, canEdit, isSystem: authorRow?.role === 'admin' || Boolean(e.official), visibility: e.visibility, dept: e.dept, category: examCategory(e.category, e.title, e.duration_min), categorySet: Boolean(cleanCategory(e.category)),
       version: e.version ?? 1, official: Boolean(e.official), locked: examLocked(e), lockReason: lockReason(e), supersededBy: e.superseded_by ?? null,
-      meta: examMetaView(e), stats: examStats(e), canEditMeta: canEdit, document: documentInfo(e.document_id),
+      meta: examMetaView(e), stats: examStats(e), canEditMeta: canEdit, document: e.document_id && (user.role === 'admin' || db.get('SELECT id FROM documents WHERE id = ? AND school_id = ? AND uploaded_by = ?', e.document_id, user.school_id, user.id)) ? documentInfo(e.document_id) : null,
       versions: db.all('SELECT id, version, created_at, superseded_by FROM exams WHERE school_id = ? AND (id = ? OR root_id = ?) ORDER BY version', e.school_id, e.root_id ?? e.id, e.root_id ?? e.id)
         .map((v) => ({ id: v.id, version: v.version ?? 1, createdAt: v.created_at, current: !v.superseded_by, assigned: db.get('SELECT COUNT(*) n FROM assignments WHERE exam_id = ?', v.id).n })),
       author: authorRow?.display_name,
