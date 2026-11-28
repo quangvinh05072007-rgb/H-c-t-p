@@ -86,6 +86,7 @@ export interface ClassAssignment {
   id: number;
   title: string;
   mode: 'exam' | 'homework';
+  written_work?: number | boolean;
   open_at: number;
   close_at: number;
   duration_min: number;
