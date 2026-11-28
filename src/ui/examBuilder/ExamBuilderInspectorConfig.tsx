@@ -38,8 +38,6 @@ interface ExamBuilderInspectorConfigProps {
   onChangeBp: (next: ExamBlueprintConfig) => void;
   variants: number;
   onChangeVariants: (v: number) => void;
-  activeCodeVariant: string;
-  onChangeActiveCodeVariant: (code: string) => void;
   busy: boolean;
   onGenerate: (overrideBp?: ExamBlueprintConfig) => void;
   templates: any[] | undefined;
@@ -61,8 +59,6 @@ export function ExamBuilderInspectorConfig({
   onChangeBp,
   variants,
   onChangeVariants,
-  activeCodeVariant,
-  onChangeActiveCodeVariant,
   busy,
   onGenerate,
   templates,
@@ -76,6 +72,12 @@ export function ExamBuilderInspectorConfig({
 }: ExamBuilderInspectorConfigProps) {
   return (
     <div className="inspector-body stack" style={{ gap: 14 }}>
+      <div className="composer-generate row between wrap">
+        <span>{Object.values(bp.counts).reduce((sum, count) => sum + count, 0)} câu · {bp.durationMin} phút</span>
+        <button type="button" className="btn primary" disabled={busy} onClick={() => onGenerate()}>
+          {busy ? 'Đang sinh đề…' : 'Sinh đề từ cấu trúc này'}
+        </button>
+      </div>
       <div>
         <h3 style={{ margin: '0 0 8px', fontSize: 13.5, fontWeight: 700 }}>
           Mẫu cấu trúc nhanh
@@ -86,15 +88,8 @@ export function ExamBuilderInspectorConfig({
               type="button"
               key={k}
               className={`config-preset-btn ${preset === k ? 'active' : ''}`}
-              onClick={() => {
-                onApplyPreset(k);
-                onGenerate({
-                  counts: { ...EXAM_BUILDER_PRESETS[k].counts },
-                  levels: { ...EXAM_BUILDER_PRESETS[k].levels },
-                  durationMin: EXAM_BUILDER_PRESETS[k].durationMin,
-                  topics: bp.topics,
-                });
-              }}
+              aria-pressed={preset === k}
+              onClick={() => onApplyPreset(k)}
             >
               <strong>{EXAM_BUILDER_PRESETS[k].label}</strong>
               <small className="tabular-nums">
@@ -244,31 +239,6 @@ export function ExamBuilderInspectorConfig({
           />
         </div>
       </div>
-
-      <div className="field">
-        <label>Mã đề xem trước trên giấy A4:</label>
-        <div className="row" style={{ gap: 6 }}>
-          {['101', '102', '103', '104'].map((code) => (
-            <button
-              key={code}
-              type="button"
-              className={`btn sm ${activeCodeVariant === code ? 'primary' : 'ghost'}`}
-              onClick={() => onChangeActiveCodeVariant(code)}
-            >
-              {code}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <button
-        type="button"
-        className="btn primary block"
-        disabled={busy}
-        onClick={() => onGenerate()}
-      >
-        {busy ? 'Đang tạo ma trận…' : 'Áp dụng & Sinh đề mới'}
-      </button>
 
       <div className="stack" style={{ gap: 8, paddingTop: 10, borderTop: '1px solid var(--line)' }}>
         <h4 style={{ margin: 0, fontSize: 12.5, fontWeight: 700 }}>

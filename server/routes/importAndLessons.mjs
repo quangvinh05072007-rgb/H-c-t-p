@@ -95,6 +95,15 @@ export function registerImportAndLessonRoutes(ctx) {
     return storeImportedImages(user, res);
   });
 
+  route('POST', '/api/exams/import-word', STAFF, async ({ user, raw, query }) => {
+    const name = String(query.filename ?? '');
+    if (!/\.docx$/i.test(name) || !raw?.length) fail(400, 'Chọn file Word .docx.');
+    const result = await importFile(name, raw);
+    if (!result.questions.length) fail(400, 'Không tìm thấy câu hỏi trong file Word.');
+    if (result.questions.length > 100) fail(400, 'Mỗi đề hỗ trợ tối đa 100 câu.');
+    return storeImportedImages(user, result);
+  });
+
   route('GET', '/api/images/:id', ['admin', 'teacher', 'student'], ({ user, params }) => {
     const r = db.get('SELECT mime, data FROM images WHERE id = ? AND school_id = ?', params.id, user.school_id);
     if (!r) fail(404, 'Không tìm thấy hình.');
@@ -151,15 +160,25 @@ export function registerImportAndLessonRoutes(ctx) {
   });
 
   // ---- NHẬP 1 BƯỚC: Lưu vào Ngân hàng + (tùy chọn) Tạo đề thi ngay ----
-  route('POST', '/api/import/commit', ADMIN, ({ user, body, ip }) => {
-    const job = body.jobId ? importJobs.row(user, body.jobId) : null;
+  function commitImport({ user, body, ip }, privateExam = false) {
+    const job = !privateExam && body.jobId ? importJobs.row(user, body.jobId) : null;
     if (job && job.state !== 'completed') fail(409, 'Tác vụ chưa hoàn tất.');
     const qs = Array.isArray(body.questions) ? body.questions : [];
     if (!qs.length) fail(400, 'Không có câu hỏi nào để lưu.');
-    const autoApprove = body.autoApprove !== false;
+    const autoApprove = privateExam || body.autoApprove !== false;
     const origin = String(body.origin ?? '').slice(0, 200);
     const ce = body.createExam && typeof body.createExam === 'object' ? body.createExam : null;
 
+    if (privateExam) {
+      if (!ce || !String(ce.title ?? '').trim()) fail(400, 'Nhập tên đề.');
+      if (qs.length > 100) fail(400, 'Mỗi đề hỗ trợ tối đa 100 câu.');
+      const duration = Number(ce.durationMin);
+      if (!Number.isInteger(duration) || duration < 5 || duration > 300) fail(400, 'Thời gian làm bài từ 5 đến 300 phút.');
+      for (const [index, question] of qs.entries()) {
+        const errors = ctx.validateQuestion(question ?? {});
+        if (errors.length) fail(400, `Câu ${index + 1}. ${errors.join(' ')}`);
+      }
+    }
     const out = db.tx(() => {
       let approved = 0;
       let drafts = 0;
@@ -168,7 +187,7 @@ export function registerImportAndLessonRoutes(ctx) {
         const st = canApprove ? 'approved' : 'draft';
         if (canApprove) approved++;
         else drafts++;
-        return ctx.insertQuestion(user, q, q.fromAi ? 'ai_modified' : 'imported', st, { origin });
+        return ctx.insertQuestion(user, q, q.fromAi ? 'ai_modified' : 'imported', st, { origin, private: privateExam });
       });
       if (job) db.run('UPDATE import_jobs SET saved_ids_json=? WHERE id=?', JSON.stringify(ids), job.id);
 
@@ -190,7 +209,7 @@ export function registerImportAndLessonRoutes(ctx) {
         const durationMin = Math.max(5, Number(ce.durationMin) || 45);
         const variants = makeVariants(norm, Math.min(24, Math.max(1, Number(ce.variants) || 4)), `${user.id}-${now()}-${title}`);
         const counts = norm.reduce((acc, x) => ((acc[x.type] = (acc[x.type] ?? 0) + 1), acc), { mcq: 0, tf: 0, short: 0 });
-        const publicPractice = Boolean(ce.publicPractice || ce.official);
+        const publicPractice = !privateExam && Boolean(ce.publicPractice || ce.official);
         const snap = Object.fromEntries(readyIds.map((id) => [id, qmap[id]]));
         const r = db.run(
           'INSERT INTO exams (school_id, title, blueprint_json, items_json, duration_min, variants_json, snapshot_json, created_by, created_at, visibility, dept, category, official) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
@@ -214,7 +233,10 @@ export function registerImportAndLessonRoutes(ctx) {
     });
     audit(user, 'import_commit', `${out.ids.length} câu (${out.approved} duyệt)${out.exam ? ` + đề #${out.exam.id}` : ''}`, ip);
     return out;
-  });
+  }
+
+  route('POST', '/api/import/commit', ADMIN, (request) => commitImport(request));
+  route('POST', '/api/exams/import-word/save', STAFF, (request) => commitImport(request, true));
 
   // ---- GÓI NHẬP CHUẨN (.json / .zip) ----
   const IMAGE_EXT = /\.(png|jpe?g|webp|gif|bmp|heic|heif|svg|tiff?)$/i;

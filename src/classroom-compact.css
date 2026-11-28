@@ -143,3 +143,8 @@
   .cc-tabs button { flex-shrink: 0; white-space: nowrap; }
   .cls-workspace:has(.cc-header) > .cc-work-pane { padding: 12px; }
 }
+
+.student-account-actions { margin-bottom: 16px; }
+.student-account-selection { display: grid; gap: 8px; max-height: 260px; overflow-y: auto; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
+.student-account-inputs { min-width: 580px; }
+.student-account-inputs input { min-width: 150px; }

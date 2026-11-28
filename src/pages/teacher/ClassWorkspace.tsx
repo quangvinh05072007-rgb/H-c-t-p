@@ -512,6 +512,7 @@ export function ClassWorkspace({
         <MembersView
           cls={cls}
           members={students}
+          onChanged={reload}
           onCopyCode={copyClassCode}
         />
       )}

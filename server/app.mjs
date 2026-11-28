@@ -16,6 +16,7 @@ import { registerQuestionRoutes } from './routes/questions.mjs';
 import { registerImportAndLessonRoutes } from './routes/importAndLessons.mjs';
 import { registerExamAndOmrRoutes } from './routes/examsAndOmr.mjs';
 import { registerClassroomAndTeacherRoutes } from './routes/classroomAndTeacher.mjs';
+import { registerStudentAccountRoutes } from './routes/studentAccounts.mjs';
 import { registerStudentRoutes } from './routes/student.mjs';
 
 export const SAVE_GRACE_MS = 30 * 1000; // ân hạn mạng sau giờ nộp
@@ -886,6 +887,7 @@ export function createApp(config = {}) {
   registerExamAndOmrRoutes(ctx);
   registerClassroomAndTeacherRoutes(ctx);
   registerStudentRoutes(ctx);
+  registerStudentAccountRoutes(ctx);
 
   // ---------------- xử lý http ----------------
   function authUser(req, cookies) {
@@ -1008,7 +1010,7 @@ export function createApp(config = {}) {
         const bodyLimit =
           url.pathname === '/api/import/package'
             ? 50 * 1024 * 1024
-            : url.pathname === '/api/import' || url.pathname === '/api/import/answers' || url.pathname === '/api/import/jobs'
+            : url.pathname === '/api/import' || url.pathname === '/api/import/answers' || url.pathname === '/api/import/jobs' || url.pathname === '/api/exams/import-word'
             ? 26 * 1024 * 1024
             : /^\/api\/(admin\/)?lessons\/[^/]+\/material$/.test(url.pathname)
             ? 22 * 1024 * 1024
