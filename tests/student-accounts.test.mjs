@@ -69,6 +69,11 @@ test('Student accounts preview, atomic creation, retry, class permission and cre
   const account = created.data.accounts[0];
   const login = client();
   assert.equal((await login('POST', '/api/login', { username: account.username, password: account.password })).status, 200);
+  assert.equal((await login('GET', '/api/me')).data.user.mustChangePassword, true);
+  assert.equal((await login('GET', '/api/student/class')).status, 403);
+  const permanentPassword = 'MatKhauMoi-2026!';
+  assert.equal((await login('POST', '/api/me/password', { oldPassword: account.password, newPassword: permanentPassword })).status, 200);
+  assert.equal((await login('GET', '/api/me')).data.user.mustChangePassword, false);
   assert.equal((await login('GET', '/api/student/class')).data.class.id, 1);
 
   const reset = await teacher('POST', prefix + '/reset-preview', { ids: [account.id], reason: 'Học sinh quên mật khẩu' });
@@ -78,8 +83,10 @@ test('Student accounts preview, atomic creation, retry, class permission and cre
   assert.notEqual(changed.data.accounts[0].password, account.password);
   assert.equal((await login('GET', '/api/me')).status, 401);
   const loginNew = client();
-  assert.equal((await loginNew('POST', '/api/login', { username: account.username, password: account.password })).status, 401);
+  assert.equal((await loginNew('POST', '/api/login', { username: account.username, password: permanentPassword })).status, 401);
   assert.equal((await loginNew('POST', '/api/login', { username: account.username, password: changed.data.accounts[0].password })).status, 200);
+  assert.equal((await loginNew('GET', '/api/me')).data.user.mustChangePassword, true);
+  assert.equal((await loginNew('GET', '/api/student/class')).status, 403);
   assert.deepEqual((await teacher('POST', prefix + '/reset-commit', { batchToken: reset.data.batchToken })).data, changed.data);
   assert.equal(app.db.get("SELECT COUNT(*) n FROM audit_log WHERE action='student_password_reset' AND target=?", `user:${account.id}`).n, 1);
   assert.equal((await teacher('POST', prefix + '/reset-preview', { ids: [1], reason: 'Không thuộc lớp này' })).status, 403);
