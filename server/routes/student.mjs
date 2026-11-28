@@ -268,7 +268,7 @@ export function registerStudentRoutes(ctx) {
     );
 
     return {
-      class: { ...cls, academicYear: '2026–2027', subject: 'Toán học' },
+      class: { ...cls, academicYear: cls.academic_year, subject: 'Toán học' },
       assignments: items,
       allClasses,
       classmates: [],
@@ -409,6 +409,7 @@ export function registerStudentRoutes(ctx) {
   route('POST', '/api/student/class/leave', ['student'], ({ user, body, ip }) => {
     const u = db.get('SELECT class_id FROM users WHERE id = ?', user.id);
     const leaveId = body?.classId ? posInt(body.classId) : u?.class_id;
+    if (leaveId && studentClassIds(user.id).includes(leaveId) && db.get('SELECT archived_at FROM classes WHERE id = ?', leaveId)?.archived_at) fail(409, 'Lớp đã lưu trữ để bảo toàn lịch sử học tập.');
     if (leaveId) {
       const cls = db.get('SELECT name, code FROM classes WHERE id = ? AND school_id = ?', leaveId, user.school_id);
       db.tx(() => {
