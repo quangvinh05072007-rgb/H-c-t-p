@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { fmtDateTime, fmtScore, go } from '../../ui/kit';
+import { StudentWrittenWork } from '../../ui/WrittenWork';
 import { formatDeadlineShort, getAssignmentStatusMeta } from './classroomState';
 import type { ClassAssignment, ClassModule } from './types';
 
@@ -198,6 +199,7 @@ export function AssessmentTab({
                     </span>
                   </div>
 
+                  {role === 'student' && a.written_work && <StudentWrittenWork assignmentId={a.id} canUpload={!modLocked && nowMs >= a.open_at && nowMs <= a.close_at} />}
                   {role === 'student' && (a.teacher_stamp || a.teacher_feedback) && (
                     <div className="cls-feedback-snippet">
                       <strong>{a.teacher_stamp || 'Nhận xét giáo viên'}:</strong>{' '}
