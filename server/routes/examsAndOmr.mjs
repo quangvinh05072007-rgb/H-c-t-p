@@ -340,8 +340,8 @@ export function registerExamAndOmrRoutes(ctx) {
       );
       const newId = Number(r.lastInsertRowid);
       db.run('UPDATE exams SET superseded_by = ? WHERE id = ?', newId, e.id);
-      db.run('UPDATE exams SET school_year = ?, grade = ?, term = ?, session = ?, source = ?, exam_date = ?, tags_json = ? WHERE id = ?',
-        e.school_year, e.grade, e.term, e.session, e.source, e.exam_date, e.tags ? JSON.stringify(e.tags) : null, newId);
+      db.run('UPDATE exams SET school_year = ?, grade = ?, term = ?, session = ?, source = ?, exam_date = ?, tags_json = ?, document_id = ? WHERE id = ?',
+        e.school_year, e.grade, e.term, e.session, e.source, e.exam_date, e.tags ? JSON.stringify(e.tags) : null, e.document_id ?? null, newId);
       db.run('UPDATE OR IGNORE exam_folder_items SET exam_id = ? WHERE exam_id = ?', newId, e.id);
       audit(user, 'exam_new_version', `#${e.id} → #${newId} (v${(e.version ?? 1) + 1})`, ip, { target: `exam:${newId}`, old: { from: e.id, reason: lockReason(e) } });
       return { id: newId, ok: true, newVersion: true, version: (e.version ?? 1) + 1, previousId: e.id, reason: lockReason(e) };
