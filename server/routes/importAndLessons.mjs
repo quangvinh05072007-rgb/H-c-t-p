@@ -154,7 +154,8 @@ export function registerImportAndLessonRoutes(ctx) {
     const result = await importFile(name, raw);
     if (!result.questions.length) fail(400, 'Không tìm thấy câu hỏi trong file Word.');
     if (result.questions.length > 100) fail(400, 'Mỗi đề hỗ trợ tối đa 100 câu.');
-    return storeImportedImages(user, result);
+    const documentId = saveDocument(user, { name: name.split(/[\\/]/).pop().slice(0, 200), mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', data: raw });
+    return { ...storeImportedImages(user, result), documentId };
   });
 
   route('GET', '/api/images/:id', ['admin', 'teacher', 'student'], ({ user, params }) => {
@@ -223,6 +224,12 @@ export function registerImportAndLessonRoutes(ctx) {
     const origin = String(body.origin ?? '').slice(0, 200);
     const ce = body.createExam && typeof body.createExam === 'object' ? body.createExam : null;
 
+    let documentId = null;
+    if (privateExam && body.documentId != null) {
+      const d = db.get('SELECT id FROM documents WHERE id = ? AND school_id = ? AND uploaded_by = ?', Number(body.documentId), user.school_id, user.id);
+      if (!d) fail(404, 'Không tìm thấy file đề gốc thuộc tài khoản.');
+      documentId = d.id;
+    }
     if (privateExam) {
       if (!ce || !String(ce.title ?? '').trim()) fail(400, 'Nhập tên đề.');
       if (qs.length > 100) fail(400, 'Mỗi đề hỗ trợ tối đa 100 câu.');
@@ -241,7 +248,9 @@ export function registerImportAndLessonRoutes(ctx) {
         const st = canApprove ? 'approved' : 'draft';
         if (canApprove) approved++;
         else drafts++;
-        return ctx.insertQuestion(user, q, q.fromAi ? 'ai_modified' : 'imported', st, { origin, private: privateExam });
+        const id = ctx.insertQuestion(user, q, q.fromAi ? 'ai_modified' : 'imported', st, { origin, private: privateExam });
+        if (documentId) db.run('UPDATE questions SET document_id = ? WHERE id = ?', documentId, id);
+        return id;
       });
       if (job) db.run('UPDATE import_jobs SET saved_ids_json=? WHERE id=?', JSON.stringify(ids), job.id);
 
@@ -281,7 +290,9 @@ export function registerImportAndLessonRoutes(ctx) {
           cleanCategory(ce.category),
           publicPractice ? 1 : 0,
         );
-        exam = { id: Number(r.lastInsertRowid), title, count: readyIds.length, official: publicPractice };
+        const examId = Number(r.lastInsertRowid);
+        if (documentId) db.run('UPDATE exams SET document_id = ? WHERE id = ?', documentId, examId);
+        exam = { id: examId, title, count: readyIds.length, official: publicPractice };
       }
       return { ids, approved, drafts, exam };
     });
