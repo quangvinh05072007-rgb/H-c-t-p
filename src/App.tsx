@@ -344,7 +344,7 @@ export function App() {
   const initials = user.displayName.trim().split(/\s+/).slice(-2).map((p) => p[0]).join('').toUpperCase();
 
   const activeSection = primaryNavItems.find(item => item.active)?.label ?? 'Không gian làm việc';
-  const normalizeSearch = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').toLowerCase();
+  const normalizeSearch = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
   const filteredSearchItems = getSearchItems(user.role).filter(
     (item) =>
       !searchFilter.trim() ||

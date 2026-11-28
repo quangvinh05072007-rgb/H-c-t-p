@@ -119,3 +119,18 @@
 @media(max-width:899px){.atlas-topbar{display:none}.se-atlas.workspace-app .nx-mobile-bar{background:var(--atlas-card);border-bottom-color:var(--atlas-stroke)}.se-atlas.workspace-app .tabbar.nav-tabbar-clean{background:var(--atlas-card);border-top-color:var(--atlas-stroke)}.se-atlas.workspace-app .tabbar.nav-tabbar-clean a.active{color:var(--atlas-accent);background:var(--atlas-soft)}}
 @media(max-width:640px){.atlas-dashboard .nx-header{padding-bottom:4px}.atlas-dashboard .sh-bento-grid{gap:10px}.atlas-student .widget-card.sh-bento-focus,.atlas-student .atlas-metric{grid-column:1/-1}.atlas-teacher-lead{grid-template-columns:1fr;gap:10px}.atlas-dashboard .se-signature-hero.nx-spotlight{min-height:184px;padding:19px!important}.atlas-dashboard .se-signature-hero .nx-spotlight-title{font-size:22px}.atlas-dashboard .se-signature-hero .btn.primary{width:auto;max-width:100%;align-self:flex-start}.atlas-metric{padding:16px;gap:10px}.atlas-metric-body{flex-wrap:nowrap}.atlas-metric-copy>strong{font-size:24px}.atlas-dashboard .se-action-grid{gap:8px}.atlas-dashboard .se-action-tile{min-height:108px;padding:12px}.atlas-dashboard .se-action-copy strong{font-size:13px}.atlas-dashboard .se-action-copy small{font-size:11px}.atlas-dashboard .widget-card.sh-bento-cell:not(.se-signature-hero),.atlas-dashboard .nx-panel{padding:13px;border-radius:14px}.atlas-section-title{gap:9px}.atlas-section-title h2{font-size:15px}.atlas-section-title p{font-size:10px}.atlas-section-index{width:29px;height:29px;flex-basis:29px}.atlas-section-rule{display:none}.atlas-teacher .nx-stats-strip{gap:8px}.atlas-teacher .nx-stats-strip .nx-stats-cell{padding:12px}}
 @media(prefers-reduced-motion:reduce){.atlas-dashboard .se-action-tile{transition:none}.atlas-dashboard .se-action-tile:hover{transform:none}}
+
+/* Auth uses the same mark and restrained coordinate motif as the workspace. */
+.atlas-login .lg-showcase {position:relative;isolation:isolate;overflow:hidden;background:#101e30!important;color:#f5f9ff!important;}
+.atlas-login .lg-showcase-inner,.atlas-login .lg-showcase-foot {position:relative;z-index:1;}
+.atlas-login-art {position:absolute;inset:auto -6% -6% auto;width:min(75%,480px);height:auto;opacity:.43;pointer-events:none;z-index:0;mask-image:linear-gradient(135deg,transparent,#000 60%);}
+.atlas-login .lg-showcase h1 {font-size:clamp(32px,4vw,58px);line-height:1.08;letter-spacing:-.055em;color:#f5f9ff!important;}
+.atlas-login .atlas-login-label {color:#b8f5d7;}
+.atlas-login .lg-showcase-brand,.atlas-login .lg-pillar strong {color:#f5f9ff!important;}
+.atlas-login .lg-showcase-lead,.atlas-login .lg-pillar span:not(.lg-pillar-icon),.atlas-login .lg-showcase-foot {color:#d4e0eb!important;}
+.atlas-login .lg-pillar-icon {background:#29473f!important;color:#b8f5d7!important;}
+.atlas-login .lg-auth-pane {background:var(--bg);}
+.atlas-login .lg-auth-box {border-radius:18px;}
+/* Keep the established responsive shell, but fit narrower landscape displays. */
+@media(max-height:760px){.atlas-rail-quick{margin-top:6px}.atlas-role-chip{margin-top:4px}.atlas-rail-search{margin-top:4px;margin-bottom:4px}.se-atlas.workspace-app>.sidebar .nav-item-row a.nav.nav-primary-link{height:37px;min-height:37px}}
+@media(max-height:620px){.atlas-rail-quick,.atlas-role-chip{display:none}}

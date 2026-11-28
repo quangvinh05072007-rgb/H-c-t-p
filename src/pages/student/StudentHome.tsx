@@ -23,14 +23,8 @@ export function StudentHome() {
   const { data, error, loading, reload } = useAsync(async () => {
     const [home, mistakes, goal] = await Promise.all([
       get<any>('/api/student/home'),
-      get<any>('/api/student/mistakes').catch(() => ({
-        mistakes: [],
-        totalMistakes: 0,
-        dueCount: 0,
-        notedCount: 0,
-        topWeakTopics: [],
-      })),
-      get<StudentGoalPlan>('/api/student/goal').catch(() => null),
+      get<any>('/api/student/mistakes'),
+      get<StudentGoalPlan>('/api/student/goal'),
     ]);
     return { home, mistakes, goal };
   }, []);
