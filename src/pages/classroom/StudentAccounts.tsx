@@ -106,7 +106,7 @@ export function StudentAccounts({ classId, className, members, onChanged }: {
           {error && <ErrorBox error={error} />}
           {result ? <>
             <p className="small">Đã {mode === 'reset' ? 'cấp lại mật khẩu cho' : 'tạo'} {result.accounts.length} tài khoản.
-              Gửi thông tin đăng nhập riêng cho từng học sinh và hướng dẫn đổi mật khẩu trong Tài khoản.</p>
+              Gửi thông tin đăng nhập riêng cho từng học sinh và học sinh phải đổi mật khẩu tạm khi đăng nhập lần đầu.</p>
             <div className="table-wrap">
               <table className="t"><thead><tr><th>Họ và tên</th><th>Tên đăng nhập</th><th>Mật khẩu mới</th></tr></thead>
                 <tbody>{result.accounts.map((account) => <tr key={account.id}><td>{account.name}</td><td>{account.username}</td><td><code>{account.password}</code></td></tr>)}</tbody>
