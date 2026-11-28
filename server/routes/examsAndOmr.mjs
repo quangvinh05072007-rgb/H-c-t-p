@@ -294,7 +294,7 @@ export function registerExamAndOmrRoutes(ctx) {
   // Thư mục riêng của giáo viên
   route('GET', '/api/exam-folders', STAFF, ({ user }) => ({
     folders: db.all(
-      'SELECT f.id, f.name, (SELECT COUNT(*) FROM exam_folder_items i JOIN exams e ON e.id = i.exam_id WHERE i.folder_id = f.id AND e.superseded_by IS NULL) n FROM exam_folders f WHERE f.owner_id = ? ORDER BY f.name',
+      'SELECT f.id, f.name, f.parent_id, (SELECT COUNT(*) FROM exam_folder_items i JOIN exams e ON e.id = i.exam_id WHERE i.folder_id = f.id AND e.superseded_by IS NULL AND e.trashed_at IS NULL) n FROM exam_folders f WHERE f.owner_id = ? ORDER BY f.name',
       user.id,
     ),
   }));
@@ -303,12 +303,13 @@ export function registerExamAndOmrRoutes(ctx) {
     const name = String(body?.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
     if (!name) fail(400, 'Đặt tên thư mục.');
     if (db.get('SELECT COUNT(*) n FROM exam_folders WHERE owner_id = ?', user.id).n >= 100) fail(400, 'Tối đa 100 thư mục.');
-    const r = db.run('INSERT INTO exam_folders (school_id, owner_id, name, created_at) VALUES (?,?,?,?)', user.school_id, user.id, name, now());
+    const parentId = body.parentId == null ? null : ownFolder(user, Number(body.parentId)).id;
+    const r = db.run('INSERT INTO exam_folders (school_id, owner_id, name, created_at, parent_id) VALUES (?,?,?,?,?)', user.school_id, user.id, name, now(), parentId);
     return { id: Number(r.lastInsertRowid), name };
   });
 
   const ownFolder = (user, id) => {
-    const f = db.get('SELECT * FROM exam_folders WHERE id = ? AND owner_id = ?', id, user.id);
+    const f = db.get('SELECT * FROM exam_folders WHERE id = ? AND owner_id = ? AND school_id = ?', id, user.id, user.school_id);
     if (!f) fail(404, 'Không tìm thấy thư mục.');
     return f;
   };
@@ -323,8 +324,11 @@ export function registerExamAndOmrRoutes(ctx) {
 
   route('DELETE', '/api/exam-folders/:id', STAFF, ({ user, params }) => {
     const f = ownFolder(user, params.id);
-    db.run('DELETE FROM exam_folder_items WHERE folder_id = ?', f.id);
-    db.run('DELETE FROM exam_folders WHERE id = ?', f.id);
+    db.tx(() => {
+      db.run('UPDATE exam_folders SET parent_id = ? WHERE parent_id = ? AND owner_id = ?', f.parent_id ?? null, f.id, user.id);
+      db.run('DELETE FROM exam_folder_items WHERE folder_id = ?', f.id);
+      db.run('DELETE FROM exam_folders WHERE id = ?', f.id);
+    });
     return { ok: true };
   });
 
