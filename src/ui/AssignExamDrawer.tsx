@@ -16,6 +16,7 @@ export interface AssignExamDrawerProps {
   durationMin?: number;
   defaultClassId?: number | null;
   onAssigned?: (classIds: number[]) => void;
+  embedded?: boolean;
 }
 
 export function AssignExamDrawer({
@@ -26,10 +27,11 @@ export function AssignExamDrawer({
   durationMin = 90,
   defaultClassId = null,
   onAssigned,
+  embedded = false,
 }: AssignExamDrawerProps) {
   const { toast } = useApp();
   const { data, error, loading, reload } = useAsync(
-    () => (isOpen ? get<{ classes: any[] }>('/api/classes?limit=50') : Promise.resolve({ classes: [] })),
+    () => (isOpen ? get<{ classes: any[] }>('/api/classes') : Promise.resolve({ classes: [] })),
     [isOpen],
   );
 
@@ -38,7 +40,10 @@ export function AssignExamDrawer({
   const [openAt, setOpenAt] = useState(() => toLocal(Date.now()));
   const [closeAt, setCloseAt] = useState(() => toLocal(Date.now() + 7 * 86400000));
   const [duration, setDuration] = useState<number>(durationMin);
-  const [variantMode, setVariantMode] = useState<'per_student' | 'random'>('per_student');
+  const [variantMode, setVariantMode] = useState<'per_student' | 'random' | 'list'>('per_student');
+  const [variantList, setVariantList] = useState<Record<number, string>>({});
+  const roster = useAsync(async () => isOpen && variantMode === 'list' ? [...new Map((await Promise.all(classIds.map(c => get(`/api/classes/${c}`)))).flatMap(r => r.students ?? []).map((s: any) => [s.id, s])).values()] as any[] : [], [isOpen, variantMode, classIds.join(',')]);
+  const variants = useAsync(async () => isOpen && variantMode === 'list' ? (await get(`/api/exams/${examId}`)).exam.variants as string[] : [], [isOpen, variantMode, examId]);
   const [showResult, setShowResult] = useState<'score_only_until_close' | 'after_close' | 'after_submit'>('score_only_until_close');
   const [resultCustom, setResultCustom] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -83,6 +88,8 @@ export function AssignExamDrawer({
       toast('Vui lòng chọn ít nhất một lớp học.');
       return;
     }
+    if (busy || (variantMode === 'list' && (roster.loading || roster.error || variants.loading || variants.error))) return;
+    if (!openAt || !closeAt || !(new Date(closeAt).getTime() > new Date(openAt).getTime())) { toast('Giờ đóng phải sau giờ mở.'); return; }
     setBusy(true);
     try {
       await post('/api/assignments', {
@@ -90,6 +97,7 @@ export function AssignExamDrawer({
         classIds: validSelected,
         mode,
         variantMode,
+        variantList: variantMode === 'list' ? Object.fromEntries((roster.data ?? []).filter(s => variantList[s.id]).map(s => [s.id, variantList[s.id]])) : undefined,
         openAt: new Date(openAt).getTime(),
         closeAt: new Date(closeAt).getTime(),
         durationMin: mode === 'exam' ? Math.max(5, Number(duration) || durationMin) : durationMin,
@@ -110,15 +118,15 @@ export function AssignExamDrawer({
 
   return (
     <div
-      className="assign-drawer-backdrop no-print"
-      role="dialog"
-      aria-modal="true"
+      className={embedded ? "no-print card" : "assign-drawer-backdrop no-print"}
+      role={embedded ? "region" : "dialog"}
+      aria-modal={embedded ? undefined : true}
       aria-labelledby="assign-drawer-title"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (!embedded && e.target === e.currentTarget) onClose();
       }}
     >
-      <aside className="assign-drawer-panel">
+      <aside className={embedded ? "stack" : "assign-drawer-panel"}>
         <header className="assign-drawer-head">
           <div style={{ minWidth: 0 }}>
             <span className="assign-drawer-kicker">Giao đề tức thì</span>
@@ -256,6 +264,7 @@ export function AssignExamDrawer({
                   >
                     <option value="per_student">Mỗi học sinh một thứ tự riêng</option>
                     <option value="random">Chia đều các mã đề đã tạo</option>
+                    <option value="list">Chỉ định mã đề cho từng học sinh</option>
                   </select>
                 </div>
                 <div className="field">
@@ -276,15 +285,18 @@ export function AssignExamDrawer({
                 </div>
               </section>
 
-              <div className="tiny muted">
-                Cần chỉ định mã đề riêng cho từng học sinh?{' '}
-                <a
-                  href={`#/de-thi/${examId}?tab=assign${defaultClassId ? `&classId=${defaultClassId}` : ''}`}
-                  onClick={onClose}
-                >
-                  Mở cài đặt giao bài nâng cao →
-                </a>
-              </div>
+              {variantMode === 'list' && <section className="stack">
+                <p className="tiny muted">Những học sinh chưa chỉ định mã sẽ được chia tự động.</p>
+                {(roster.loading || variants.loading) && <Loading />}
+                {(roster.error || variants.error) && <ErrorBox error={roster.error || variants.error || 'Không tải được danh sách.'} />}
+                {(roster.data ?? []).map(s => <label className="row between" key={s.id}>
+                  <span>{s.display_name ?? s.name}</span>
+                  <select className="input" style={{ width: 'auto' }} value={variantList[s.id] ?? ''} onChange={e => setVariantList(old => ({ ...old, [s.id]: e.target.value }))}>
+                    <option value="">Tự chia</option>
+                    {(variants.data ?? []).map(code => <option key={code}>{code}</option>)}
+                  </select>
+                </label>)}
+              </section>}
             </>
           )}
         </div>
@@ -296,7 +308,7 @@ export function AssignExamDrawer({
           <button
             type="button"
             className="btn"
-            disabled={busy || !validSelected.length}
+            disabled={busy || !validSelected.length || (variantMode === 'list' && (roster.loading || !!roster.error || variants.loading || !!variants.error))}
             onClick={() => handleSubmit(true)}
           >
             Giao &amp; Ở lại
@@ -304,7 +316,7 @@ export function AssignExamDrawer({
           <button
             type="button"
             className="btn primary"
-            disabled={busy || !validSelected.length}
+            disabled={busy || !validSelected.length || (variantMode === 'list' && (roster.loading || !!roster.error || variants.loading || !!variants.error))}
             onClick={() => handleSubmit(false)}
           >
             <Send size={14} /> {busy ? 'Đang giao…' : `Giao cho ${validSelected.length || '…'} lớp`}
