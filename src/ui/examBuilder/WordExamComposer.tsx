@@ -5,6 +5,7 @@ import { ExamPrintModal } from '../ExamPrintModal';
 import { MathText } from '../MathText';
 import { QuestionEditor, type Draft } from '../QuestionEditor';
 import { ErrorBox, go } from '../kit';
+import { useServerDraft } from './useServerDraft';
 
 export function WordExamComposer({ classId }: { classId: number | null }) {
   const [questions, setQuestions] = useState<Draft[]>([]);
@@ -18,6 +19,11 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
+  const draft = useServerDraft('word', { questions, warnings, filename, documentId, title, duration }, !!questions.length && !busy);
+  const restoreDraft = () => draft.restore(d => {
+    setQuestions(d.questions); setWarnings(d.warnings); setFilename(d.filename); setDocumentId(d.documentId);
+    setTitle(d.title); setDuration(d.duration); setEditing(null);
+  });
   async function readWord(file: File) {
     setBusy(true);
     setError('');
@@ -49,6 +55,7 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
         questions,
         createExam: { title: title.trim(), durationMin: duration },
       });
+      await draft.clear();
       const query = new URLSearchParams();
       if (classId) query.set('classId', String(classId));
       if (action === 'studio') {
@@ -69,6 +76,9 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
   const valid = Boolean(title.trim() && questions.length && Number.isInteger(duration) && duration >= 5 && duration <= 300);
   return (
     <section className="composer-word stack">
+      <div className="row wrap" role="status"><span className="small muted">{draft.status}</span>
+        {draft.recovered && <><button className="btn sm" onClick={restoreDraft}>Khôi phục bản nháp</button><button className="btn sm ghost" onClick={() => void draft.clear()}>Bỏ bản nháp</button></>}
+      </div>
       <label className="composer-upload card">
         <FileUp size={23} aria-hidden="true" />
         <span><strong>{busy && !questions.length ? 'Đang đọc đề…' : filename || 'Chọn file Word (.docx)'}</strong>
