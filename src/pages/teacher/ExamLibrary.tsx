@@ -82,6 +82,8 @@ export function ExamLibrary() {
   const editSuffix = defaultClassId ? `&classId=${defaultClassId}` : '';
 
   const { data, error, loading, reload } = useAsync(() => get<{ exams: ExamRow[] }>('/api/exams'), []);
+  const [trashOpen, setTrashOpen] = useState(false);
+  const trash = useAsync(() => trashOpen ? get<{ exams: { id: number; title: string; trashed_at: number }[] }>('/api/teacher/exam-trash') : Promise.resolve({ exams: [] }), [trashOpen]);
   const folders = useAsync(() => get<{ folders: FolderRow[] }>('/api/exam-folders'), []);
 
   const [scope, setScope] = useState<'all' | 'mine' | 'official' | 'shared'>('all');
@@ -256,6 +258,23 @@ export function ExamLibrary() {
     }
   };
 
+  const trashExam = async (e: ExamRow) => {
+    if (!window.confirm(`Chuyển "${e.title}" vào thùng rác? Có thể khôi phục sau.`)) return;
+    setActionMenu(null);
+    try {
+      await post(`/api/exams/${e.id}/trash`, {});
+      await Promise.all([reload(), folders.reload(), trash.reload()]);
+      toast('Đã chuyển đề vào thùng rác.');
+    } catch (err: any) { toast(err.message); }
+  };
+  const restoreExam = async (id: number) => {
+    try {
+      await post(`/api/exams/${id}/restore`, {});
+      await Promise.all([reload(), folders.reload(), trash.reload()]);
+      toast('Đã khôi phục đề.');
+    } catch (err: any) { toast(err.message); }
+  };
+
   const renderMoreMenu = (e: ExamRow) => (
     <div className="nx-menu-anchor">
       <button
@@ -307,6 +326,9 @@ export function ExamLibrary() {
           >
             <Download size={14} aria-hidden="true" /> Tải PDF (.pdf)
           </button>
+          {e.mine && !e.locked && !e.official && e.visibility === 'private' && (
+            <button type="button" role="menuitem" className="nx-more-item" onClick={() => trashExam(e)}><Trash2 size={14} /> Chuyển vào thùng rác</button>
+          )}
           <div className="nx-more-divider" />
           <div style={{ padding: '4px 10px', fontSize: 11, fontWeight: 700, color: 'var(--ink-3)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
             Thư mục
@@ -389,12 +411,19 @@ export function ExamLibrary() {
               {officialBusy ? 'Đang ghép…' : 'Ghép chuẩn Bộ'}
             </button>
           )}
+          <button className="btn sm" type="button" aria-expanded={trashOpen} onClick={() => setTrashOpen(v => !v)}><Trash2 size={14} /> Thùng rác</button>
           <a className="btn primary" href={`#/ra-de${suffix}`}>
             <Plus size={15} aria-hidden="true" /> {isAdmin ? 'Soạn đề có sẵn' : 'Tạo đề mới'}
           </a>
         </div>
       </header>
 
+      {trashOpen && <section className="card stack">
+        <div className="row between"><h2>Thùng rác đề cá nhân</h2><button className="btn ghost sm" onClick={() => setTrashOpen(false)}>Đóng</button></div>
+        {trash.loading ? <Loading /> : trash.error ? <ErrorBox error={trash.error} onRetry={trash.reload} /> : !(trash.data?.exams.length) ? <p className="muted">Thùng rác trống.</p> : trash.data.exams.map(e =>
+          <div className="row between wrap" key={e.id}><span>{e.title}</span><button className="btn sm" onClick={() => restoreExam(e.id)}>Khôi phục</button></div>)}
+        <small className="muted">Chỉ đề riêng chưa sử dụng được đưa vào thùng rác. Đề đã giao, đã in và đề hệ thống luôn được bảo toàn.</small>
+      </section>}
       {loading ? (
         <Loading text="Đang mở kho đề…" />
       ) : error ? (
