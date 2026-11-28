@@ -1,9 +1,9 @@
+import { AtlasPageKicker } from '../../ui/AtlasWorkflows';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, CheckCircle2, Clock, Lightbulb, RotateCcw, Sparkles, XCircle } from 'lucide-react';
 import { post } from '../../api';
 import { MathText } from '../../ui/MathText';
 import { ErrorBox, Loading, useApp, useRoute } from '../../ui/kit';
-import { StudentLearnHubTabs } from '../../ui/HubSwitchers';
 
 interface StreamQuestion {
   id: number;
@@ -218,10 +218,10 @@ export function EndlessPracticeStream({ initialTopic }: { initialTopic?: string 
   const accuracyPct = sessionTotal > 0 ? Math.round((sessionCorrect / sessionTotal) * 100) : null;
 
   return (
-    <div className="ip-stage su-page">
+    <div className="ip-stage su-page atlas-domain">
       <header className="nx-header">
         <div className="nx-header-main">
-          <h1>Luyện nhanh</h1>
+          <AtlasPageKicker text="LEARNING / RÈN KỸ NĂNG"/><h1>Luyện nhanh</h1>
           <p className="nx-header-sub tabular-nums">
             {sessionTotal === 0
               ? 'Chấm ngay từng câu · Sinh biến thể mới và tự động lưu câu sai vào Sổ lỗi sai.'
@@ -229,8 +229,6 @@ export function EndlessPracticeStream({ initialTopic }: { initialTopic?: string 
           </p>
         </div>
       </header>
-
-      <StudentLearnHubTabs active="instant" />
 
       {/* 4-Tier Targeting Toolbar */}
       <div className="ip-filter-row" role="region" aria-label="Bộ lọc luyện tức thì">

@@ -33,6 +33,7 @@ export const Account = lazyNamed(() => import('./pages/Account'), 'Account');
 export const StudentHome = lazyNamed(() => import('./pages/student/StudentHome'), 'StudentHome');
 export const StudentClass = lazyNamed(() => import('./pages/student/StudentClass'), 'StudentClass');
 export const SelfStudy = lazyNamed(() => import('./pages/student/SelfStudy'), 'SelfStudy');
+export const MathLabStudio = lazyNamed(() => import('./pages/student/MathLabStudio'), 'MathLabStudio');
 export const PracticeHub = lazyNamed(() => import('./pages/student/Practice'), 'PracticeHub');
 export const ExamRoom = lazyNamed(() => import('./pages/student/ExamRoom'), 'ExamRoom');
 export const ResultPage = lazyNamed(() => import('./pages/student/Result'), 'ResultPage');
@@ -93,6 +94,7 @@ export function buildRoutes(role: User['role'], logout: () => void): RouteEntry[
       ['/nhiem-vu', () => <EndlessPracticeStream />],
       ['/ban-do-tri-thuc', () => <SelfStudy />],
       ['/tu-hoc', () => <SelfStudy />],
+      ['/math-lab', () => <MathLabStudio />],
       ['/mon-hoc', () => <SelfStudy />],
       ['/hoc-phan', () => <SelfStudy />],
       ['/on-tap', () => <SelfStudy />],
@@ -195,7 +197,8 @@ export function getSearchItems(role: User['role']) {
   if (role === 'student') {
     return [
       { title: 'Trang chủ', desc: 'Bài cần làm hôm nay & gợi ý ôn tập', path: '/', icon: Home },
-      { title: 'Tự học', desc: 'Chuyên đề lý thuyết, phòng thí nghiệm đồ thị & bài tập', path: '/tu-hoc', icon: BookOpen },
+      { title: 'Tự học', desc: 'Chuyên đề lý thuyết và bài tập', path: '/tu-hoc', icon: BookOpen },
+      { title: 'Math Lab', desc: 'Khám phá hàm số, đạo hàm, tích phân và lượng giác tương tác', path: '/math-lab', icon: LineChart },
       { title: 'Luyện nhanh', desc: 'Chấm ngay từng câu, gợi ý từng bước & sinh biến thể mới', path: '/luyen-vo-han', icon: ListChecks },
       { title: 'Luyện đề', desc: 'Kho đề kiểm tra, thi thử THPT & ôn tập tính giờ', path: '/luyen-tap', icon: ClipboardList },
       { title: 'Lớp học', desc: 'Lớp tham gia, học phần & bài thầy cô giao', path: '/lop-hoc', icon: GraduationCap },

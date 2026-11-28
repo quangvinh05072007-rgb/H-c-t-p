@@ -657,7 +657,7 @@ export function ExamBuilder() {
   };
 
   return (
-    <div className="exam-builder-studio stack" style={{ gap: 14 }}>
+    <div className="exam-builder-studio stack atlas-author" style={{ gap: 14 }}>
       {lockInfo && (
         <div className="no-print su-card" role="status" style={{ background: 'var(--warn-soft)', borderColor: 'transparent', fontSize: 13 }}>
           <b>Đề này {lockInfo.reason} (phiên bản v{lockInfo.version}).</b> Khi lưu, app giữ nguyên bản cũ cho lớp đã làm và phiếu đã in,
@@ -816,7 +816,7 @@ export function ExamBuilder() {
                 <div className="a4-header-col-left">
                   <div className="a4-agency-name">SỞ GIÁO DỤC VÀ ĐÀO TẠO</div>
                   <div className="a4-school-name">
-                    SMARTEXAM AI · TOÁN THPT
+                    SMARTEXAM · TOÁN THPT
                   </div>
                   <div className="a4-exam-title">{title.toUpperCase()}</div>
                   <div className="a4-exam-meta-line">

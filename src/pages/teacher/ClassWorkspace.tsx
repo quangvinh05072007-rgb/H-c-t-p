@@ -207,7 +207,7 @@ export function ClassWorkspace({
   };
 
   return (
-    <div className="cls-scope cls-workspace">
+    <div className="cls-scope cls-workspace atlas-class-workspace">
       <ClassroomHeaderAndTabs
         cls={cls}
         role={user.role}

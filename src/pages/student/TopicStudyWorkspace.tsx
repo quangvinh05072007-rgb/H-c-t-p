@@ -326,7 +326,7 @@ export function TopicStudyWorkspace({
   };
 
   return (
-    <div className="selfstudy-shell tl-shell">
+    <div className="selfstudy-shell tl-shell atlas-lesson">
       {/* 1. Thanh điều hướng trên cùng siêu gọn */}
       <div className="ss-lesson-topbar">
         <nav className="ss-breadcrumb" aria-label="Đường dẫn bài học">
@@ -371,7 +371,7 @@ export function TopicStudyWorkspace({
       {/* 2. Đầu bài phẳng gọn: Tiêu đề + Tóm tắt + Nút Luyện tập rõ ràng */}
       <header className="tl-hero">
         <div className="tl-hero-main">
-          <h1 className="tl-title">{topic.name}</h1>
+          <div className="atlas-kicker">LEARNING ATLAS / BÀI HỌC</div><h1 className="tl-title">{topic.name}</h1>
           <p className="tl-summary">
             <MathText
               text={

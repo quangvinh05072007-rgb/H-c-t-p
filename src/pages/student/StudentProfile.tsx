@@ -1,3 +1,4 @@
+import { AtlasPageKicker } from '../../ui/AtlasWorkflows';
 import { useMemo, useState } from 'react';
 import {
   BookCheck,
@@ -170,10 +171,10 @@ export function StudentProfile() {
   const gradesToShow = topicGrade === 'all' ? [12, 11, 10] : [topicGrade];
 
   return (
-    <div className="su-page pf-page">
+    <div className="su-page pf-page atlas-domain">
       <header className="nx-header">
         <div className="nx-header-main">
-          <h1>Kết quả học tập</h1>
+          <AtlasPageKicker text="ANALYTICS / HỒ SƠ NĂNG LỰC"/><h1>Kết quả học tập</h1>
           <p className="nx-header-sub tabular-nums">
             {s.done} bài đã hoàn thành{user.class?.name ? ` · Lớp ${user.class.name}` : ''} · Theo dõi điểm số, tiến độ và chuyên đề cần củng cố.
           </p>

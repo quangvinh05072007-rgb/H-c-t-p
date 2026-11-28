@@ -253,7 +253,7 @@ export function App() {
 
   // Student 5 pillars: Trang chủ · Tự học · Luyện đề · Lớp học · Kết quả
   const isStudentLearnActive = pathMatchesAny(path, [
-    '/tu-hoc', '/ban-do-tri-thuc', '/mon-hoc', '/hoc-phan', '/on-tap', '/chuyen-de',
+    '/tu-hoc', '/math-lab', '/ban-do-tri-thuc', '/mon-hoc', '/hoc-phan', '/on-tap', '/chuyen-de',
     '/luyen-vo-han', '/nhiem-vu', '/so-tay-loi-sai', '/loi-sai', '/ghi-chu', '/ngan-hang',
   ]);
   const isStudentExamsActive = pathMatchesAny(path, ['/luyen-tap', '/de-thi', '/kho-de', '/thu-vien', '/phong-thi']);
@@ -291,6 +291,7 @@ export function App() {
   const sectionLinks: WorkspaceLink[] =
     user.role === 'student' && isStudentLearnActive ? [
       { href: '/tu-hoc', label: 'Chuyên đề', aliases: ['/ban-do-tri-thuc', '/mon-hoc', '/hoc-phan', '/on-tap', '/chuyen-de', '/ngan-hang'] },
+      { href: '/math-lab', label: 'Math Lab' },
       { href: '/luyen-vo-han', label: 'Luyện nhanh', aliases: ['/nhiem-vu'] },
       { href: '/so-tay-loi-sai', label: 'Sổ lỗi sai', aliases: ['/loi-sai', '/ghi-chu'] },
     ] : user.role === 'student' && isStudentResultsActive ? [

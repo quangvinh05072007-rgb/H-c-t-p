@@ -428,7 +428,7 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
   const unanswered = att.items.length - answered;
 
   return (
-    <div className={`exam-session exam-zen-mode ${paletteOpen ? 'palette-open' : 'palette-closed'}`}>
+    <div className={`exam-session exam-zen-mode atlas-exam-focus ${paletteOpen ? 'palette-open' : 'palette-closed'}`}>
       {/* 1. Focused Sticky Exam Header */}
       <header className="exam-top-bar" aria-label="Thanh trạng thái phòng thi">
         {/* Left: Test Identity */}
