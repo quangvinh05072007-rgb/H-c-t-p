@@ -1,0 +1,100 @@
+/* Compact topic workspace — only active within the topic reader. */
+.workspace-app:has(.tdoc-workspace) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.workspace-app:has(.tdoc-workspace) > .sidebar,
+.workspace-app:has(.tdoc-workspace) > .tabbar,
+.workspace-app:has(.tdoc-workspace) .nx-mobile-bar { display: none; }
+.workspace-app:has(.tdoc-workspace) > .workspace-main {
+  grid-column: 1; margin: 0; padding: 0; min-width: 0; width: 100%; max-width: none;
+  background: var(--surface); overflow: auto;
+}
+.workspace-app:has(.tdoc-workspace) .workspace-content {
+  margin: 0; padding: 0; max-width: none; min-width: 0; width: 100%;
+}
+.tdoc-workspace.selfstudy-shell {
+  display: flex; flex-direction: column; gap: 0;
+  margin: 0; padding: 0; max-width: none; width: 100%; min-width: 0;
+  min-height: 100dvh; background: var(--surface);
+}
+.tdoc-chrome { position: sticky; top: 0; z-index: 5; background: var(--surface); }
+.tdoc-topbar, .tdoc-tabbar, .tdoc-toolbar, .tdoc-footer {
+  display: flex; align-items: center; gap: 12px; min-width: 0;
+  background: var(--surface); border-bottom: 1px solid var(--line);
+  padding-inline: 24px;
+}
+.tdoc-topbar { height: 52px; }
+.tdoc-back-link, .tdoc-focus-btn, .tdoc-nav-btn, .tdoc-icon-btn,
+.tdoc-download-btn, .tdoc-zoom-label {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  font: inherit; font-size: 12.5px; font-weight: 550; color: var(--ink-2);
+  background: transparent; border: 0; border-radius: 6px; min-height: 32px;
+  padding: 5px 8px; cursor: pointer; white-space: nowrap; flex-shrink: 0;
+}
+.tdoc-back-link, .tdoc-icon-btn { width: 32px; padding: 0; }
+.tdoc-workspace button:focus-visible, .tdoc-shell button:focus-visible,
+.tdoc-workspace a:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.tdoc-back-link:hover, .tdoc-focus-btn:hover, .tdoc-nav-btn:hover:not(:disabled),
+.tdoc-icon-btn:hover:not(:disabled), .tdoc-download-btn:hover, .tdoc-zoom-label:hover { background: var(--surface-2); color: var(--ink); }
+.tdoc-nav-btn:disabled, .tdoc-icon-btn:disabled { opacity: .4; cursor: not-allowed; }
+.tdoc-brand { display: flex; align-items: center; gap: 8px; color: var(--ink); text-decoration: none; font-size: 16px; font-weight: 750; white-space: nowrap; flex: none; }
+.tdoc-identity { min-width: 0; flex: 1; display: flex; align-items: center; gap: 9px; padding-left: 14px; border-left: 1px solid var(--line); }
+.tdoc-grade-label, .tdoc-sep { color: var(--ink-3); font-size: 12px; white-space: nowrap; flex: none; }
+.tdoc-title { min-width: 0; margin: 0; color: var(--ink); font-size: 17px; line-height: 1.3; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tdoc-admin-link { font-size: 12px; color: var(--primary); white-space: nowrap; }
+.tdoc-tabbar { height: 40px; justify-content: space-between; }
+.tdoc-tabs { align-self: stretch; display: flex; align-items: stretch; gap: 24px; }
+.tdoc-tab { font: inherit; font-size: 13px; font-weight: 550; color: var(--ink-3); background: transparent; border: 0; border-bottom: 2px solid transparent; padding: 0 1px; cursor: pointer; white-space: nowrap; }
+.tdoc-tab.is-active { color: var(--primary); border-bottom-color: var(--primary); font-weight: 650; }
+.tdoc-shell { min-width: 0; width: 100%; background: var(--surface); color: var(--ink); display: flex; flex-direction: column; }
+.tdoc-toolbar { min-height: 46px; padding-block: 5px; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
+.tdoc-file-meta, .tdoc-controls, .tdoc-ctrl-group { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.tdoc-file-meta { flex: 1 1 150px; }
+.tdoc-file-ico { color: var(--primary); display: inline-flex; flex: none; }
+.tdoc-file-copy { min-width: 0; }
+.tdoc-file-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tdoc-file-sub { font-size: 11px; color: var(--ink-3); display: flex; gap: 4px; flex-wrap: wrap; }
+.tdoc-controls { flex-wrap: wrap; justify-content: flex-end; }
+.tdoc-ctrl-group { gap: 2px; border-right: 1px solid var(--line); padding-right: 5px; }
+.tdoc-page-counter, .tdoc-zoom-label { font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.tdoc-stage { min-width: 0; width: 100%; min-height: 55vh; background: var(--bg); overflow: auto; padding: 18px 24px; }
+.tdoc-paper-wrap { display: flex; flex-direction: column; align-items: center; width: max-content; min-width: 100%; gap: 8px; }
+.tdoc-paper { width: max-content; max-width: none; background: #fff; border: 1px solid #e1e5eb; box-shadow: 0 2px 8px #00000008; }
+.tdoc-pdf-canvas, .tdoc-image-view { display: block; max-width: none; height: auto; }
+.tdoc-page-foot { font-size: 11px; color: var(--ink-3); text-align: center; }
+.tdoc-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 38px 20px; min-height: 260px; }
+.tdoc-empty.is-compact { min-height: 150px; }
+.tdoc-empty-title { margin: 0; font-size: 16px; font-weight: 650; }
+.tdoc-empty-sub { max-width: 42ch; margin: 0; font-size: 13px; color: var(--ink-3); }
+.tdoc-empty-icon { display: flex; color: var(--ink-3); }
+.tdoc-empty-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.tdoc-spinner { width: 20px; height: 20px; border: 2px solid var(--line); border-top-color: var(--primary); border-radius: 50%; animation: tdoc-spin .8s linear infinite; }
+@keyframes tdoc-spin { to { transform: rotate(360deg); } }
+.tdoc-footer { margin-top: auto; min-height: 46px; padding-block: 5px; justify-content: space-between; border-top: 1px solid var(--line); border-bottom: 0; }
+.tdoc-footer-nav { display: flex; align-items: center; gap: 8px; }
+.tdoc-order-text { font-size: 12px; color: var(--ink-3); white-space: nowrap; }
+.tdoc-workspace > .tw-body { min-width: 0; flex: 1; }
+.tdoc-workspace .ss-content-stage { border: 0; border-radius: 0; box-shadow: none; background: var(--surface); }
+.tdoc-workspace .tw-body .ss-stage-body { max-width: 1120px; margin: 0 auto; padding: 24px; }
+.tdoc-workspace.is-focused .tdoc-brand { display: none; }
+.tdoc-workspace.is-focused .tdoc-identity { border: 0; padding-left: 0; }
+.tdoc-workspace.is-focused .tdoc-stage { min-height: 75vh; }
+@media (max-width: 760px) {
+  .tdoc-topbar, .tdoc-tabbar, .tdoc-toolbar, .tdoc-footer { padding-inline: 12px; gap: 6px; }
+  .tdoc-topbar { height: 48px; }
+  .tdoc-brand > span, .tdoc-focus-btn > span { display: none; }
+  .tdoc-identity { gap: 5px; padding-left: 9px; }
+  .tdoc-title { font-size: 14px; }
+  .tdoc-grade-label { font-size: 11px; }
+  .tdoc-tabbar { height: 39px; }
+  .tdoc-stage { padding: 10px 8px; min-height: 50vh; }
+  .tdoc-paper { border: 0; }
+  .tdoc-controls { justify-content: flex-start; }
+  .tdoc-icon-btn { width: 36px; min-height: 36px; }
+  .tdoc-workspace .tw-body .ss-stage-body { padding: 14px 12px; }
+  .tdoc-workspace .tw-practice-panel, .tdoc-workspace .tw-quick-panel { min-width: 0; }
+  .tdoc-workspace .tw-quick-panel select { max-width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) { .tdoc-spinner { animation: none; } }

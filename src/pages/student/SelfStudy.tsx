@@ -158,8 +158,8 @@ export function SelfStudy() {
     setStatusFilter('all');
   };
 
-  if (loading) return <Loading text="Đang tải danh sách chuyên đề…" />;
-  if (error) return <ErrorBox error={error} onRetry={reload} />;
+  if (loading && !activeTopicCode) return <Loading text="Đang tải danh sách chuyên đề…" />;
+  if (error && !activeTopicCode) return <ErrorBox error={error} onRetry={reload} />;
 
   // Active Topic Workspace
   const activeCard = activeTopicCode ? allTopicCards.find((t) => t.code === activeTopicCode) : null;
@@ -179,6 +179,7 @@ export function SelfStudy() {
 
     return (
       <TopicStudyWorkspace
+        key={activeCard.code}
         topic={activeStudyTopic}
         subjectId="math"
         subjectName="Toán học"
