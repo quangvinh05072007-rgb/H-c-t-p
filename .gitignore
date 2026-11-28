@@ -7,3 +7,8 @@ tmp-out/
 tmp-serve.mjs
 __pycache__/
 *.pyc
+
+# Local secrets
+.env
+.env.*
+!.env.example

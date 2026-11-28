@@ -9,6 +9,8 @@ import { createApp } from './app.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 export function loadConfig() {
+  const envFile = path.join(root, '.env');
+  if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
   const read = (f) => (fs.existsSync(path.join(root, f)) ? JSON.parse(fs.readFileSync(path.join(root, f), 'utf8')) : {});
   const base = read('config.json');
   const local = read('config.local.json');
@@ -31,6 +33,11 @@ export function startServer({ port, viteMiddleware, dataDir: dataDirOverride } =
     backupDir: path.join(dataDir, 'backups'),
     distDir: viteMiddleware ? null : path.join(root, 'dist'),
   });
+  // Do not accidentally expose a seeded demo database in a real deployment.
+  if (process.env.NODE_ENV === 'production' && app.db.get('SELECT id FROM schools WHERE sample = 1 LIMIT 1')) {
+    app.db.close();
+    throw new Error('Không được chạy CSDL mẫu trong production. Dùng thư mục dữ liệu thật riêng; không xóa dữ liệu hiện có.');
+  }
   const server = http.createServer((req, res) => {
     if (viteMiddleware && !req.url.startsWith('/api/')) return viteMiddleware(req, res);
     app.handle(req, res);

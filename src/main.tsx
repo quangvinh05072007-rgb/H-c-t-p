@@ -11,6 +11,7 @@ import './nav-refactor.css';
 import './teacher-studio.css';
 import './self-study.css';
 import './student-ui.css';
+import './role-workspace.css';
 import { App } from './App';
 import { registerPwa } from './pwa';
 

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, BellRing, CircleCheck, ClipboardCheck, FilePlus2, FolderOpen, Users } from 'lucide-react';
 import { get } from '../../api';
+import { MathSignature, RoleActionStrip } from '../../ui/RoleWorkspace';
 import { ErrorBox, fmtDateTime, fmtScore, go, Loading, scoreColor, useApp, useAsync } from '../../ui/kit';
 
 type TodoItem = {
@@ -109,7 +110,8 @@ export function TeacherHome() {
       </header>
 
       {/* Minimalist Focus Strip (Quiet Chrome 2026) */}
-      <section className="nx-spotlight is-teacher" aria-label="Tiêu điểm giảng dạy">
+      <section className="nx-spotlight is-teacher se-signature-hero" aria-label="Tiêu điểm giảng dạy">
+        <MathSignature />
         <div className="nx-spotlight-body">
           <span className="nx-spotlight-kicker">
             <span className="nx-focus-dot" aria-hidden="true" /> {focusBanner.kicker}
@@ -123,6 +125,7 @@ export function TeacherHome() {
       </section>
 
       {/* Single calm hairline summary strip */}
+      <RoleActionStrip role="teacher" />
       <section className="nx-stats-strip" aria-label="Tóm tắt nhanh">
         <button type="button" className="nx-stats-cell" onClick={() => go('/lop-hoc')}>
           <div className="nx-stat-head">
