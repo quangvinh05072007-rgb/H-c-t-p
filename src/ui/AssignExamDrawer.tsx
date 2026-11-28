@@ -42,7 +42,7 @@ export function AssignExamDrawer({
   const [duration, setDuration] = useState<number>(durationMin);
   const [variantMode, setVariantMode] = useState<'per_student' | 'random' | 'list'>('per_student');
   const [variantList, setVariantList] = useState<Record<number, string>>({});
-  const roster = useAsync(async () => isOpen && variantMode === 'list' ? [...new Map((await Promise.all(classIds.map(c => get(`/api/classes/${c}`)))).flatMap(r => r.students ?? []).map((s: any) => [s.id, s])).values()] as any[] : [], [isOpen, variantMode, classIds.join(',')]);
+  const roster = useAsync(async () => isOpen && variantMode === 'list' ? [...new Map<number, any>((await Promise.all(classIds.map(c => get(`/api/classes/${c}`)))).flatMap(r => r.students ?? []).map((s: any): [number, any] => [s.id, s])).values()] : [], [isOpen, variantMode, classIds.join(',')]);
   const variants = useAsync(async () => isOpen && variantMode === 'list' ? (await get(`/api/exams/${examId}`)).exam.variants as string[] : [], [isOpen, variantMode, examId]);
   const [showResult, setShowResult] = useState<'score_only_until_close' | 'after_close' | 'after_submit'>('score_only_until_close');
   const [resultCustom, setResultCustom] = useState(false);
@@ -76,7 +76,7 @@ export function AssignExamDrawer({
 
   if (!isOpen) return null;
 
-  const classes = data?.classes ?? [];
+  const classes = (data?.classes ?? []).filter(c => !c.archived_at);
   const validSelected = classIds.filter((cid) => classes.some((c: any) => c.id === cid));
 
   const toggleClass = (cid: number) => {
