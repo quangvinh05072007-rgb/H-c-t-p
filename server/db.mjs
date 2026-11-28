@@ -293,6 +293,7 @@ export function migrate(db) {
     CREATE TABLE IF NOT EXISTS exam_folder_items (
       folder_id INTEGER NOT NULL, exam_id INTEGER NOT NULL, added_at INTEGER NOT NULL, PRIMARY KEY (folder_id, exam_id));
     CREATE INDEX IF NOT EXISTS ef_owner ON exam_folders(owner_id);`);
+  if (!db.prepare('PRAGMA table_info(exam_folders)').all().some(c => c.name === 'parent_id')) db.exec('ALTER TABLE exam_folders ADD COLUMN parent_id INTEGER');
   // Lần đầu có "đề chính thức": giữ nguyên những gì học sinh đang thấy (đề dùng chung của trường)
   if (added.has('exams.official')) db.exec("UPDATE exams SET official = 1 WHERE visibility = 'school'");
   // Đề đã giao hoặc đã có người làm thì khóa ngay
