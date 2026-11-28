@@ -1,3 +1,5 @@
+import { AtlasPageKicker } from '../../ui/AtlasWorkflows';
+import { matchesSearch } from '../../../shared/search.mjs';
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, ClipboardCheck, Clock, Search } from 'lucide-react';
 import { get } from '../../api';
@@ -23,18 +25,18 @@ export function AssessmentHub() {
   const rows = useMemo(() => (data?.assignments ?? []).filter(a =>
     (filter === 'all' || assignmentState(a, now) === filter) &&
     (!classId || String(a.class_id) === classId) &&
-    (a.title + ' ' + a.class_name).toLocaleLowerCase('vi').includes(search.trim().toLocaleLowerCase('vi'))
+    (!search.trim() || matchesSearch(a.title+' '+a.class_name,search.trim()))
   ), [data, filter, classId, search, now]);
   if (loading && !data) return <Loading text="Đang tải trung tâm đánh giá…" />;
   if (error || !data) return <ErrorBox error={error ?? 'Không tải được bài giao.'} onRetry={reload} />;
   const counts = FILTERS.map(f => ({ ...f, count: f.value === 'all' ? all.length : all.filter(a => assignmentState(a, now) === f.value).length }));
-  return <div className="su-page se-assessment-page">
-    <header className="nx-header"><div className="nx-header-main"><div className="se-eyebrow">TEACHING STUDIO · ĐÁNH GIÁ</div><h1>Trung tâm đánh giá</h1><p className="nx-header-sub">Theo dõi tiến độ nộp bài, mở bảng điểm và xử lý kết quả của mọi lớp phụ trách.</p></div><div className="nx-header-actions"><a className="btn primary" href="#/thu-vien">Giao đề từ thư viện <ArrowRight size={15} /></a></div></header>
+  return <div className="su-page se-assessment-page atlas-domain">
+    <header className="nx-header"><div className="nx-header-main"><AtlasPageKicker text="ASSESSMENT / TRUNG TÂM ĐÁNH GIÁ"/><h1>Trung tâm đánh giá</h1><p className="nx-header-sub">Theo dõi tiến độ nộp bài, mở bảng điểm và xử lý kết quả của mọi lớp phụ trách.</p></div><div className="nx-header-actions"><a className="btn primary" href="#/thu-vien">Giao đề từ thư viện <ArrowRight size={15} /></a></div></header>
     <div className="se-assessment-kpis">{counts.map(f => <button type="button" key={f.value} aria-pressed={filter === f.value} className={'se-assessment-kpi'+(filter === f.value ? ' is-current':'')} onClick={() => setFilter(f.value)}><span>{f.label}</span><strong className="mono-num">{f.count}</strong></button>)}</div>
     <section className="nx-panel se-assessment-panel" aria-label="Danh sách bài đã giao">
       <div className="se-assessment-toolbar"><label className="se-assessment-search"><Search size={16} aria-hidden="true" /><input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Tìm bài giao hoặc lớp…" aria-label="Tìm bài giao" /></label>
         <select className="input" value={classId} aria-label="Lọc theo lớp" onChange={e=>setClassId(e.target.value)}><option value="">Tất cả lớp</option>{classes.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select>
-        <span className="tiny muted">{rows.length} bài</span>
+        <button type="button" className="btn sm" onClick={reload}>Làm mới</button><span className="tiny muted" aria-live="polite">{rows.length} bài</span>
       </div>
       {rows.length === 0 ? <div className="se-assessment-empty"><ClipboardCheck size={34} aria-hidden="true" /><h2>{all.length ? 'Không có bài phù hợp' : 'Chưa có bài giao'}</h2><p>{all.length ? 'Thử đổi bộ lọc hoặc từ khóa.' : 'Giao bài từ thư viện để theo dõi kết quả tại đây.'}</p></div> :
       <div className="se-assessment-rows">{rows.map(a=>{

@@ -1,3 +1,4 @@
+import { AtlasPageKicker, AtlasWorkflowRail } from '../../ui/AtlasWorkflows';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Copy,
@@ -361,10 +362,10 @@ export function ExamLibrary() {
       : 'all';
 
   return (
-    <div className="su-page kl-page" style={{ gap: 18 }}>
+    <div className="su-page kl-page atlas-domain" style={{ gap: 18 }}>
       <header className="nx-header">
         <div className="nx-header-main">
-          <h1>{isAdmin ? 'Đề thi có sẵn' : 'Kho đề & Ra bài'}</h1>
+          <AtlasPageKicker text="EXAM STUDIO / THƯ VIỆN"/><h1>{isAdmin ? 'Đề thi có sẵn' : 'Xưởng đề'}</h1>
           <p className="nx-header-sub tabular-nums">
             {isAdmin
               ? `${counts.all} đề trong hệ thống · ${counts.official} đề chính thức mở cho giáo viên & học sinh`
@@ -404,7 +405,12 @@ export function ExamLibrary() {
           </a>
         </div>
       </header>
-
+      {!isAdmin && <AtlasWorkflowRail label="Quy trình kiểm tra" steps={[
+        {label:'Soạn đề',description:'Ma trận và câu hỏi',href:'/ra-de'+suffix},
+        {label:'Thư viện',description:'Chọn đề phù hợp',href:'/thu-vien'+suffix,current:true},
+        {label:'Trộn & in',description:'Tạo mã đề',href:'/dao-de'},
+        {label:'Đánh giá',description:'Theo dõi kết quả',href:'/danh-gia'}
+      ]}/>}
       {loading ? (
         <Loading text="Đang mở kho đề…" />
       ) : error ? (

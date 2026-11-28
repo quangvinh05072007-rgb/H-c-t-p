@@ -253,7 +253,7 @@ export function App() {
 
   // Student 5 pillars: Trang chủ · Tự học · Luyện đề · Lớp học · Kết quả
   const isStudentLearnActive = pathMatchesAny(path, [
-    '/tu-hoc', '/ban-do-tri-thuc', '/mon-hoc', '/hoc-phan', '/on-tap', '/chuyen-de',
+    '/tu-hoc', '/math-lab', '/ban-do-tri-thuc', '/mon-hoc', '/hoc-phan', '/on-tap', '/chuyen-de',
     '/luyen-vo-han', '/nhiem-vu', '/so-tay-loi-sai', '/loi-sai', '/ghi-chu', '/ngan-hang',
   ]);
   const isStudentExamsActive = pathMatchesAny(path, ['/luyen-tap', '/de-thi', '/kho-de', '/thu-vien', '/phong-thi']);
@@ -291,6 +291,7 @@ export function App() {
   const sectionLinks: WorkspaceLink[] =
     user.role === 'student' && isStudentLearnActive ? [
       { href: '/tu-hoc', label: 'Chuyên đề', aliases: ['/ban-do-tri-thuc', '/mon-hoc', '/hoc-phan', '/on-tap', '/chuyen-de', '/ngan-hang'] },
+      { href: '/math-lab', label: 'Math Lab' },
       { href: '/luyen-vo-han', label: 'Luyện nhanh', aliases: ['/nhiem-vu'] },
       { href: '/so-tay-loi-sai', label: 'Sổ lỗi sai', aliases: ['/loi-sai', '/ghi-chu'] },
     ] : user.role === 'student' && isStudentResultsActive ? [
@@ -343,11 +344,13 @@ export function App() {
     user.role === 'admin' ? 'Quản trị nội dung' : user.role === 'teacher' ? 'Giáo viên' : 'Học sinh';
   const initials = user.displayName.trim().split(/\s+/).slice(-2).map((p) => p[0]).join('').toUpperCase();
 
+  const activeSection = primaryNavItems.find(item => item.active)?.label ?? 'Không gian làm việc';
+  const normalizeSearch = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
   const filteredSearchItems = getSearchItems(user.role).filter(
     (item) =>
       !searchFilter.trim() ||
-      item.title.toLowerCase().includes(searchFilter.toLowerCase()) ||
-      item.desc.toLowerCase().includes(searchFilter.toLowerCase()),
+      normalizeSearch(item.title).includes(normalizeSearch(searchFilter.trim())) ||
+      normalizeSearch(item.desc).includes(normalizeSearch(searchFilter.trim())),
   );
 
   const renderUtilityPopover = () => (
@@ -394,7 +397,7 @@ export function App() {
   return (
     <AppCtx.Provider value={{ meta, user, refreshUser, toast }}>
       <div
-        className={`app ${hideChrome ? 'exam-app' : 'workspace-app'} ${sidebarCollapsed ? 'sidebar-is-collapsed' : ''} se-role-${user.role}`}
+        className={`app ${hideChrome ? 'exam-app' : 'workspace-app'} ${sidebarCollapsed ? 'sidebar-is-collapsed' : ''} se-role-${user.role} se-atlas`}
       >
         <a
           href="#main-content"
@@ -417,7 +420,7 @@ export function App() {
             <div className="sidebar-header">
               <a className="brand workspace-brand" href="#/" aria-label="SmartExam — Trang chủ" title="SmartExam">
                 <AzotaLogo size={sidebarCollapsed ? 26 : 26} />
-                {!sidebarCollapsed && <span className="brand-title">SmartExam</span>}
+                {!sidebarCollapsed && <span className="atlas-wordmark"><span className="brand-title">SmartExam</span><small>ATLAS</small></span>}
               </a>
               <button
                 type="button"
@@ -430,6 +433,9 @@ export function App() {
               </button>
             </div>
 
+            {!sidebarCollapsed && <div className="atlas-role-chip"><span className="atlas-role-dot" />{user.role === 'student' ? 'Không gian học tập' : user.role === 'teacher' ? 'Không gian giảng dạy' : 'Quản trị học liệu'}</div>}
+            <button type="button" className="atlas-rail-search" onClick={() => setQuickSearchOpen(true)} aria-label="Tìm kiếm chức năng"><Search size={17} />{!sidebarCollapsed && <><span>Tìm nhanh</span><kbd>Ctrl K</kbd></>}</button>
+            <div className="sidebar-section-label">Không gian làm việc</div>
             <nav className="sidebar-nav-list" aria-label={user.role === 'student' ? 'Danh mục học sinh' : user.role === 'admin' ? 'Danh mục quản trị nội dung' : 'Danh mục giáo viên'}>
               {primaryNavItems.map((item) => {
                 const IconComp = item.icon;
@@ -452,6 +458,7 @@ export function App() {
               })}
             </nav>
 
+            {!sidebarCollapsed && user.role !== 'admin' && <div className="atlas-rail-quick"><span className="sidebar-section-label">Truy cập nhanh</span>{(user.role === 'student' ? [{label:'Luyện nhanh',href:'/luyen-vo-han'},{label:'Sổ lỗi sai',href:'/so-tay-loi-sai'}] : [{label:'Soạn đề mới',href:'/ra-de'},{label:'Chấm phiếu OMR',href:'/cham-phieu'}]).map(item => <a key={item.href} href={'#'+item.href}><span>{item.label}</span><ArrowRight size={13}/></a>)}</div>}
             <div className="spacer" />
 
             {/* Clean Sidebar Footer: Notifications + Theme + Account */}
@@ -565,6 +572,7 @@ export function App() {
             </header>
           )}
 
+          {!hideChrome && <header className="atlas-topbar"><div className="atlas-breadcrumb"><span>{roleLabel}</span><ChevronRight size={14} aria-hidden="true"/><strong>{activeSection}</strong></div><div className="atlas-topbar-actions"><button type="button" onClick={() => setQuickSearchOpen(true)} className="atlas-command" aria-label="Tìm kiếm nhanh"><Search size={16}/><span>Đi nhanh đến chức năng</span><kbd>Ctrl K</kbd></button><span className="atlas-topbar-date">{new Intl.DateTimeFormat('vi-VN',{day:'numeric',month:'long',timeZone:'Asia/Ho_Chi_Minh'}).format(new Date())}</span></div></header>}
           <div className={inExam ? undefined : 'workspace-content'}>
             {!hideChrome && sectionLinks.length > 0 && <RoleSectionNav path={path} links={sectionLinks} />}
             <PageErrorBoundary resetKey={path}>

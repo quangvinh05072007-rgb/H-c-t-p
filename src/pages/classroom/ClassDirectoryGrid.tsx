@@ -1,3 +1,4 @@
+import { AtlasPageKicker, AtlasFilterBoard } from '../../ui/AtlasWorkflows';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
@@ -169,10 +170,10 @@ export function ClassDirectoryGrid({
       : classes.reduce((s, c) => s + Number(c.active_assignments || 0), 0);
 
   return (
-    <div className="cls-scope cls-directory su-page">
+    <div className="cls-scope cls-directory su-page atlas-domain atlas-classes">
       <header className="nx-header">
         <div className="nx-header-main">
-          <h1>Lớp học của tôi</h1>
+          <AtlasPageKicker text="CLASSROOM / KHÔNG GIAN LỚP HỌC"/><h1>Lớp học của tôi</h1>
           <p className="nx-header-sub tabular-nums">
             {classes.length} lớp học
             {totalStudents > 0 ? ` · ${totalStudents} học sinh` : ''}
@@ -210,6 +211,7 @@ export function ClassDirectoryGrid({
         </div>
       </header>
 
+      {showToolbar && !loading && !error && <AtlasFilterBoard label="Trạng thái lớp" items={[{key:'all',label:'Tất cả lớp',count:statusCounts.all,hint:'Danh sách lớp'},{key:'active',label:'Đang hoạt động',count:statusCounts.active,hint:'Lớp hiện hành'},{key:'ended',label:'Đã kết thúc',count:statusCounts.ended,hint:'Lưu trữ'}]} active={filters.statusFilter} onSelect={v=>updateFilter('statusFilter',v as DirectoryFilterState['statusFilter'])}/>}
       {showToolbar && (
         <div className="nx-filter-bar" role="search" aria-label="Lọc lớp học">
           <label className="nx-search-wrap">

@@ -1,0 +1,33 @@
+name: Atlas browser verification
+on:
+  push:
+    branches: ["upgrade/atlas-design-system"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  chromium:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - name: Install browser test runtime
+        run: |
+          npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Verify role workspaces with disposable seeded database
+        run: node tests/browser/atlas-smoke.mjs
+      - name: Upload actual browser screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: atlas-browser-screenshots
+          path: tmp-out/atlas-screenshots/
+          if-no-files-found: warn

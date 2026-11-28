@@ -1,3 +1,4 @@
+import { AtlasPageKicker } from '../../ui/AtlasWorkflows';
 import { FormEvent, useState } from 'react';
 import { Award, CheckSquare, Download, Users } from 'lucide-react';
 import { api, download, get, post } from '../../api';
@@ -78,13 +79,13 @@ export function PeriodicReports({ classId }: { classId?: number }) {
   }
 
   return (
-    <div className="su-page">
+    <div className="su-page atlas-domain">
       <header className="nx-header">
         <div className="nx-header-main">
           {classId ? (
             <h2 style={{ margin: 0, fontSize: 19, fontWeight: 700 }}>Báo cáo định kỳ của lớp</h2>
           ) : (
-            <h1>Báo cáo định kỳ</h1>
+            <><AtlasPageKicker text="ANALYTICS / BÁO CÁO"/><h1>Báo cáo định kỳ</h1></>
           )}
           <p className="nx-header-sub">
             Theo dõi mức tham gia và điểm trung bình {classId ? 'lớp đang mở' : 'các lớp phụ trách'}, đối chiếu trực tiếp với kỳ trước.

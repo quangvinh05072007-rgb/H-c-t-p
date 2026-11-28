@@ -630,12 +630,12 @@ export function InteractiveMathLab({ topicCode }: { topicCode: string }) {
   const activeLab: MathLabKind = selectedLab && labs.includes(selectedLab) ? selectedLab : labs[0];
 
   return (
-    <div className="ml-lab">
+    <div className="ml-lab atlas-math-lab">
       <div className="ml-head">
         <div>
           <h3 className="ml-title">Phòng thí nghiệm đồ thị tương tác</h3>
           <p className="ml-sub">
-            Kéo thanh trượt để quan sát sự thay đổi trực tiếp của đồ thị, cực trị, tiệm cận và bảng biến thiên.
+            Thay đổi tham số và quan sát kết quả toán học tương ứng của mô phỏng.
           </p>
         </div>
         {labs.length > 1 && (

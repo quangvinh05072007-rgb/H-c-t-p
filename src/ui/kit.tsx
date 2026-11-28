@@ -317,11 +317,11 @@ const P: Record<string, string> = {
 export function AzotaLogo({ size = 32 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 36 36" fill="none" aria-hidden="true" style={{ flexShrink: 0 }}>
-      <rect width="36" height="36" rx="7" fill="#18181b" />
-      <rect x="0.75" y="0.75" width="34.5" height="34.5" rx="6.25" stroke="rgba(255,255,255,0.12)" strokeWidth="1.5" />
-      <path d="M8 27L28 9L19 28L15 20L8 27Z" fill="#fafafa" />
-      <path d="M19 28L15 20L28 9L19 28Z" fill="#2dd4bf" opacity="0.92" />
-      <path d="M28 9L15 20L17 12L28 9Z" fill="#0d9488" opacity="0.95" />
+      <rect width="36" height="36" rx="10" fill="#101e30" />
+      <path d="M7 26H29M12 7V29" stroke="#7393a9" strokeWidth="1" opacity=".65" />
+      <path d="M7 10C15 10 11 26 20 26C25 26 26 15 29 10" stroke="#b8f5d7" strokeWidth="2.6" strokeLinecap="round" />
+      <circle cx="20" cy="26" r="3" fill="#b8f5d7" />
+      <path d="M25 7H29V11" stroke="#f5f7ff" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }

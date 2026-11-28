@@ -1,3 +1,4 @@
+import { AtlasPageKicker, AtlasFilterBoard } from '../../ui/AtlasWorkflows';
 import { matchesSearch } from '../../../shared/search.mjs';
 import { CATEGORY_LABEL, CATEGORY_SHORT, EXAM_CATEGORIES } from '../../../shared/examCategory.mjs';
 import { useEffect, useMemo, useState } from 'react';
@@ -174,16 +175,17 @@ export function PracticeHub() {
   const totalCount = data?.totalCount ?? exams.length;
 
   return (
-    <div className="su-page ex-page">
+    <div className="su-page ex-page atlas-domain">
       <header className="nx-header">
         <div className="nx-header-main">
-          <h1>Luyện đề</h1>
+          <AtlasPageKicker text="ASSESSMENT / KHO ĐỀ LUYỆN"/><h1>Luyện đề</h1>
           <p className="nx-header-sub">
             <span className="mono-num">{totalCount}</span> đề thi thử, kiểm tra định kỳ và ôn tập.
           </p>
         </div>
       </header>
 
+      {!loading && !error && <AtlasFilterBoard label="Chọn mục đích luyện tập" items={[{key:'all',label:'Tất cả đề',count:exams.length,hint:'Toàn bộ thư viện'},{key:'thpt',label:'Thi thử THPT',count:catCounts.thpt??0,hint:'Luyện theo đề thi'},{key:'on-tap',label:'Ôn tập',count:catCounts['on-tap']??0,hint:'Củng cố kiến thức'},{key:'giua-ky',label:'Giữa kỳ',count:catCounts['giua-ky']??0,hint:'Kiểm tra định kỳ'},{key:'cuoi-ky',label:'Cuối kỳ',count:catCounts['cuoi-ky']??0,hint:'Tổng hợp học kỳ'},{key:'kiem-tra',label:'Kiểm tra',count:catCounts['kiem-tra']??0,hint:'Đánh giá ngắn'}]} active={cat} onSelect={setCat}/>}
       {!loading && !error && (
         <div className="nx-toolbar" role="search" aria-label="Bộ lọc đề thi">
           <label className="nx-search-wrap">
@@ -353,6 +355,7 @@ export function PracticeHub() {
                   </span>
                 )}
               </div>
+              <div className="atlas-exam-paper" aria-hidden="true"><span>TOÁN {exam.grade??'THPT'}</span><i/><i/><i/><i/><div className="atlas-paper-formula">∫ f(x) dx</div></div>
               <div className="ex-card-title">{exam.title}</div>
               <div className="ex-card-bottom">
                 <span className="ex-card-specs mono-num">

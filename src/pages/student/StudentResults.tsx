@@ -17,7 +17,7 @@ export function StudentResults({ initial = 'results' }: { initial?: string }) {
           <h1>{initial === 'appeals' ? 'Khiếu nại' : 'Câu cần ôn'}</h1>
           <p className="su-sub">{initial === 'appeals' ? 'Khiếu nại điểm đã gửi và kết quả xử lý' : 'Tiến bộ theo chuyên đề và câu đến hạn ôn'}</p>
         </div>
-        <nav className="seg" aria-label="Kết quả và tiến bộ">
+        <nav className="seg atlas-legacy-results-nav" aria-label="Kết quả và tiến bộ">
           {TABS.map(([value, label, href]) => (
             <a
               key={value}

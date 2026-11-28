@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "SmartExam AI — kiểm tra, đánh giá, học cá nhân hóa Toán THPT",
+  "description": "SmartExam — kiểm tra, đánh giá, học cá nhân hóa Toán THPT",
   "scripts": {
     "dev": "node server/dev.mjs",
     "start": "node server/index.mjs",
