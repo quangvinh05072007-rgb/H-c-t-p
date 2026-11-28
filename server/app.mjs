@@ -1017,7 +1017,7 @@ export function createApp(config = {}) {
             ? 26 * 1024 * 1024
             : /^\/api\/(admin\/)?lessons\/[^/]+\/material$/.test(url.pathname)
             ? 22 * 1024 * 1024
-            : url.pathname === '/api/images' || url.pathname === '/api/omr/scan'
+            : url.pathname === '/api/images' || url.pathname === '/api/omr/scan' || /^\/api\/student\/written-work\/\d+$/.test(url.pathname)
               ? 8 * 1024 * 1024
               : 3 * 1024 * 1024;
         raw = await readBody(req, bodyLimit);
