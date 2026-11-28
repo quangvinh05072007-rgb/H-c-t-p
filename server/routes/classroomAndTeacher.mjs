@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { posInt, safeCsvCell } from '../security.mjs';
 import { buildXlsx } from '../../shared/xlsxWrite.mjs';
 import { generateExam, imageOptions, apportion, makeVariants, assignVariants, toOriginalResponse } from '../../shared/generate.mjs';
@@ -37,13 +38,11 @@ export function registerClassroomAndTeacherRoutes(ctx) {
   // ---- lớp, giao đề, báo cáo ----
   function makeClassCode(schoolId, name) {
     const prefix = String(name || 'LOP').replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase() || 'LOP';
-    for (let i = 0; i < 30; i++) {
-      const rand = Math.floor(1000 + Math.random() * 9000);
-      const code = `${prefix}-${rand}`;
-      const exists = db.get('SELECT id FROM classes WHERE code = ? AND school_id = ?', code, schoolId);
-      if (!exists) return code;
-    }
-    return `${prefix}-${Date.now().toString(36).slice(-4).toUpperCase()}`;
+    let code;
+    do {
+      code = `${prefix}-${randomBytes(5).toString('hex').toUpperCase()}`;
+    } while (db.get('SELECT id FROM classes WHERE school_id = ? AND UPPER(code) = ?', schoolId, code));
+    return code;
   }
 
   route('GET', '/api/classes', STAFF, ({ user, query }) => {
@@ -154,7 +153,7 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     const teacherId = user.id;
     const code = makeClassCode(user.school_id, name);
     const r = db.run('INSERT INTO classes (school_id, name, grade, teacher_id, code) VALUES (?,?,?,?,?)', user.school_id, name, grade, teacherId, code);
-    audit(user, 'class_create', `${name} (${code})`, ip);
+    audit(user, 'class_create', name, ip);
     return { id: Number(r.lastInsertRowid), name, grade, code };
   });
 
@@ -206,6 +205,17 @@ export function registerClassroomAndTeacherRoutes(ctx) {
       .map((g) => ({ ...g, students: g.students.sort((x, y) => x.value - y.value) }))
       .sort((x, y) => y.students.length - x.students.length || x.form.localeCompare(y.form));
   }
+
+  route('POST', '/api/classes/:id/join-code/rotate', STAFF, ({ user, params, ip }) => {
+    const id = posInt(params.id);
+    if (!teacherClassIds(user).includes(id)) fail(403, 'Bạn không phụ trách lớp này.');
+    const cls = db.get('SELECT name FROM classes WHERE id = ? AND school_id = ?', id, user.school_id);
+    if (!cls) fail(404, 'Không tìm thấy lớp.');
+    const code = makeClassCode(user.school_id, cls.name);
+    db.run('UPDATE classes SET code = ? WHERE id = ? AND school_id = ?', code, id, user.school_id);
+    audit(user, 'class_join_code_rotate', `Lớp #${id}`, ip);
+    return { code };
+  });
 
   route('GET', '/api/classes/:id/weak-groups', STAFF, ({ user, params }) => {
     const cid = Number(params.id);

@@ -324,7 +324,7 @@ export function ClassDirectoryGrid({
               ? 'Hãy thử xóa từ khóa tìm kiếm hoặc chuyển sang bộ lọc tất cả lớp.'
               : role === 'student'
               ? 'Nhập mã lớp do giáo viên cung cấp để tham gia vào lớp học của bạn.'
-              : 'Tạo lớp học đầu tiên để bắt đầu xây dựng học phần và giao bài tập.'}
+              : 'Tạo lớp học đầu tiên để bắt đầu quản lý học sinh và giao bài tập.'}
           </p>
           <div className="cls-empty-actions">
             {classes.length > 0 && (
@@ -417,16 +417,6 @@ export function ClassDirectoryGrid({
                   <span>
                     <Users size={14} /> {c.students} học sinh
                   </span>
-                  <span className="cls-dot" aria-hidden="true">·</span>
-                  <span>
-                    <Layers size={14} /> {c.module_count ?? 0} học phần
-                  </span>
-                  {role !== 'student' && c.code && (
-                    <>
-                      <span className="cls-dot" aria-hidden="true">·</span>
-                      <span className="cls-code-inline">{c.code}</span>
-                    </>
-                  )}
                 </div>
 
                 {/* Học sinh: chỉ một nhãn nhỏ khi có bài cần làm (cả thẻ đã bấm được để vào lớp) */}
@@ -516,7 +506,6 @@ export function ClassDirectoryGrid({
                 <th>Lớp học</th>
                 <th>Khối</th>
                 <th>Sĩ số</th>
-                <th>Học phần</th>
                 <th>Mã tham gia</th>
                 <th>Đang mở</th>
                 <th className="text-right">Thao tác</th>
@@ -533,10 +522,6 @@ export function ClassDirectoryGrid({
                   </td>
                   <td>Khối {c.grade}</td>
                   <td className="tabular-nums">{c.students} HS</td>
-                  <td className="tabular-nums">{c.module_count ?? 0}</td>
-                  <td>
-                    <code className="cls-code-chip">{c.code}</code>
-                  </td>
                   <td>
                     {(c.active_assignments ?? 0) > 0 ? (
                       <span className="cls-status-tag is-good">{c.active_assignments} bài mở</span>

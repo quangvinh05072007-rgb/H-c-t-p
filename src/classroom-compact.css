@@ -73,3 +73,73 @@
  .cls-workspace:has(.cc-header) .cls-table td,.cls-workspace:has(.cc-header) .cls-table th{padding:9px 8px;overflow-wrap:anywhere}
  .cls-workspace:has(.cc-header) .cls-table-surface{overflow-x:auto}
 }
+
+.cls-workspace:has(.cc-header) {
+  display: grid;
+  grid-template-columns: minmax(190px, 232px) minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  align-items: start;
+  gap: 20px;
+  padding: 0 24px 24px;
+  background: var(--surface-subtle);
+}
+.cc-header.cls-header-shell { display: contents; }
+.cc-top {
+  grid-column: 1 / -1;
+  min-height: 68px;
+  margin-inline: -24px;
+  padding-inline: 24px;
+  background: var(--surface);
+  position: sticky;
+  top: 0;
+  z-index: 25;
+}
+.cc-top .cc-identity { border: 0; padding: 0; flex-wrap: wrap; gap: 3px 12px; }
+.cc-tabs {
+  grid-column: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  overflow: visible;
+  position: sticky;
+  top: 88px;
+}
+.cc-tabs button {
+  min-height: 42px;
+  padding: 8px 10px;
+  gap: 9px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  text-align: left;
+  white-space: normal;
+}
+.cc-tabs button svg { flex: none; }
+.cc-tabs button:hover { background: var(--surface-subtle); }
+.cc-tabs button.is-active {
+  border-color: var(--line);
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+.cc-tab-count { margin-inline-start: auto; }
+.cls-workspace:has(.cc-header) > .cc-work-pane {
+  grid-column: 2;
+  min-width: 0;
+  max-width: none;
+  min-height: 280px;
+  padding: clamp(14px, 2vw, 26px);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+.cc-work-pane .cls-extra-wrap { max-width: none; }
+@media (max-width: 700px) {
+  .cls-workspace:has(.cc-header) { display: flex; flex-direction: column; gap: 10px; padding: 0 10px 12px; }
+  .cc-top { width: calc(100% + 20px); margin-inline: -10px; padding-inline: 10px; min-height: 56px; }
+  .cc-tabs { width: 100%; position: static; flex-direction: row; gap: 4px; overflow: auto; }
+  .cc-tabs button { flex-shrink: 0; white-space: nowrap; }
+  .cls-workspace:has(.cc-header) > .cc-work-pane { padding: 12px; }
+}

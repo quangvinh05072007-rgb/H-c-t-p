@@ -7,10 +7,9 @@ import { get, post } from '../../api';
 import { ErrorBox, go, Loading, Modal, useApp, useAsync } from '../../ui/kit';
 import { ClassDirectoryGrid } from '../classroom/ClassDirectoryGrid';
 import { ClassroomHeaderAndTabs } from '../classroom/ClassroomHeaderAndTabs';
-import { ModuleTimeline } from '../classroom/ModuleTimeline';
 import { AssessmentTab } from '../classroom/AssessmentTab';
 import { GradesTab } from '../classroom/GradesTab';
-import { AnnouncementsView, ClassInfoView, MembersView } from '../classroom/ClassExtraViews';
+import { AnnouncementsView, ClassInfoView } from '../classroom/ClassExtraViews';
 import type { ClassroomSummary, ClassroomTab, StudentClassPayload } from '../classroom/types';
 
 export function StudentClass({
@@ -38,7 +37,7 @@ export function StudentClass({
 
   const [viewMode, setViewMode] = useState<'directory' | 'class'>(startInClass ? 'class' : 'directory');
   const [selectedClassId, setSelectedClassId] = useState<number | null>(parsedInitialId);
-  const [activeTab, setActiveTab] = useState<ClassroomTab>(initialTab === 'overview' ? 'quizzes' : initialTab);
+  const [activeTab, setActiveTab] = useState<ClassroomTab>((initialTab === 'overview' || initialTab === 'modules') ? 'quizzes' : initialTab);
   const [busyExam, setBusyExam] = useState(false);
 
   // Join / Leave Modals for inside empty/header state
@@ -61,7 +60,7 @@ export function StudentClass({
   }, [initialClassId, initialView]);
 
   useEffect(() => {
-    setActiveTab(initialTab === 'overview' ? 'quizzes' : initialTab);
+    setActiveTab((initialTab === 'overview' || initialTab === 'modules') ? 'quizzes' : initialTab);
   }, [initialTab]);
 
   const fetchUrl = selectedClassId ? `/api/student/class?classId=${selectedClassId}` : '/api/student/class';
@@ -70,7 +69,6 @@ export function StudentClass({
   const cls = data?.class ?? null;
   const assignments = data?.assignments ?? [];
   const allClasses = data?.allClasses ?? [];
-  const classmates = data?.classmates ?? [];
   const modules = data?.modules ?? [];
   const announcements = data?.announcements ?? [];
 
@@ -78,14 +76,12 @@ export function StudentClass({
     const openQuizzes = assignments.filter((a) => a.mode === 'exam' && (a.state === 'open' || a.state === 'doing')).length;
     const openHomework = assignments.filter((a) => a.mode === 'homework' && (a.state === 'open' || a.state === 'doing')).length;
     return {
-      modules: modules.length,
       openQuizzes,
       openHomework,
       announcements: announcements.length,
-      members: classmates.length,
       appeals: data?.appealsCount ?? 0,
     };
-  }, [announcements.length, assignments, classmates.length, data?.appealsCount, modules.length]);
+  }, [announcements.length, assignments, data?.appealsCount]);
 
   const handleJoinByCode = async (codeToJoin: string) => {
     const code = codeToJoin.trim().toUpperCase();
@@ -159,15 +155,7 @@ export function StudentClass({
     }
   };
 
-  const copyCode = async () => {
-    if (!cls?.code) return;
-    try {
-      await navigator.clipboard?.writeText(cls.code);
-      toast(`Đã sao chép mã lớp ${cls.code}`);
-    } catch {
-      toast('Không sao chép được mã lớp.');
-    }
-  };
+
 
   // 1. OUTER DIRECTORY VIEW ("Lớp học của tôi")
   if (viewMode === 'directory') {
@@ -299,26 +287,13 @@ export function StudentClass({
           setViewMode('directory');
           go('/lop-hoc');
         }}
-        onCopyCode={copyCode}
         allClasses={allClasses}
         onSwitchClass={handleSwitchClass}
         onRequestLeave={() => setConfirmLeave(true)}
         counts={counts}
       />
 
-      {/* MODULES TAB */}
-      {activeTab === 'modules' && (
-        <ModuleTimeline
-          classId={cls.id}
-          role="student"
-          modules={modules}
-          assignments={assignments}
-          onReload={reload}
-          onStartExam={startExam}
-          busyExam={busyExam}
-        />
-      )}
-
+      <div className="cc-work-pane">
       {(activeTab === 'quizzes' || activeTab === 'assignments' || activeTab === 'overview') && (
         <AssessmentTab key={`${cls.id}-${activeTab}`} mode="all" initialType={activeTab === 'assignments' ? 'homework' : 'all'}
           role="student" classId={cls.id} totalStudents={cls.students} assignments={assignments}
@@ -335,28 +310,15 @@ export function StudentClass({
         <AnnouncementsView classId={cls.id} role="student" announcements={announcements} onReload={reload} />
       )}
 
-      {/* PEOPLE TAB */}
-      {activeTab === 'people' && (
-        <MembersView
-          cls={cls}
-          role="student"
-          members={classmates}
-          currentUsername={user.username}
-          onCopyCode={copyCode}
-        />
-      )}
-
       {/* CLASS INFO TAB */}
-      {activeTab === 'info' && (
-        <ClassInfoView cls={cls} role="student" onCopyCode={copyCode} onLeaveClass={handleLeave} />
-      )}
+      {activeTab === 'info' && <ClassInfoView cls={cls} role="student" onLeaveClass={handleLeave} />}
 
       {/* Safe Leave Class Modal (from header more menu) */}
       {confirmLeave && (
         <Modal title={`Rời khỏi lớp ${cls.name}?`} onClose={() => setConfirmLeave(false)} width={420}>
           <div className="stack" style={{ gap: 14 }}>
             <p className="cls-modal-desc">
-              Bạn sẽ rời khỏi lớp <strong>{cls.name}</strong>. Các kết quả kiểm tra đã làm vẫn được lưu. Bạn có thể tham gia lại bằng mã <strong>{cls.code}</strong>.
+              Bạn sẽ rời khỏi lớp <strong>{cls.name}</strong>. Các kết quả kiểm tra đã làm vẫn được lưu. Hãy xin mã tham gia từ giáo viên nếu cần vào lại.
             </p>
             <div className="row end" style={{ gap: 8 }}>
               <button type="button" className="cls-btn cls-btn-ghost" onClick={() => setConfirmLeave(false)} disabled={busyModal}>
@@ -369,6 +331,7 @@ export function StudentClass({
           </div>
         </Modal>
       )}
+      </div>
     </div>
   );
 }
