@@ -76,6 +76,11 @@ CREATE TABLE IF NOT EXISTS images (
   cx INTEGER NOT NULL DEFAULT 0, cy INTEGER NOT NULL DEFAULT 0, created_by INTEGER, created_at INTEGER NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS img_sha ON images(school_id, sha);
+CREATE TABLE IF NOT EXISTS teacher_exam_drafts (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  draft_key TEXT NOT NULL, body_json TEXT NOT NULL, updated_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, draft_key)
+);
 CREATE TABLE IF NOT EXISTS image_owners (
   image_id INTEGER NOT NULL REFERENCES images(id) ON DELETE CASCADE,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -152,6 +157,7 @@ CREATE INDEX IF NOT EXISTS cann_class ON class_announcements(class_id, pinned DE
 
 /** Cột thêm sau bản đầu: thêm vào CSDL cũ mà không mất dữ liệu (chạy lại nhiều lần vẫn an toàn). */
 const ADDED_COLUMNS = [
+  ['exams', 'trashed_at', 'INTEGER'],
   ['users', 'must_change_password', 'INTEGER NOT NULL DEFAULT 0'],
   ['questions', 'ocr_text', 'TEXT'],
   ['questions', 'source_stem', 'TEXT'],
