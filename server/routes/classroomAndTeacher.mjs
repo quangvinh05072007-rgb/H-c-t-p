@@ -742,7 +742,7 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     });
     if (lowStudents.length) actions.push({ kind: 'tutor', students: lowStudents.map((s) => s.id), text: `Kèm riêng ${lowStudents.length} em yếu ở hơn nửa số chuyên đề: ${lowStudents.map((s) => s.display_name).join(', ')}.` });
     return {
-      class: { ...cls, academicYear: '2026–2027', subject: 'Toán học' },
+      class: { ...cls, academicYear: cls.academic_year, subject: 'Toán học' },
       students,
       heat,
       classMastery,
