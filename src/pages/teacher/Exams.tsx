@@ -6,16 +6,12 @@ import { Comments } from '../../ui/Comments';
 import { ErrorBox, go, LevelBadge, Icon, Loading, topicName, useApp, useAsync, useRoute } from '../../ui/kit';
 import { VariantShuffler } from './VariantShuffler';
 import { ExamLibrary, ExamMetaPanel } from './ExamLibrary';
+import { AssignExamDrawer } from '../../ui/AssignExamDrawer';
 
 /** Kho đề (danh sách): xem ExamLibrary. */
 export function Exams() {
   return <ExamLibrary />;
 }
-
-const toLocal = (ms: number) => {
-  const d = new Date(ms - new Date().getTimezoneOffset() * 60000);
-  return d.toISOString().slice(0, 16);
-};
 
 export function ExamDetail({ id }: { id: number }) {
   const { query } = useRoute();
@@ -30,28 +26,10 @@ export function ExamDetail({ id }: { id: number }) {
     ]);
     return { ...e, classes: c.classes };
   }, [id, isAdmin]);
-  const [classIds, setClassIds] = useState<number[]>(Number.isSafeInteger(requestedClass) && requestedClass > 0 ? [requestedClass] : []);
-  const [mode, setMode] = useState<'exam' | 'homework'>('exam');
-  const [openAt, setOpenAt] = useState(toLocal(Date.now()));
-  const [closeAt, setCloseAt] = useState(toLocal(Date.now() + 7 * 86400000));
-  const [duration, setDuration] = useState<number | null>(null);
-  const [showResult, setShowResult] = useState<'score_only_until_close' | 'after_close' | 'after_submit'>('score_only_until_close');
-  const [resultCustom, setResultCustom] = useState(false);
-  const [busy, setBusy] = useState(false);
-
-  const selectMode = (next: 'exam' | 'homework') => {
-    setMode(next);
-    if (!resultCustom) {
-      setShowResult(next === 'exam' ? 'score_only_until_close' : 'after_submit');
-    }
-  };
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [showMetaInfo, setShowMetaInfo] = useState(false);
-  const [variantMode, setVariantMode] = useState('per_student');
   const [sharing, setSharing] = useState(false);
   const [deptDraft, setDeptDraft] = useState<string | null>(null);
-  const [variantList, setVariantList] = useState<Record<string, string>>({});
-  const roster = useAsync(async () => (variantMode === 'list' ? (await Promise.all(classIds.map((c) => get(`/api/classes/${c}`)))).flatMap((r) => r.students) : []), [variantMode, classIds.join(',')]);
   const tabParam = query.get('tab');
   const [activeTab, setActiveTab] = useState<'overview' | 'shuffler' | 'assign'>(
     tabParam === 'shuffler' || tabParam === 'assign' ? tabParam : 'overview',
@@ -82,29 +60,6 @@ export function ExamDetail({ id }: { id: number }) {
   if (loading) return <Loading />;
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   const exam = data.exam;
-  const selectedClasses = classIds.filter((cid) => data.classes.some((c: any) => c.id === cid));
-  const assign = async () => {
-    setBusy(true);
-    try {
-      const list = Object.fromEntries((roster.data ?? []).filter((s: any) => variantList[s.id]).map((s: any) => [s.id, variantList[s.id]]));
-      await post('/api/assignments', {
-        examId: id,
-        classIds: selectedClasses,
-        mode,
-        variantMode,
-        variantList: variantMode === 'list' ? list : undefined,
-        openAt: new Date(openAt).getTime(),
-        closeAt: new Date(closeAt).getTime(),
-        durationMin: duration ?? exam.durationMin,
-        showResult,
-      });
-      toast(`Đã giao đề cho ${selectedClasses.length} lớp.`);
-      go(selectedClasses.length === 1 ? `/lop/${selectedClasses[0]}/bai-giao` : '/lop-hoc');
-    } catch (e: any) {
-      toast(e.message);
-      setBusy(false);
-    }
-  };
   const exportDocx = (solutions: boolean) => download(`/api/exams/${id}/docx${solutions ? '?solutions=1' : ''}`, 'de-thi.docx').catch((e) => toast(e.message));
   const exportPdf = (solutions: boolean) => download(`/api/exams/${id}/pdf${solutions ? '?solutions=1' : ''}`, 'de-thi.pdf').catch((e) => toast(e.message));
 
@@ -435,104 +390,9 @@ export function ExamDetail({ id }: { id: number }) {
 
       {/* TAB 3: GIAO BÀI CHO LỚP */}
       {activeTab === 'assign' && (
-        <div className="card stack">
-          <div className="row between">
-            <h2>Giao bài cho lớp</h2>
-            <span className="tiny muted">Chọn lớp, lịch làm bài và cách công bố điểm</span>
-          </div>
-          <div className="field">
-            <label>Lớp</label>
-            <div className="row">
-              {data.classes.map((c: any) => (
-                <label key={c.id} className="check badge" style={{ padding: '6px 12px', fontSize: 14 }}>
-                  <input
-                    type="checkbox"
-                    checked={classIds.includes(c.id)}
-                    onChange={() => setClassIds((s) => (s.includes(c.id) ? s.filter((x) => x !== c.id) : [...s, c.id]))}
-                  />
-                  {c.name} ({c.students})
-                </label>
-              ))}
-              {data.classes.length === 0 && <span className="small muted">Bạn chưa phụ trách lớp nào.</span>}
-            </div>
-          </div>
-          <div className="seg">
-            <button className={mode === 'exam' ? 'on' : ''} onClick={() => selectMode('exam')}>
-              Thi online (tính giờ)
-            </button>
-            <button className={mode === 'homework' ? 'on' : ''} onClick={() => selectMode('homework')}>
-              Bài tập về nhà
-            </button>
-          </div>
-          <div className="grid-3">
-            <div className="field">
-              <label htmlFor="assign-open">Mở lúc</label>
-              <input id="assign-open" className="input" type="datetime-local" value={openAt} onChange={(e) => setOpenAt(e.target.value)} />
-            </div>
-            <div className="field">
-              <label htmlFor="assign-close">Đóng lúc</label>
-              <input id="assign-close" className="input" type="datetime-local" value={closeAt} onChange={(e) => setCloseAt(e.target.value)} />
-            </div>
-            {mode === 'exam' && (
-              <div className="field">
-                <label htmlFor="assign-duration">Thời gian làm (phút)</label>
-                <input id="assign-duration" className="input" type="number" min={5} value={duration ?? exam.durationMin} onChange={(e) => setDuration(Number(e.target.value))} />
-              </div>
-            )}
-          </div>
-          <div className="field">
-            <label htmlFor="assign-variants">Chia mã đề</label>
-            <select id="assign-variants" className="input" value={variantMode} onChange={(e) => setVariantMode(e.target.value)}>
-              <option value="per_student">Mỗi học sinh một thứ tự riêng</option>
-              <option value="random">Chia ngẫu nhiên, đều các mã đã tạo</option>
-              <option value="list">Chỉ định mã cho từng học sinh</option>
-            </select>
-          </div>
-          {variantMode === 'list' && (
-            <div className="stack">
-              <p className="tiny muted">Chọn lớp trước. Những em để tự chia sẽ được phân đều vào các mã còn lại.</p>
-              {roster.loading && <Loading />}
-              {roster.error && <ErrorBox error={roster.error} onRetry={roster.reload} />}
-              {roster.data?.map((s: any) => (
-                <label className="row between small" key={s.id}>
-                  {s.name ?? s.display_name}
-                  <select
-                    className="input"
-                    style={{ width: 'auto' }}
-                    value={variantList[s.id] ?? ''}
-                    onChange={(e) => setVariantList({ ...variantList, [s.id]: e.target.value })}
-                  >
-                    <option value="">Tự chia</option>
-                    {exam.variants.map((c: string) => (
-                      <option key={c}>{c}</option>
-                    ))}
-                  </select>
-                </label>
-              ))}
-            </div>
-          )}
-          <div className="field">
-            <label htmlFor="assign-results">Công bố điểm và lời giải</label>
-            <select
-              id="assign-results"
-              className="input"
-              value={showResult}
-              onChange={(e) => {
-                setResultCustom(true);
-                setShowResult(e.target.value as any);
-              }}
-            >
-              <option value="score_only_until_close">Xem điểm ngay, ẩn đáp án tới khi đóng đề (Khuyên dùng)</option>
-              <option value="after_close">Ẩn cả điểm & đáp án tới khi đóng đề</option>
-              <option value="after_submit">Mở điểm & đáp án ngay sau khi nộp</option>
-            </select>
-          </div>
-          <div>
-            <button className="btn primary big" disabled={busy || !selectedClasses.length || (variantMode === 'list' && (roster.loading || !!roster.error))} onClick={assign}>
-              Giao cho {selectedClasses.length || '…'} lớp
-            </button>
-          </div>
-        </div>
+        <AssignExamDrawer embedded isOpen examId={id} examTitle={exam.title} durationMin={exam.durationMin}
+          defaultClassId={requestedClass > 0 ? requestedClass : null}
+          onClose={() => setActiveTab('overview')} />
       )}
 
     </div>
