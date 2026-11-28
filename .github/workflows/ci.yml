@@ -63,6 +63,7 @@ jobs:
             tests/startup.test.mjs \
             tests/student-features.test.mjs \
             tests/student-accounts.test.mjs \
+            tests/teacher-asset-security.test.mjs \
             tests/word.test.mjs \
             tests/bench.test.mjs \
             tests/reliability.test.mjs \
