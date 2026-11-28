@@ -47,6 +47,8 @@ export const EndlessPracticeStream = lazyNamed(
 
 // Teacher pages
 export const TeacherHome = lazyNamed(() => import('./pages/teacher/TeacherHome'), 'TeacherHome');
+export const AssessmentHub = lazyNamed(() => import('./pages/teacher/AssessmentHub'), 'AssessmentHub');
+export const TeacherAppeals = lazyNamed(() => import('./pages/teacher/Appeals'), 'Appeals');
 export const Exams = lazyNamed(() => import('./pages/teacher/Exams'), 'Exams');
 export const ExamDetail = lazyNamed(() => import('./pages/teacher/Exams'), 'ExamDetail');
 export const ExamBuilder = lazyNamed(() => import('./pages/teacher/ExamBuilder'), 'ExamBuilder');
@@ -165,8 +167,9 @@ export function buildRoutes(role: User['role'], logout: () => void): RouteEntry[
     ['/de-thi-moi', () => <ExamBuilder />],
     ['/de-thi', () => <Exams />],
     ['/de-thi/:id', ([id]) => <ExamDetail key={id} id={Number(id)} />],
-    ['/bai-giao', () => <Classes />],
-    ['/khieu-nai', () => <Classes />],
+    ['/danh-gia', () => <AssessmentHub />],
+    ['/bai-giao', () => <AssessmentHub />],
+    ['/khieu-nai', () => <TeacherAppeals />],
     ['/bao-cao', () => <PeriodicReports />],
     ['/lop', () => <Classes />],
     ['/lop-hoc', () => <Classes />],
@@ -218,6 +221,8 @@ export function getSearchItems(role: User['role']) {
   return [
     { title: 'Tổng quan giảng dạy', desc: 'Lớp học đang mở, bài giao & việc cần xử lý', path: '/', icon: Home },
     { title: 'Lớp học của tôi', desc: 'Quản lý học phần, bài giao, bảng điểm & Heatmap', path: '/lop-hoc', icon: GraduationCap },
+    { title: 'Trung tâm đánh giá', desc: 'Theo dõi bài giao, số bài nộp và kết quả các lớp', path: '/danh-gia', icon: ClipboardList },
+    { title: 'Phản hồi điểm', desc: 'Xử lý khiếu nại điểm từ học sinh', path: '/khieu-nai', icon: BookmarkCheck },
     { title: 'Kho đề & Ra bài', desc: 'Tham khảo đề có sẵn, giao lớp & quản lý đề của tôi', path: '/thu-vien', icon: FolderOpen },
     { title: 'Soạn đề mới', desc: 'Ghép đề từ ngân hàng câu hỏi trong Xưởng A4', path: '/ra-de', icon: FilePlus2 },
     { title: 'Đảo đề & In A4', desc: 'Trộn mã đề, xuất Word/PDF & bảng đáp án chéo', path: '/dao-de', icon: Shuffle },

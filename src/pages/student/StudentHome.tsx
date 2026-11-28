@@ -1,27 +1,11 @@
 import { useMemo, useState } from 'react';
-import {
-  ArrowRight,
-  Award,
-  CalendarClock,
-  CircleCheck,
-  ClipboardList,
-  Flame,
-  RotateCcw,
-  Target,
-  TrendingUp,
-} from 'lucide-react';
+import { ArrowRight, Award, CalendarClock, CircleCheck, ClipboardList, Flame, RotateCcw, Target, TrendingUp } from 'lucide-react';
 import { get, post, put } from '../../api';
 import { ErrorBox, fmtDateTime, fmtScore, go, Loading, scoreColor, useApp, useAsync } from '../../ui/kit';
-import {
-  buildUpcomingTests,
-  computeGoalPercent,
-  computeNextExamCountdown,
-  computeWeeklyTotal,
-  formatDeadlineInfo,
-  partitionStudentAssignments,
-} from '../../utils/studentHomeHelpers';
+import { buildUpcomingTests, computeGoalPercent, computeNextExamCountdown, computeWeeklyTotal, formatDeadlineInfo, partitionStudentAssignments } from '../../utils/studentHomeHelpers';
+import { MathSignature, RoleActionStrip } from '../../ui/RoleWorkspace';
 
-type GoalPlan = {
+type StudentGoalPlan = {
   target: number | null;
   forecast: { score: number; low: number; high: number; basis: number } | null;
   gainTopics: { topic: string; name: string; mastery: number; gain: number }[];
@@ -30,23 +14,29 @@ type GoalPlan = {
   dailyGoal: number;
 };
 
-const TARGET_OPTIONS = [5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10];
-const WEEKDAY = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+const BENTO_TARGET_OPTIONS = [5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10];
+const BENTO_WEEKDAY = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 
 export function StudentHome() {
   const { user, toast } = useApp();
   const { data, error, loading, reload } = useAsync(async () => {
     const [home, mistakes, goal] = await Promise.all([
       get<any>('/api/student/home'),
-      get<any>('/api/student/mistakes').catch(() => ({ mistakes: [], totalMistakes: 0, dueCount: 0, notedCount: 0, topWeakTopics: [] })),
-      get<GoalPlan>('/api/student/goal').catch(() => null),
+      get<any>('/api/student/mistakes').catch(() => ({
+        mistakes: [],
+        totalMistakes: 0,
+        dueCount: 0,
+        notedCount: 0,
+        topWeakTopics: [],
+      })),
+      get<StudentGoalPlan>('/api/student/goal').catch(() => null),
     ]);
     return { home, mistakes, goal };
   }, []);
 
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<'todo' | 'done'>('todo');
-  const [goalOverride, setGoalOverride] = useState<GoalPlan | null>(null);
+  const [goalOverride, setGoalOverride] = useState<StudentGoalPlan | null>(null);
 
   const greeting = useMemo(() => {
     const hour = new Date().getHours();
@@ -68,7 +58,7 @@ export function StudentHome() {
   const today = home.today ?? { questions: 0, correct: 0, goal: 10 };
   const streak = home.streak ?? 0;
   const goalPercent = computeGoalPercent(today.questions, today.goal);
-  const goal: GoalPlan | null = goalOverride ?? data.goal ?? null;
+  const goal: StudentGoalPlan | null = goalOverride ?? data.goal ?? null;
   const weeklyTotal = computeWeeklyTotal(goal?.week);
   const todoCount = open.length + (practiceInProgress ? 1 : 0);
   const feedback = home.teacherFeedback;
@@ -76,8 +66,8 @@ export function StudentHome() {
   const run = async (fn: () => Promise<{ id: number }>, failMsg: string) => {
     setBusy(true);
     try {
-      const a = await fn();
-      go(`/thi/${a.id}`);
+      const attempt = await fn();
+      go(`/thi/${attempt.id}`);
     } catch (e: any) {
       toast(e.message || failMsg);
       setBusy(false);
@@ -96,7 +86,7 @@ export function StudentHome() {
 
   const saveTarget = async (value: string) => {
     try {
-      const next = await put<GoalPlan>('/api/student/goal', { target: value === '' ? null : Number(value) });
+      const next = await put<StudentGoalPlan>('/api/student/goal', { target: value === '' ? null : Number(value) });
       setGoalOverride(next);
       toast(value === '' ? 'Đã bỏ mục tiêu điểm.' : `Đã đặt mục tiêu ${fmtScore(Number(value))} điểm.`);
     } catch (e: any) {
@@ -160,7 +150,8 @@ export function StudentHome() {
       {/* High-density 12-column Bento Workspace */}
       <div className="sh-bento-grid" data-testid="student-bento-grid">
         {/* Focus Strip Bento Cell */}
-        <section className="widget-card sh-bento-cell sh-bento-focus nx-spotlight" data-testid="bento-focus" aria-label="Việc ưu tiên ngay lúc này">
+        <section className="widget-card sh-bento-cell sh-bento-focus nx-spotlight se-signature-hero" data-testid="bento-focus" aria-label="Việc ưu tiên ngay lúc này">
+          <MathSignature />
           <div className="nx-spotlight-body">
             <span className="nx-spotlight-kicker">{spotlight.kicker}</span>
             <h2 className="nx-spotlight-title">{spotlight.title}</h2>
@@ -170,6 +161,8 @@ export function StudentHome() {
             {spotlight.cta} <ArrowRight size={15} aria-hidden="true" />
           </button>
         </section>
+
+        <RoleActionStrip role="student" />
 
         {/* 4 Compact KPI Bento Cells */}
         <div className="widget-card sh-bento-cell sh-bento-kpi" data-testid="bento-kpi-today">
@@ -230,8 +223,13 @@ export function StudentHome() {
           </section>
         )}
 
-        {/* Functional Bento Cell 1: Active Assignments */}
-        <section className="widget-card sh-bento-cell sh-bento-assignments" data-testid="bento-active-assignments" aria-label="Bài tập đang mở">
+        {/* Bento Cell 1: Active Assignments */}
+        <section
+          className="widget-card sh-bento-cell sh-bento-assignments"
+          data-testid="bento-active-assignments"
+          data-bento-cell="active-assignments"
+          aria-label="Active Assignments — Bài tập đang mở"
+        >
           <div className="sh-bento-head">
             <div className="sh-bento-title-wrap">
               <ClipboardList size={15} className="sh-bento-ico" aria-hidden="true" />
@@ -319,8 +317,13 @@ export function StudentHome() {
           )}
         </section>
 
-        {/* Functional Bento Cell 2: Learning Progress (Tall Right Cell) */}
-        <section className="widget-card sh-bento-cell sh-bento-progress" data-testid="bento-learning-progress" aria-label="Tiến độ học tập">
+        {/* Bento Cell 2: Learning Progress */}
+        <section
+          className="widget-card sh-bento-cell sh-bento-progress"
+          data-testid="bento-learning-progress"
+          data-bento-cell="learning-progress"
+          aria-label="Learning Progress — Tiến độ học tập"
+        >
           <div className="sh-bento-head">
             <div className="sh-bento-title-wrap">
               <TrendingUp size={15} className="sh-bento-ico" aria-hidden="true" />
@@ -333,7 +336,7 @@ export function StudentHome() {
               aria-label="Chọn mục tiêu điểm"
             >
               <option value="">Mục tiêu: Chưa đặt</option>
-              {TARGET_OPTIONS.map((v) => (
+              {BENTO_TARGET_OPTIONS.map((v) => (
                 <option key={v} value={v}>Mục tiêu {fmtScore(v)}</option>
               ))}
             </select>
@@ -366,7 +369,7 @@ export function StudentHome() {
               <div className="su-week sh-bento-week" aria-label="Số câu đã làm 7 ngày qua">
                 {goal.week.map((d) => {
                   const h = Math.min(1, d.questions / (goal.dailyGoal || 10));
-                  const wd = WEEKDAY[new Date(`${d.day}T12:00:00+07:00`).getDay()];
+                  const wd = BENTO_WEEKDAY[new Date(`${d.day}T12:00:00+07:00`).getDay()];
                   return (
                     <div key={d.day} className="su-week-day" title={`${d.day}: ${d.questions} câu`}>
                       <div className="su-week-bar">
@@ -415,8 +418,13 @@ export function StudentHome() {
           </div>
         </section>
 
-        {/* Functional Bento Cell 3: Upcoming Tests */}
-        <section className="widget-card sh-bento-cell sh-bento-tests" data-testid="bento-upcoming-tests" aria-label="Bài kiểm tra sắp tới">
+        {/* Bento Cell 3: Upcoming Tests */}
+        <section
+          className="widget-card sh-bento-cell sh-bento-tests"
+          data-testid="bento-upcoming-tests"
+          data-bento-cell="upcoming-tests"
+          aria-label="Upcoming Tests — Lịch kiểm tra sắp tới"
+        >
           <div className="sh-bento-head">
             <div className="sh-bento-title-wrap">
               <CalendarClock size={15} className="sh-bento-ico" aria-hidden="true" />
