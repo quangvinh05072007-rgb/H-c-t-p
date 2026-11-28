@@ -1,5 +1,5 @@
 import { FormEvent, useState } from 'react';
-import { Download } from 'lucide-react';
+import { ArrowLeft, Download } from 'lucide-react';
 import { api, download, get, post } from '../../api';
 import { Bar, ErrorBox, fmtDateTime, fmtScore, Loading, pct, useApp, useAsync } from '../../ui/kit';
 
@@ -81,11 +81,10 @@ export function PeriodicReports({ classId }: { classId?: number }) {
     <div className="su-page">
       <header className="nx-header">
         <div className="nx-header-main">
-          {classId ? (
-            <h2 style={{ margin: 0, fontSize: 19, fontWeight: 700 }}>Báo cáo định kỳ của lớp</h2>
-          ) : (
-            <h1>Báo cáo định kỳ</h1>
-          )}
+          <a className="su-link" href={classId ? `#/lop/${classId}/ket-qua` : '#/lop-hoc'}>
+            <ArrowLeft size={14} aria-hidden="true" /> {classId ? 'Kết quả lớp' : 'Lớp học'}
+          </a>
+          <h1>{classId ? 'Báo cáo định kỳ của lớp' : 'Báo cáo định kỳ'}</h1>
           <p className="nx-header-sub">
             Theo dõi mức tham gia và điểm trung bình {classId ? 'lớp đang mở' : 'các lớp phụ trách'}, đối chiếu trực tiếp với kỳ trước.
           </p>

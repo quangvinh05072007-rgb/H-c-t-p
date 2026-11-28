@@ -63,7 +63,7 @@ export function ClassroomHeaderAndTabs({
   const switchableClasses = role === 'student' ? allClasses.filter(c => c.enrolled) : allClasses;
   const mainTab = activeTab === 'assignments' ? 'quizzes' : activeTab;
   const tabs: { key: ClassroomTab; label: string; count?: number }[] = role === 'student'
-    ? [{ key: 'quizzes', label: 'Bài được giao', count: (counts.openQuizzes ?? 0) + (counts.openHomework ?? 0) }, { key: 'grades', label: 'Kết quả' }]
+    ? [{ key: 'quizzes', label: 'Bài giao', count: (counts.openQuizzes ?? 0) + (counts.openHomework ?? 0) }, { key: 'grades', label: 'Kết quả' }]
     : [{ key: 'overview', label: 'Tổng quan' }, { key: 'quizzes', label: 'Bài giao', count: (counts.openQuizzes ?? 0) + (counts.openHomework ?? 0) }, { key: 'people', label: 'Học sinh' }, { key: 'grades', label: 'Kết quả', count: counts.appeals }];
   return (
     <div className="cls-header-shell cc-header">
@@ -72,7 +72,7 @@ export function ClassroomHeaderAndTabs({
         <a href="#/" className="cc-brand" aria-label="SmartExam trang chủ"><AzotaLogo size={26} /><span>SmartExam</span></a>
         <div className="cc-identity">
           <h1 title={`${cls.subject || 'Toán'} ${cls.name}`}>{cls.subject || 'Toán'} {cls.name}</h1>
-          <span>{role === 'student' ? cls.teacher || 'Giáo viên bộ môn' : `${cls.students} học sinh`}</span>
+          <span>{role === 'student' ? cls.teacher || 'Giáo viên bộ môn' : `${counts.members ?? cls.students ?? 0} học sinh`}</span>
         </div>
         <div className="cc-actions">
           {role !== 'student' && cls.code && <button type="button" className="cc-code" onClick={onCopyCode} title="Sao chép mã lớp"><Copy size={13} /><span>{cls.code}</span></button>}

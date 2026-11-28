@@ -52,7 +52,6 @@ export const Bank = lazyNamed(() => import('./pages/teacher/Bank'), 'Bank');
 export const BankCoverage = lazyNamed(() => import('./pages/teacher/BankInsights'), 'BankCoverage');
 export const BankQuality = lazyNamed(() => import('./pages/teacher/BankInsights'), 'BankQuality');
 export const VariantShuffler = lazyNamed(() => import('./pages/teacher/VariantShuffler'), 'VariantShuffler');
-export const OmrPage = lazyNamed(() => import('./pages/teacher/OmrPage'), 'OmrPage');
 export const Classes = lazyNamed(() => import('./pages/teacher/Classes'), 'Classes');
 export const ClassWorkspace = lazyNamed(() => import('./pages/teacher/ClassWorkspace'), 'ClassWorkspace');
 export const Report = lazyNamed(() => import('./pages/teacher/Report'), 'Report');
@@ -153,7 +152,6 @@ export function buildRoutes(role: User['role'], logout: () => void): RouteEntry[
   return [
     ['/', () => <TeacherHome />],
     ['/dao-de', () => <VariantShuffler />],
-    ['/cham-phieu', () => <OmrPage />],
     ['/tron-de', () => <VariantShuffler />],
     ['/thu-vien', () => <Exams />],
     ['/kho-de', () => <Exams />],
@@ -165,6 +163,7 @@ export function buildRoutes(role: User['role'], logout: () => void): RouteEntry[
     ['/de-thi/:id', ([id]) => <ExamDetail key={id} id={Number(id)} />],
     ['/bai-giao', () => <Classes />],
     ['/khieu-nai', () => <Classes />],
+    ['/bao-cao/lop/:id', ([id]) => <PeriodicReports key={id} classId={Number(id)} />],
     ['/bao-cao', () => <PeriodicReports />],
     ['/lop', () => <Classes />],
     ['/lop-hoc', () => <Classes />],
@@ -217,7 +216,6 @@ export function getSearchItems(role: User['role']) {
     { title: 'Kho đề & Ra bài', desc: 'Tham khảo đề có sẵn, giao lớp & quản lý đề của tôi', path: '/thu-vien', icon: FolderOpen },
     { title: 'Soạn đề mới', desc: 'Ghép đề từ ngân hàng câu hỏi trong Xưởng A4', path: '/ra-de', icon: FilePlus2 },
     { title: 'Đảo đề & In A4', desc: 'Trộn mã đề, xuất Word/PDF & bảng đáp án chéo', path: '/dao-de', icon: Shuffle },
-    { title: 'Chấm phiếu tô OMR', desc: 'In phiếu A4 & quét chấm phiếu tự động', path: '/cham-phieu', icon: ClipboardList },
     { title: 'Báo cáo định kỳ', desc: 'Thống kê tiến độ & kết quả các lớp phụ trách', path: '/bao-cao', icon: LineChart },
     { title: 'Hồ sơ & Tài khoản', desc: 'Thông tin giảng viên, mật khẩu & giao diện', path: '/tai-khoan', icon: UserIcon },
   ];

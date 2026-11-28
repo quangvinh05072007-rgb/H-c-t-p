@@ -35,7 +35,6 @@ export type Meta = {
   errorTypes: Record<string, { label: string; hint: string; action: string }>;
   types: Record<string, string>;
   mathVerifyAvailable?: boolean;
-  omrAvailable?: boolean;
   lanIps: string[];
 };
 export type EnrolledClass = { id: number; name: string; grade: number; code?: string | null; teacher_name?: string | null };
