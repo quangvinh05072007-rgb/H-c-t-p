@@ -213,8 +213,8 @@ export function registerExamAndOmrRoutes(ctx) {
   });
 
   route('POST', '/api/exams/:id/official', ADMIN, ({ user, params, body, ip }) => {
-    const e = db.get('SELECT id, school_id, created_by, visibility, superseded_by FROM exams WHERE id = ?', params.id);
-    if (!e || e.school_id !== user.school_id) fail(404, 'Không tìm thấy đề.');
+    const e = db.get('SELECT id, school_id, created_by, visibility, superseded_by, trashed_at FROM exams WHERE id = ?', params.id);
+    if (!e || e.school_id !== user.school_id || e.trashed_at) fail(404, 'Không tìm thấy đề.');
     const on = Boolean(body.official ?? body.publicPractice);
     db.run("UPDATE exams SET official = ?, visibility = CASE WHEN ? = 1 THEN 'school' ELSE visibility END WHERE id = ?", on ? 1 : 0, on ? 1 : 0, e.id);
     audit(user, 'exam_official', `#${e.id} → ${on ? 'mở tự luyện' : 'ẩn tự luyện'}`, ip, { target: `exam:${e.id}` });
@@ -222,8 +222,8 @@ export function registerExamAndOmrRoutes(ctx) {
   });
 
   route('PUT', '/api/exams/:id/meta', STAFF, ({ user, params, body, ip }) => {
-    const e = db.get('SELECT id, school_id, created_by, title FROM exams WHERE id = ?', params.id);
-    if (!e || e.school_id !== user.school_id) fail(404, 'Không tìm thấy đề.');
+    const e = db.get('SELECT id, school_id, created_by, title, trashed_at FROM exams WHERE id = ?', params.id);
+    if (!e || e.school_id !== user.school_id || e.trashed_at) fail(404, 'Không tìm thấy đề.');
     if (user.role !== 'admin' && e.created_by !== user.id) deny(user, 'exam_meta', `exam:${e.id}`, 'Chỉ tác giả đề hoặc quản trị nội dung mới sửa thông tin đề.', ip);
     const { value, errors } = cleanExamMeta(body ?? {});
     if (errors.length) fail(400, errors.join(' '));
@@ -247,6 +247,48 @@ export function registerExamAndOmrRoutes(ctx) {
     const d = db.get('SELECT * FROM documents WHERE id = ? AND school_id = ?', params.id, user.school_id);
     if (!d || (user.role !== 'admin' && d.uploaded_by !== user.id)) fail(404, 'Không tìm thấy file đề gốc.');
     return { __file: { name: d.name, type: d.mime, data: Buffer.from(d.data) } };
+  });
+
+  // Only unused private exams may enter the trash; retain all data and links.
+  route('POST', '/api/exams/:id/trash', STAFF, ({ user, params, ip }) => {
+    const e = visibleExam(user, params.id);
+    if (e.created_by !== user.id || e.official || e.visibility !== 'private' || examLocked(e)) fail(409, 'Chỉ chuyển đề riêng chưa sử dụng của mình vào thùng rác.');
+    db.run('UPDATE exams SET trashed_at = ? WHERE id = ?', now(), e.id);
+    audit(user, 'exam_trash', `#${e.id}`, ip);
+    return { ok: true };
+  });
+  route('POST', '/api/exams/:id/restore', STAFF, ({ user, params, ip }) => {
+    const e = db.get('SELECT id FROM exams WHERE id = ? AND school_id = ? AND created_by = ? AND trashed_at IS NOT NULL', params.id, user.school_id, user.id);
+    if (!e) fail(404, 'Không tìm thấy đề trong thùng rác.');
+    db.run('UPDATE exams SET trashed_at = NULL WHERE id = ?', e.id);
+    audit(user, 'exam_restore', `#${e.id}`, ip);
+    return { ok: true };
+  });
+  route('GET', '/api/teacher/exam-trash', STAFF, ({ user }) => ({
+    exams: db.all('SELECT id, title, trashed_at FROM exams WHERE school_id = ? AND created_by = ? AND trashed_at IS NOT NULL ORDER BY trashed_at DESC', user.school_id, user.id),
+  }));
+  const draftKey = (raw) => {
+    const key = String(raw ?? '');
+    if (!/^(word|bank|bank-\d+)$/.test(key)) fail(400, 'Mã bản nháp không hợp lệ.');
+    return key;
+  };
+  route('GET', '/api/teacher/exam-drafts/:key', STAFF, ({ user, params }) => {
+    const row = db.get('SELECT body_json, updated_at FROM teacher_exam_drafts WHERE user_id = ? AND draft_key = ?', user.id, draftKey(params.key));
+    return { draft: row ? JSON.parse(row.body_json) : null, updatedAt: row?.updated_at ?? null };
+  });
+  route('PUT', '/api/teacher/exam-drafts/:key', STAFF, ({ user, params, body }) => {
+    const key = draftKey(params.key);
+    if (!body || typeof body !== 'object' || Array.isArray(body)) fail(400, 'Bản nháp không hợp lệ.');
+    const json = JSON.stringify(body);
+    if (Buffer.byteLength(json) > 1024 * 1024) fail(413, 'Bản nháp vượt quá 1 MB.');
+    if (!db.get('SELECT 1 n FROM teacher_exam_drafts WHERE user_id = ? AND draft_key = ?', user.id, key) &&
+        db.get('SELECT COUNT(*) n FROM teacher_exam_drafts WHERE user_id = ?', user.id).n >= 50) fail(409, 'Tối đa 50 bản nháp.');
+    db.run('INSERT INTO teacher_exam_drafts (user_id, draft_key, body_json, updated_at) VALUES (?,?,?,?) ON CONFLICT(user_id,draft_key) DO UPDATE SET body_json=excluded.body_json, updated_at=excluded.updated_at', user.id, key, json, now());
+    return { ok: true };
+  });
+  route('DELETE', '/api/teacher/exam-drafts/:key', STAFF, ({ user, params }) => {
+    db.run('DELETE FROM teacher_exam_drafts WHERE user_id = ? AND draft_key = ?', user.id, draftKey(params.key));
+    return { ok: true };
   });
 
   // Thư mục riêng của giáo viên
@@ -295,8 +337,8 @@ export function registerExamAndOmrRoutes(ctx) {
   });
 
   route('PUT', '/api/exams/:id/category', STAFF, ({ user, params, body, ip }) => {
-    const e = db.get('SELECT id, school_id, created_by, title FROM exams WHERE id = ?', params.id);
-    if (!e || e.school_id !== user.school_id) fail(404, 'Không tìm thấy đề.');
+    const e = db.get('SELECT id, school_id, created_by, title, trashed_at FROM exams WHERE id = ?', params.id);
+    if (!e || e.school_id !== user.school_id || e.trashed_at) fail(404, 'Không tìm thấy đề.');
     if (user.role !== 'admin' && e.created_by !== user.id) deny(user, 'exam_edit', `exam:${e.id}`, 'Chỉ tác giả đề hoặc quản trị nội dung mới đổi được loại đề.', ip);
     const category = cleanCategory(body.category);
     if (body.category && !category) fail(400, 'Loại đề không hợp lệ.');
@@ -307,7 +349,7 @@ export function registerExamAndOmrRoutes(ctx) {
 
   route('PUT', '/api/exams/:id', STAFF, ({ user, params, body, ip }) => {
     const e = db.get('SELECT * FROM exams WHERE id = ?', params.id);
-    if (!e || e.school_id !== user.school_id) fail(404, 'Không tìm thấy đề.');
+    if (!e || e.school_id !== user.school_id || e.trashed_at) fail(404, 'Không tìm thấy đề.');
     if (user.role !== 'admin' && e.created_by !== user.id) deny(user, 'exam_edit', `exam:${e.id}`, 'Chỉ tác giả đề hoặc quản trị nội dung mới chỉnh sửa được đề này.', ip);
     const items = Array.isArray(body.items) ? body.items : [];
     if (!items.length) fail(400, 'Đề chưa có câu nào.');
@@ -370,7 +412,7 @@ export function registerExamAndOmrRoutes(ctx) {
          (SELECT AVG(stars) FROM exam_ratings r WHERE r.exam_id = e.id) stars,
          (SELECT COUNT(*) FROM exam_ratings r WHERE r.exam_id = e.id) rated
        FROM exams e JOIN users u ON u.id = e.created_by
-       WHERE e.school_id = ? AND e.superseded_by IS NULL AND (? = 1 OR e.visibility != 'private' OR e.created_by = ?) ORDER BY e.created_at DESC`,
+       WHERE e.school_id = ? AND e.superseded_by IS NULL AND e.trashed_at IS NULL AND (? = 1 OR e.visibility != 'private' OR e.created_by = ?) ORDER BY e.created_at DESC`,
       user.school_id,
       user.role === 'admin' ? 1 : 0,
       user.id,
@@ -415,7 +457,7 @@ export function registerExamAndOmrRoutes(ctx) {
 
   route('POST', '/api/exams/:id/share', STAFF, ({ user, params, body, ip }) => {
     const e = db.get('SELECT * FROM exams WHERE id = ?', params.id);
-    if (!e || e.school_id !== user.school_id) fail(404, 'Không tìm thấy đề.');
+    if (!e || e.school_id !== user.school_id || e.trashed_at) fail(404, 'Không tìm thấy đề.');
     const target = `exam:${e.id}`;
     if (user.role !== 'admin' && e.created_by !== user.id) deny(user, 'exam_share', target, 'Chỉ tác giả đề hoặc quản trị nội dung mới đổi phạm vi chia sẻ.', ip);
     const visibility = body.visibility === 'school' ? 'school' : 'private';
@@ -644,7 +686,7 @@ export function registerExamAndOmrRoutes(ctx) {
   // ---- sửa đáp án của đề đã giao + chấm lại ----
   route('POST', '/api/exams/:id/fix-answer', STAFF, ({ user, params, body, ip }) => {
     const e = db.get('SELECT * FROM exams WHERE id = ?', params.id);
-    if (!e || e.school_id !== user.school_id) fail(404, 'Không tìm thấy đề.');
+    if (!e || e.school_id !== user.school_id || e.trashed_at) fail(404, 'Không tìm thấy đề.');
     const target = `exam:${e.id}`;
     if (user.role !== 'admin' && e.created_by !== user.id) deny(user, 'exam_answer_fix', target, 'Chỉ tác giả đề hoặc quản trị nội dung mới sửa đáp án đề đã giao.', ip);
     const qid = Number(body.qid);
