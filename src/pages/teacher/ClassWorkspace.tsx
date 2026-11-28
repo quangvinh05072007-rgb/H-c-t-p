@@ -31,7 +31,8 @@ import type { ClassroomSummary, ClassroomTab, TeacherClassPayload } from '../cla
 type LegacyTab = ClassroomTab | 'students' | 'work' | 'results' | 'settings';
 
 function normalizeTab(tab?: LegacyTab): ClassroomTab {
-  if (!tab || tab === 'students') return 'overview';
+  if (!tab) return 'overview';
+  if (tab === 'students') return 'people';
   if (tab === 'work') return 'quizzes';
   if (tab === 'results') return 'grades';
   if (tab === 'settings') return 'info';
@@ -55,7 +56,7 @@ export function ClassWorkspace({
 
   const initialView = query.get('view');
   const [resultTab, setResultTab] = useState<string>(
-    initialView && ['scores', 'analysis', 'period', 'appeals'].includes(initialView) ? initialView : 'scores',
+    initialView && ['scores', 'analysis', 'support', 'period', 'appeals'].includes(initialView) ? initialView : 'scores',
   );
 
   useEffect(() => {
@@ -64,7 +65,7 @@ export function ClassWorkspace({
 
   useEffect(() => {
     const v = query.get('view');
-    if (v && ['scores', 'analysis', 'period', 'appeals'].includes(v)) {
+    if (v && ['scores', 'analysis', 'support', 'period', 'appeals'].includes(v)) {
       setResultTab(v);
     }
   }, [query]);
@@ -228,36 +229,92 @@ export function ClassWorkspace({
           appeals: data?.appealsCount ?? 0,
         }}
         primaryAction={{
-          label: 'Giao đề cho lớp',
+          label: 'Giao đề',
           onClick: () => go(`/thu-vien?classId=${id}`),
         }}
       />
 
-      {/* OVERVIEW TAB (Synchronized 1 Main Workspace + 1 Smart Rail) */}
       {activeTab === 'overview' && (
-        <div className="cls-overview-grid">
-          <div className="cls-overview-main">
-            {/* Số liệu gọn trên một dòng */}
-            <div className="su-stats" aria-label="Số liệu lớp">
-              <span className="su-stat">Sĩ số <b>{students.length}</b></span>
-              <span className={`su-stat ${stats.openAll.length ? 'is-warn' : ''}`}>Bài đang mở <b>{stats.openAll.length}</b></span>
-              <span className="su-stat">Tỉ lệ nộp <b>{stats.submitRate !== null ? `${stats.submitRate}%` : '—'}</b></span>
-              <span className="su-stat">
-                Điểm TB{' '}
-                <b style={{ color: stats.avgClassScore !== null ? scoreColor(stats.avgClassScore) : undefined }}>
-                  {stats.avgClassScore !== null ? fmtScore(stats.avgClassScore) : '—'}
-                </b>
-              </span>
-              {(data?.appealsCount ?? 0) > 0 && (
-                <button type="button" className="su-stat is-warn" style={{ cursor: 'pointer' }} onClick={() => { setResultTab('appeals'); setActiveTab('grades'); }}>
-                  Khiếu nại <b>{data?.appealsCount}</b>
-                </button>
-              )}
-              {weakGroups.length > 0 && <span className="su-stat is-warn">Chuyên đề yếu <b>{weakGroups.length}</b></span>}
-              {overdueStudents.length > 0 && <span className="su-stat is-warn">Quá hạn ôn <b>{overdueStudents.length}</b> em</span>}
+        <div className="cc-overview">
+          <div className="cc-metrics" aria-label="Số liệu lớp">
+            <button type="button" onClick={() => setActiveTab('people')}><strong>{students.length}</strong><span>Học sinh</span></button>
+            <button type="button" onClick={() => setActiveTab('quizzes')}><strong>{stats.openAll.length}</strong><span>Bài đang mở</span></button>
+            <button type="button" onClick={() => { setResultTab('scores'); setActiveTab('grades'); }}><strong>{assignments.reduce((sum, a) => sum + Number(a.submitted || 0), 0)}</strong><span>Lượt nộp bài</span></button>
+            <button type="button" onClick={() => { setResultTab('scores'); setActiveTab('grades'); }}><strong>{stats.avgClassScore === null ? '—' : fmtScore(stats.avgClassScore)}</strong><span>TB các bài đã chấm</span></button>
+          </div>
+          <section className="cc-section">
+            <div className="cc-section-head"><h2>Bài giao gần đây</h2><button type="button" className="cls-text-link" onClick={() => setActiveTab('quizzes')}>Xem tất cả <ArrowRight size={14} /></button></div>
+            {!assignments.length ? <div className="cc-empty">Chưa có bài giao. <a href={`#/thu-vien?classId=${id}`}>Giao đề đầu tiên</a></div> :
+              [...assignments].sort((a,b) => Number(stats.openAll.some(x => x.id === b.id)) - Number(stats.openAll.some(x => x.id === a.id)) || b.id - a.id).slice(0, 5).map(a => (
+              <div className="cc-assignment-row" key={a.id}>
+                <div className="cc-assignment-name"><strong>{a.title}</strong><small>{a.mode === 'exam' ? 'Kiểm tra' : 'Bài tập'} · {formatDeadlineShort(a.close_at).label}</small></div>
+                <span className="cc-submissions">{a.submitted ?? 0} đã nộp</span>
+                <span className="cc-average">{a.avg == null ? '—' : fmtScore(a.avg)}</span>
+                <a className="cls-text-link" href={`#/lop/${id}/ket-qua/${a.id}`}>Kết quả <ArrowRight size={14} /></a>
+              </div>))}
+          </section>
+          <section className="cc-section">
+            <div className="cc-section-head"><h2>Cần theo dõi</h2></div>
+            <button className="cc-follow-row" type="button" onClick={() => { setResultTab('support'); setActiveTab('grades'); }}><span>Chuyên đề cần củng cố</span><strong>{weakGroups.length}</strong><ArrowRight size={15} /></button>
+            <button className="cc-follow-row" type="button" onClick={() => { setResultTab('support'); setActiveTab('grades'); }}><span>Học sinh đến hạn hoặc quá hạn ôn</span><strong>{overdueStudents.length}</strong><ArrowRight size={15} /></button>
+            <button className="cc-follow-row" type="button" onClick={() => { setResultTab('appeals'); setActiveTab('grades'); }}><span>Khiếu nại cần xử lý</span><strong>{data?.appealsCount ?? 0}</strong><ArrowRight size={15} /></button>
+          </section>
+        </div>
+      )}
+
+      {/* MODULES TAB (Full Teacher CRUD) */}
+      {activeTab === 'modules' && (
+        <ModuleTimeline
+          classId={id}
+          role={user.role}
+          modules={modules}
+          assignments={assignments}
+          onReload={reload}
+        />
+      )}
+
+      {(activeTab === 'quizzes' || activeTab === 'assignments') && (
+        <AssessmentTab key={`${id}-${activeTab}`} mode="all" initialType={activeTab === 'assignments' ? 'homework' : 'all'} role={user.role}
+          classId={id} totalStudents={students.length} assignments={assignments} modules={modules} />
+      )}
+
+      {/* GRADES & ANALYTICS TAB */}
+      {activeTab === 'grades' &&
+        (assignmentId ? (
+          <Report id={assignmentId} classId={id} />
+        ) : (
+          <div className="cls-grades-wrap">
+            <div className="cls-modules-toolbar">
+              <div className="cls-segmented" role="group" aria-label="Loại thống kê điểm">
+                {[
+                  ['scores', 'Bảng điểm'],
+                  ['analysis', 'Năng lực'],
+                  ['support', 'Hỗ trợ học sinh'],
+                  ['period', 'Báo cáo định kỳ'],
+                  ['appeals', `Khiếu nại${(data?.appealsCount ?? 0) > 0 ? ` (${data?.appealsCount})` : ''}`],
+                ].map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className={resultTab === value ? 'is-active' : ''}
+                    aria-pressed={resultTab === value}
+                    onClick={() => setResultTab(value)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            {/* Weak Topics & Action Recommendations */}
+            <div className="cls-surface-card">
+              {resultTab === 'scores' && <Assignments classId={id} />}
+              {resultTab === 'analysis' && (
+                <div className="stack" style={{ gap: 20 }}>
+                  <ClassHeatmapPanel classId={id} onAssigned={reload} />
+                  <ClassView id={id} embedded />
+                </div>
+              )}
+              {resultTab === 'support' && <div className="cc-support">            {/* Weak Topics & Action Recommendations */}
             {(weakGroups.length > 0 || (data?.actions?.length ?? 0) > 0) && (
               <section className="cls-surface-card">
                 <div className="cls-card-head">
@@ -452,201 +509,7 @@ export function ClassWorkspace({
               )}
             </section>
 
-            {/* Recent / Active Assignments Summary */}
-            <section className="cls-surface-card">
-              <div className="cls-card-head">
-                <h2>Bài kiểm tra & Bài tập gần đây</h2>
-                <button type="button" className="cls-text-link" onClick={() => setActiveTab('quizzes')}>
-                  Quản lý bài giao <ArrowRight size={14} />
-                </button>
-              </div>
-
-              {assignments.length === 0 ? (
-                <div className="cls-muted-text">
-                  Chưa có bài kiểm tra hoặc bài tập nào được giao cho lớp {cls.name}.
-                </div>
-              ) : (
-                <div className="cls-todo-list">
-                  {assignments.slice(0, 5).map((a) => {
-                    const dl = formatDeadlineShort(a.close_at);
-                    const isOpen = a.open_at <= Date.now() && a.close_at >= Date.now();
-                    return (
-                      <div key={a.id} className="cls-todo-row">
-                        <div className="cls-todo-left">
-                          <div className="cls-todo-title">{a.title}</div>
-                          <div className="cls-todo-meta">
-                            <span>{a.mode === 'exam' ? 'Kiểm tra' : 'Bài tập'}</span>
-                            <span aria-hidden="true">·</span>
-                            <span className="tabular-nums">
-                              {a.submitted ?? 0}/{students.length} đã nộp
-                            </span>
-                            <span aria-hidden="true">·</span>
-                            <span className={dl.urgent ? 'cls-text-warn' : ''}>{dl.label}</span>
-                          </div>
-                        </div>
-
-                        <div className="cls-todo-right">
-                          <span className={`cls-status-tag ${isOpen ? 'is-good' : 'is-muted'}`}>
-                            {isOpen ? 'Đang mở' : 'Đã đóng'}
-                          </span>
-                          {a.avg !== null && a.avg !== undefined && (
-                            <strong className="cls-score-inline tabular-nums">{fmtScore(a.avg)} đ</strong>
-                          )}
-                          <a className="cls-btn cls-btn-sm cls-btn-ghost" href={`#/lop/${id}/ket-qua/${a.id}`}>
-                            Báo cáo
-                          </a>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-          </div>
-
-          {/* Right Context Rail (Overview only) */}
-          <aside className="cls-overview-rail" aria-label="Thông tin nhanh lớp học">
-            <section className="cls-surface-card">
-              <div className="cls-card-head">
-                <h3>Mã tham gia lớp</h3>
-              </div>
-              <div className="cls-code-copy-box" style={{ margin: 0 }}>
-                <code>{cls.code}</code>
-                <button type="button" className="cls-btn cls-btn-sm cls-btn-ghost" onClick={copyClassCode}>
-                  <Copy size={14} /> Sao chép
-                </button>
-              </div>
-              <p className="cls-muted-text" style={{ marginTop: 10, marginBottom: 0 }}>
-                Gửi mã này để học sinh tự tham gia vào lớp {cls.name}.
-              </p>
-            </section>
-
-            <section className="cls-surface-card">
-              <div className="cls-card-head">
-                <h3>Hạn nộp đang mở</h3>
-                <button type="button" className="cls-text-link" onClick={() => setActiveTab('quizzes')}>
-                  Xem hết
-                </button>
-              </div>
-              {stats.openAll.length === 0 ? (
-                <div className="cls-muted-text">Hiện không có bài nào đang trong thời gian mở.</div>
-              ) : (
-                <div className="cls-rail-ann-list">
-                  {stats.openAll.slice(0, 4).map((a) => (
-                    <div key={a.id} className="cls-rail-ann-item">
-                      <strong>{a.title}</strong>
-                      <small className="tabular-nums">
-                        Đóng {fmtDateTime(a.close_at)} · {a.submitted ?? 0}/{students.length} bài
-                      </small>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-
-            <section className="cls-surface-card">
-              <div className="cls-card-head">
-                <h3>Truy cập nhanh</h3>
-              </div>
-              <div className="stack" style={{ gap: 8 }}>
-                <a className="cls-btn cls-btn-ghost" href={`#/thu-vien?classId=${id}`} style={{ justifyContent: 'flex-start' }}>
-                  <ClipboardCheck size={15} /> Giao đề từ Kho đề
-                </a>
-                <button
-                  type="button"
-                  className="cls-btn cls-btn-ghost"
-                  style={{ justifyContent: 'flex-start' }}
-                  onClick={() => {
-                    setResultTab('analysis');
-                    setActiveTab('grades');
-                  }}
-                >
-                  <BarChart3 size={15} /> Phân tích năng lực lớp
-                </button>
-                <button
-                  type="button"
-                  className="cls-btn cls-btn-ghost"
-                  style={{ justifyContent: 'flex-start' }}
-                  onClick={() => setActiveTab('announcements')}
-                >
-                  <Plus size={15} /> Đăng thông báo mới
-                </button>
-              </div>
-            </section>
-          </aside>
-        </div>
-      )}
-
-      {/* MODULES TAB (Full Teacher CRUD) */}
-      {activeTab === 'modules' && (
-        <ModuleTimeline
-          classId={id}
-          role={user.role}
-          modules={modules}
-          assignments={assignments}
-          onReload={reload}
-        />
-      )}
-
-      {/* QUIZZES TAB */}
-      {activeTab === 'quizzes' && (
-        <AssessmentTab
-          mode="exam"
-          role={user.role}
-          classId={id}
-          totalStudents={students.length}
-          assignments={assignments}
-          modules={modules}
-        />
-      )}
-
-      {/* HOMEWORK TAB */}
-      {activeTab === 'assignments' && (
-        <AssessmentTab
-          mode="homework"
-          role={user.role}
-          classId={id}
-          totalStudents={students.length}
-          assignments={assignments}
-          modules={modules}
-        />
-      )}
-
-      {/* GRADES & ANALYTICS TAB */}
-      {activeTab === 'grades' &&
-        (assignmentId ? (
-          <Report id={assignmentId} classId={id} />
-        ) : (
-          <div className="cls-grades-wrap">
-            <div className="cls-modules-toolbar">
-              <div className="cls-segmented" role="group" aria-label="Loại thống kê điểm">
-                {[
-                  ['scores', 'Bảng điểm'],
-                  ['analysis', 'Phân tích (Heatmap)'],
-                  ['period', 'Báo cáo định kỳ'],
-                  ['appeals', `Khiếu nại${(data?.appealsCount ?? 0) > 0 ? ` (${data?.appealsCount})` : ''}`],
-                ].map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    className={resultTab === value ? 'is-active' : ''}
-                    aria-pressed={resultTab === value}
-                    onClick={() => setResultTab(value)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="cls-surface-card">
-              {resultTab === 'scores' && <Assignments classId={id} />}
-              {resultTab === 'analysis' && (
-                <div className="stack" style={{ gap: 20 }}>
-                  <ClassHeatmapPanel classId={id} onAssigned={reload} />
-                  <ClassView id={id} embedded />
-                </div>
-              )}
+</div>}
               {resultTab === 'period' && <PeriodicReports classId={id} />}
               {resultTab === 'appeals' && <Appeals classId={id} />}
             </div>

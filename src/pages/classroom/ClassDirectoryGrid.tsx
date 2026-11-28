@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  ClipboardCheck,
   ArrowRight,
   BookOpen,
   Calendar,
@@ -387,7 +388,7 @@ export function ClassDirectoryGrid({
                   </div>
                   <div className="cls-class-card-top-meta">
                     <span className="cls-grade-text">
-                      {theme.label} · {c.academicYear || '2026–2027'}
+                      {theme.label} · {c.academicYear || 'Chưa có năm học'}
                     </span>
                     {c.enrolled && (
                       <span className="cls-status-tag is-primary">
@@ -642,9 +643,9 @@ function StudentClassCard({ c, busy, onOpen }: { c: ClassroomSummary; busy: bool
   const pending = c.pending_count ?? 0;
   const next = c.nextUrgent ?? null;
   const dl = next ? formatDeadlineShort(next.closeAt) : c.next_deadline ? formatDeadlineShort(c.next_deadline) : null;
-  const total = c.totalTasks ?? c.total_assignments ?? 0;
-  const done = c.doneTasks ?? c.done_count ?? 0;
-  const pct = Math.max(0, Math.min(100, Math.round(c.progressPct ?? (total ? (done / total) * 100 : 0))));
+  const total = c.total_assignments ?? c.assignment_count ?? 0;
+  const done = c.done_count ?? c.completed_assignments ?? 0;
+  const pct = Math.max(0, Math.min(100, Math.round(total ? (done / total) * 100 : 0)));
 
   return (
     <button
@@ -680,7 +681,7 @@ function StudentClassCard({ c, busy, onOpen }: { c: ClassroomSummary; busy: bool
       <div className="sc2-progress">
         <div className="sc2-progress-row">
           <span className="sc2-progress-label">
-            {total ? `Hoàn thành ${done}/${total} việc` : 'Chưa có bài giao'}
+            {total ? `Đã nộp ${done}/${total} bài` : 'Chưa có bài giao'}
           </span>
           {total > 0 && <strong className="tabular-nums">{pct}%</strong>}
         </div>
@@ -706,7 +707,7 @@ function StudentClassCard({ c, busy, onOpen }: { c: ClassroomSummary; busy: bool
         </span>
         <span className="sc2-dot" aria-hidden="true">·</span>
         <span className="tabular-nums">
-          <Layers size={13} aria-hidden="true" /> {c.module_count ?? 0} học phần
+          <ClipboardCheck size={13} aria-hidden="true" /> {total} bài giao
         </span>
         <span className="sc2-go">
           Vào lớp <ArrowRight size={14} aria-hidden="true" />

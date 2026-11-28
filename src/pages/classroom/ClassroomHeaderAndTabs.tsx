@@ -1,21 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  ArrowLeft,
-  BarChart3,
-  Bell,
-  BookOpen,
-  BookOpenCheck,
-  ChevronDown,
-  ClipboardCheck,
-  Copy,
-  Info,
-  Layers,
-  LayoutDashboard,
-  LogOut,
-  MoreHorizontal,
-  Plus,
-  Users,
-} from 'lucide-react';
+import { ArrowLeft, Bell, Copy, Info, Layers, LogOut, MoreHorizontal, Plus, Users } from 'lucide-react';
+import { AzotaLogo } from '../../ui/kit';
+import '../../classroom-compact.css';
 import type { ClassInfo, ClassroomSummary, ClassroomTab } from './types';
 
 interface ClassroomHeaderAndTabsProps {
@@ -55,19 +41,15 @@ export function ClassroomHeaderAndTabs({
   counts = {},
   primaryAction,
 }: ClassroomHeaderAndTabsProps) {
-  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
-  const moreRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
-      if (moreRef.current && !moreRef.current.contains(e.target as Node)) setMoreMenuOpen(false);
       if (headerRef.current && !headerRef.current.contains(e.target as Node)) setHeaderMenuOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setMoreMenuOpen(false);
         setHeaderMenuOpen(false);
       }
     };
@@ -78,57 +60,24 @@ export function ClassroomHeaderAndTabs({
       document.removeEventListener('keydown', onKey);
     };
   }, []);
-
-  const isExtraActive = activeTab === 'announcements' || activeTab === 'people' || activeTab === 'info';
-  const extraLabel =
-    activeTab === 'announcements'
-      ? 'Thông báo'
-      : activeTab === 'people'
-      ? 'Thành viên'
-      : activeTab === 'info'
-      ? 'Thông tin lớp'
-      : 'Thêm';
-
-  const switchableClasses = role === 'student' ? allClasses.filter((c) => c.enrolled) : allClasses;
-
+  const switchableClasses = role === 'student' ? allClasses.filter(c => c.enrolled) : allClasses;
+  const mainTab = activeTab === 'assignments' ? 'quizzes' : activeTab;
+  const tabs: { key: ClassroomTab; label: string; count?: number }[] = role === 'student'
+    ? [{ key: 'quizzes', label: 'Bài được giao', count: (counts.openQuizzes ?? 0) + (counts.openHomework ?? 0) }, { key: 'grades', label: 'Kết quả' }]
+    : [{ key: 'overview', label: 'Tổng quan' }, { key: 'quizzes', label: 'Bài giao', count: (counts.openQuizzes ?? 0) + (counts.openHomework ?? 0) }, { key: 'people', label: 'Học sinh' }, { key: 'grades', label: 'Kết quả', count: counts.appeals }];
   return (
-    <div className="cls-header-shell">
-      {/* Compact Breadcrumb Back Navigation */}
-      <div className="cls-breadcrumb-row">
-        <button type="button" className="cls-back-link" onClick={onBackToDirectory}>
-          <ArrowLeft size={15} />
-          <span>Lớp học của tôi</span>
-        </button>
-      </div>
-
-      {/* Compact Class Header */}
-      <header className="cls-course-header">
-        <div className="cls-course-header-left">
-          <div className={`cls-subject-tile cls-subject-tile-lg grade-tint-${cls.grade}`} aria-hidden="true">
-            <BookOpen size={22} />
-          </div>
-          <div className="cls-course-heading">
-            <h1 className="cls-course-title">
-              {cls.subject || 'Toán học'} {cls.name}
-            </h1>
-            <p className="cls-course-meta">
-              <span>{cls.teacher || 'Giáo viên bộ môn'}</span>
-              <span aria-hidden="true">·</span>
-              <span className="tabular-nums">{cls.students} học sinh</span>
-              <span aria-hidden="true">·</span>
-              <span>Năm học {cls.academicYear || '2026–2027'}</span>
-            </p>
-          </div>
+    <div className="cls-header-shell cc-header">
+      <header className="cc-top">
+        <button type="button" className="cc-icon" onClick={onBackToDirectory} title="Danh sách lớp" aria-label="Về danh sách lớp"><ArrowLeft size={17} /></button>
+        <a href="#/" className="cc-brand" aria-label="SmartExam trang chủ"><AzotaLogo size={26} /><span>SmartExam</span></a>
+        <div className="cc-identity">
+          <h1 title={`${cls.subject || 'Toán'} ${cls.name}`}>{cls.subject || 'Toán'} {cls.name}</h1>
+          <span>{role === 'student' ? cls.teacher || 'Giáo viên bộ môn' : `${cls.students} học sinh`}</span>
         </div>
-
-        <div className="cls-course-header-actions">
-          {primaryAction && (
-            <button type="button" className="cls-btn cls-btn-primary" onClick={primaryAction.onClick}>
-              <Plus size={16} />
-              <span>{primaryAction.label}</span>
-            </button>
-          )}
-
+        <div className="cc-actions">
+          {role !== 'student' && cls.code && <button type="button" className="cc-code" onClick={onCopyCode} title="Sao chép mã lớp"><Copy size={13} /><span>{cls.code}</span></button>}
+          {primaryAction && <button type="button" className="cls-btn cls-btn-primary cc-primary" onClick={primaryAction.onClick}><Plus size={15} /><span>{primaryAction.label}</span></button>}
+          <button type="button" className={`cc-icon ${activeTab === 'announcements' ? 'is-active' : ''}`} aria-label="Thông báo lớp học" aria-pressed={activeTab === 'announcements'} title="Thông báo" onClick={() => onSelectTab('announcements')}><Bell size={17} /></button>
           {/* Secondary Details Menu (Join code, copy, switch class, leave class) */}
           <div className="cls-dropdown-wrap" ref={headerRef}>
             <button
@@ -178,7 +127,7 @@ export function ClassroomHeaderAndTabs({
                             onSwitchClass(other.id);
                           }}
                         >
-                          <span>Toán {other.name}</span>
+                          <span>{other.subject || 'Toán'} {other.name}</span>
                           <span className="cls-dropdown-hint">K{other.grade}</span>
                         </button>
                       ))}
@@ -199,18 +148,8 @@ export function ClassroomHeaderAndTabs({
                     <Info size={15} />
                     <span>Thông tin lớp học</span>
                   </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="cls-dropdown-item"
-                    onClick={() => {
-                      setHeaderMenuOpen(false);
-                      onSelectTab('people');
-                    }}
-                  >
-                    <Users size={15} />
-                    <span>Thành viên ({counts.members ?? cls.students})</span>
-                  </button>
+                  {role === 'student' && <button type="button" role="menuitem" className="cls-dropdown-item" onClick={() => { setHeaderMenuOpen(false); onSelectTab('people'); }}><Users size={15} /><span>Thành viên</span></button>}
+                  {(counts.modules ?? 0) > 0 && <button type="button" role="menuitem" className="cls-dropdown-item" onClick={() => { setHeaderMenuOpen(false); onSelectTab('modules'); }}><Layers size={15} /><span>Học phần cũ ({counts.modules})</span></button>}
                 </div>
 
                 {role === 'student' && onRequestLeave && (
@@ -235,122 +174,8 @@ export function ClassroomHeaderAndTabs({
         </div>
       </header>
 
-      {/* Horizontal Tab Navigation */}
-      <nav className="cls-tabs-bar" aria-label="Điều hướng trong lớp học">
-        <div className="cls-tabs-scroll">
-          <button
-            type="button"
-            className={`cls-tab ${activeTab === 'overview' ? 'is-active' : ''}`}
-            onClick={() => onSelectTab('overview')}
-          >
-            <LayoutDashboard size={16} />
-            <span>Tổng quan</span>
-          </button>
-
-          <button
-            type="button"
-            className={`cls-tab ${activeTab === 'modules' ? 'is-active' : ''}`}
-            onClick={() => onSelectTab('modules')}
-          >
-            <Layers size={16} />
-            <span>Học phần</span>
-            {(counts.modules ?? 0) > 0 && <span className="cls-tab-count tabular-nums">{counts.modules}</span>}
-          </button>
-
-          <button
-            type="button"
-            className={`cls-tab ${activeTab === 'quizzes' ? 'is-active' : ''}`}
-            onClick={() => onSelectTab('quizzes')}
-          >
-            <ClipboardCheck size={16} />
-            <span>Bài kiểm tra</span>
-            {(counts.openQuizzes ?? 0) > 0 && (
-              <span className="cls-tab-count is-accent tabular-nums">{counts.openQuizzes}</span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            className={`cls-tab ${activeTab === 'assignments' ? 'is-active' : ''}`}
-            onClick={() => onSelectTab('assignments')}
-          >
-            <BookOpenCheck size={16} />
-            <span>Bài tập</span>
-            {(counts.openHomework ?? 0) > 0 && (
-              <span className="cls-tab-count is-accent tabular-nums">{counts.openHomework}</span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            className={`cls-tab ${activeTab === 'grades' ? 'is-active' : ''}`}
-            onClick={() => onSelectTab('grades')}
-          >
-            <BarChart3 size={16} />
-            <span>Điểm số</span>
-            {(counts.appeals ?? 0) > 0 && (
-              <span className="cls-tab-count is-warn tabular-nums">{counts.appeals}</span>
-            )}
-          </button>
-
-          {/* More Dropdown inside Tabs */}
-          <div className="cls-dropdown-wrap" ref={moreRef}>
-            <button
-              type="button"
-              className={`cls-tab ${isExtraActive ? 'is-active' : ''}`}
-              aria-expanded={moreMenuOpen}
-              onClick={() => setMoreMenuOpen((v) => !v)}
-            >
-              <span>{extraLabel}</span>
-              <ChevronDown size={15} />
-            </button>
-
-            {moreMenuOpen && (
-              <div className="cls-dropdown-menu align-right" role="menu">
-                <button
-                  type="button"
-                  role="menuitem"
-                  className={`cls-dropdown-item ${activeTab === 'announcements' ? 'is-current' : ''}`}
-                  onClick={() => {
-                    onSelectTab('announcements');
-                    setMoreMenuOpen(false);
-                  }}
-                >
-                  <Bell size={15} />
-                  <span>Thông báo</span>
-                  {(counts.announcements ?? 0) > 0 && (
-                    <span className="cls-dropdown-hint tabular-nums">{counts.announcements}</span>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className={`cls-dropdown-item ${activeTab === 'people' ? 'is-current' : ''}`}
-                  onClick={() => {
-                    onSelectTab('people');
-                    setMoreMenuOpen(false);
-                  }}
-                >
-                  <Users size={15} />
-                  <span>Thành viên</span>
-                  <span className="cls-dropdown-hint tabular-nums">{counts.members ?? cls.students}</span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className={`cls-dropdown-item ${activeTab === 'info' ? 'is-current' : ''}`}
-                  onClick={() => {
-                    onSelectTab('info');
-                    setMoreMenuOpen(false);
-                  }}
-                >
-                  <Info size={15} />
-                  <span>Thông tin lớp</span>
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
+      <nav className="cc-tabs" aria-label="Điều hướng lớp học">
+        {tabs.map(item => <button key={item.key} type="button" aria-pressed={mainTab === item.key} className={mainTab === item.key ? 'is-active' : ''} onClick={() => onSelectTab(item.key)}>{item.label}{Boolean(item.count) && <span className="cc-tab-count">{item.count}</span>}</button>)}
       </nav>
     </div>
   );

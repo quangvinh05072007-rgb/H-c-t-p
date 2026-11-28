@@ -1,28 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  ArrowRight,
-  Bell,
   BookOpen,
-  CheckCircle2,
-  ClipboardCheck,
-  Clock,
   KeyRound,
-  Play,
 } from 'lucide-react';
 import { get, post } from '../../api';
-import { ErrorBox, fmtDateTime, fmtScore, go, Loading, Modal, scoreColor, useApp, useAsync } from '../../ui/kit';
+import { ErrorBox, go, Loading, Modal, useApp, useAsync } from '../../ui/kit';
 import { ClassDirectoryGrid } from '../classroom/ClassDirectoryGrid';
 import { ClassroomHeaderAndTabs } from '../classroom/ClassroomHeaderAndTabs';
 import { ModuleTimeline } from '../classroom/ModuleTimeline';
 import { AssessmentTab } from '../classroom/AssessmentTab';
 import { GradesTab } from '../classroom/GradesTab';
 import { AnnouncementsView, ClassInfoView, MembersView } from '../classroom/ClassExtraViews';
-import {
-  formatDeadlineShort,
-  getAssignmentStatusMeta,
-  getNextFocusItem,
-} from '../classroom/classroomState';
-import type { ClassMaterial, ClassroomSummary, ClassroomTab, StudentClassPayload } from '../classroom/types';
+import type { ClassroomSummary, ClassroomTab, StudentClassPayload } from '../classroom/types';
 
 export function StudentClass({
   initialClassId,
@@ -49,8 +38,7 @@ export function StudentClass({
 
   const [viewMode, setViewMode] = useState<'directory' | 'class'>(startInClass ? 'class' : 'directory');
   const [selectedClassId, setSelectedClassId] = useState<number | null>(parsedInitialId);
-  const [activeTab, setActiveTab] = useState<ClassroomTab>(initialTab);
-  const [externalMaterial, setExternalMaterial] = useState<ClassMaterial | null>(null);
+  const [activeTab, setActiveTab] = useState<ClassroomTab>(initialTab === 'overview' ? 'quizzes' : initialTab);
   const [busyExam, setBusyExam] = useState(false);
 
   // Join / Leave Modals for inside empty/header state
@@ -73,7 +61,7 @@ export function StudentClass({
   }, [initialClassId, initialView]);
 
   useEffect(() => {
-    setActiveTab(initialTab);
+    setActiveTab(initialTab === 'overview' ? 'quizzes' : initialTab);
   }, [initialTab]);
 
   const fetchUrl = selectedClassId ? `/api/student/class?classId=${selectedClassId}` : '/api/student/class';
@@ -99,55 +87,6 @@ export function StudentClass({
     };
   }, [announcements.length, assignments, classmates.length, data?.appealsCount, modules.length]);
 
-  const overviewStats = useMemo(() => {
-    const totalMats = modules.reduce((s, m) => s + m.materials.length, 0);
-    const viewedMats = modules.reduce((s, m) => s + m.materials.filter((mat) => mat.viewed).length, 0);
-    const doneAsg = assignments.filter((a) => a.state === 'done').length;
-    const totalTasks = totalMats + assignments.length;
-    const doneTasks = viewedMats + doneAsg;
-    const progressPct = totalTasks > 0 ? Math.round((doneTasks / totalTasks) * 100) : 0;
-
-    const pendingAssignments = assignments
-      .filter((a) => a.state === 'open' || a.state === 'doing')
-      .sort((a, b) => a.close_at - b.close_at);
-
-    const graded = assignments.filter(
-      (a) => a.state === 'done' && a.resultVisible && a.score10 !== null && a.score10 !== undefined,
-    );
-    const avgScore = graded.length
-      ? graded.reduce((s, a) => s + Number(a.score10 || 0), 0) / graded.length
-      : null;
-
-    const todoItems = assignments
-      .filter((a) => a.state !== 'done')
-      .sort((a, b) => {
-        const rank = (s?: string) => (s === 'doing' ? 0 : s === 'open' ? 1 : s === 'upcoming' ? 2 : 3);
-        const rDiff = rank(a.state) - rank(b.state);
-        return rDiff !== 0 ? rDiff : a.close_at - b.close_at;
-      });
-
-    const focus = getNextFocusItem(modules, assignments);
-
-    return {
-      totalMats,
-      viewedMats,
-      doneAsg,
-      totalTasks,
-      doneTasks,
-      progressPct,
-      pendingCount: pendingAssignments.length,
-      avgScore,
-      gradedCount: graded.length,
-      todoItems,
-      focus,
-    };
-  }, [assignments, modules]);
-
-  const modLockedMap = useMemo(
-    () => new Map(modules.map((m) => [m.id, m.locked])),
-    [modules],
-  );
-
   const handleJoinByCode = async (codeToJoin: string) => {
     const code = codeToJoin.trim().toUpperCase();
     const res = await post<{ ok: boolean; class: { id: number; name: string } }>('/api/student/class/join', { code });
@@ -155,7 +94,7 @@ export function StudentClass({
     toast(`Đã tham gia lớp ${res.class.name}!`);
     setSelectedClassId(res.class.id);
     setViewMode('class');
-    setActiveTab('overview');
+    setActiveTab('quizzes');
     go(`/lop/${res.class.id}`);
     reload();
   };
@@ -167,7 +106,7 @@ export function StudentClass({
     }
     setSelectedClassId(target.id);
     setViewMode('class');
-    setActiveTab('overview');
+    setActiveTab('quizzes');
     go(`/lop/${target.id}`);
   };
 
@@ -182,7 +121,7 @@ export function StudentClass({
       await post('/api/student/class/switch', { classId: targetClassId });
       refreshUser();
       setSelectedClassId(targetClassId);
-      setActiveTab('overview');
+      setActiveTab('quizzes');
       go(`/lop/${targetClassId}`);
       toast('Đã chuyển sang lớp học được chọn');
       reload();
@@ -219,9 +158,6 @@ export function StudentClass({
       setBusyExam(false);
     }
   };
-
-  const focusAssignmentId = overviewStats.focus?.assignment?.id ?? null;
-  const otherTodos = overviewStats.todoItems.filter((a: any) => a.id !== focusAssignmentId);
 
   const copyCode = async () => {
     if (!cls?.code) return;
@@ -370,183 +306,6 @@ export function StudentClass({
         counts={counts}
       />
 
-      {/* OVERVIEW TAB */}
-      {activeTab === 'overview' && (
-        <div className="cls-overview-grid">
-          <div className="cls-overview-main">
-            {/* Số liệu gọn trên một dòng */}
-            <div className="su-stats" aria-label="Tiến độ trong lớp">
-              <span className="su-stat" title={`${overviewStats.progressPct}% nội dung lớp`}>
-                Tiến độ <b>{overviewStats.doneTasks}/{overviewStats.totalTasks}</b>
-              </span>
-              <span className={`su-stat ${overviewStats.pendingCount > 0 ? 'is-warn' : 'is-good'}`}>
-                Cần làm <b>{overviewStats.pendingCount}</b>
-              </span>
-              <span className="su-stat">
-                Điểm TB{' '}
-                <b style={{ color: overviewStats.avgScore !== null ? scoreColor(overviewStats.avgScore) : undefined }}>
-                  {overviewStats.avgScore !== null ? fmtScore(overviewStats.avgScore) : '—'}
-                </b>
-              </span>
-              <span className="su-stat">
-                Tài liệu đã xem <b>{overviewStats.viewedMats}/{overviewStats.totalMats}</b>
-              </span>
-            </div>
-
-            {/* Smart Focus Card ("Tiếp tục học") */}
-            {overviewStats.focus ? (
-              <section className="cls-focus-card" aria-label="Tiếp tục học">
-                <div className="cls-focus-body">
-                  <span className="cls-focus-kicker">
-                    <Play size={13} /> Tiếp tục học · {overviewStats.focus.badgeLabel}
-                  </span>
-                  <h2 className="cls-focus-title">{overviewStats.focus.title}</h2>
-                  <p className="cls-focus-sub">{overviewStats.focus.subtitle}</p>
-                </div>
-
-                {overviewStats.focus.kind === 'assignment' && overviewStats.focus.assignment ? (
-                  overviewStats.focus.assignment.state === 'doing' && overviewStats.focus.assignment.attempt_id ? (
-                    <button
-                      type="button"
-                      className="cls-btn cls-btn-primary"
-                      onClick={() => go(`/thi/${overviewStats.focus!.assignment!.attempt_id}`)}
-                    >
-                      {overviewStats.focus.actionLabel} <ArrowRight size={16} />
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="cls-btn cls-btn-primary"
-                      disabled={busyExam}
-                      onClick={() => startExam(overviewStats.focus!.assignment!.id)}
-                    >
-                      {overviewStats.focus.actionLabel} <ArrowRight size={16} />
-                    </button>
-                  )
-                ) : overviewStats.focus.material ? (
-                  <button
-                    type="button"
-                    className="cls-btn cls-btn-primary"
-                    onClick={() => {
-                      setExternalMaterial(overviewStats.focus!.material!);
-                      setActiveTab('modules');
-                    }}
-                  >
-                    {overviewStats.focus.actionLabel} <ArrowRight size={16} />
-                  </button>
-                ) : null}
-              </section>
-            ) : (
-              <section className="cls-surface-card">
-                <div className="cls-card-head">
-                  <h2>Tiến độ học phần rất tốt</h2>
-                  <button type="button" className="cls-text-link" onClick={() => setActiveTab('modules')}>
-                    Xem học phần <ArrowRight size={14} />
-                  </button>
-                </div>
-                <p className="cls-muted-text" style={{ margin: 0 }}>
-                  Bạn đã hoàn thành toàn bộ tài liệu và bài tập đang mở. Hãy ôn tập thêm ở Sổ tay lỗi sai hoặc xem lại điểm số.
-                </p>
-              </section>
-            )}
-
-            {/* To-Do List ("Việc cần làm") */}
-            <section className="cls-surface-card">
-              <div className="cls-card-head">
-                <h2>{overviewStats.focus ? 'Việc khác' : 'Việc cần làm'}</h2>
-                <button type="button" className="cls-text-link" onClick={() => setActiveTab('quizzes')}>
-                  Tất cả bài kiểm tra <ArrowRight size={14} />
-                </button>
-              </div>
-
-              {otherTodos.length === 0 ? (
-                <div className="cls-muted-text">
-                  {overviewStats.focus ? 'Không còn bài nào khác cần làm.' : 'Không còn bài kiểm tra hay bài tập nào cần hoàn thành trong lớp.'}
-                </div>
-              ) : (
-                <div className="cls-todo-list">
-                  {otherTodos.slice(0, 5).map((a) => {
-                    const st = getAssignmentStatusMeta(a);
-                    const dl = formatDeadlineShort(a.close_at);
-                    const locked = a.module_id ? Boolean(modLockedMap.get(a.module_id)) : false;
-                    return (
-                      <div key={a.id} className="cls-todo-row">
-                        <div className="cls-todo-left">
-                          <div className="cls-todo-title">{a.title}</div>
-                          <div className="cls-todo-meta">
-                            <span>{a.mode === 'exam' ? 'Bài kiểm tra' : 'Bài tập'}</span>
-                            <span aria-hidden="true">·</span>
-                            <span className="tabular-nums">{a.duration_min} phút</span>
-                            <span aria-hidden="true">·</span>
-                            <span className={dl.urgent ? 'cls-text-warn' : ''}>{dl.label}</span>
-                          </div>
-                        </div>
-
-                        <div className="cls-todo-right">
-                          <span className={`cls-status-tag is-${st.tone}`}>
-                            {st.code === 'doing' || st.code === 'open' ? <Clock size={12} /> : null}
-                            <span>{st.label}</span>
-                          </span>
-
-                          {!locked && a.state === 'doing' && a.attempt_id ? (
-                            <button
-                              type="button"
-                              className="cls-btn cls-btn-sm cls-btn-primary"
-                              onClick={() => go(`/thi/${a.attempt_id}`)}
-                            >
-                              Tiếp tục
-                            </button>
-                          ) : !locked && a.state === 'open' ? (
-                            <button
-                              type="button"
-                              className="cls-btn cls-btn-sm cls-btn-primary"
-                              disabled={busyExam}
-                              onClick={() => startExam(a.id)}
-                            >
-                              Vào làm bài
-                            </button>
-                          ) : a.state === 'upcoming' ? (
-                            <span className="cls-muted-text">Mở {fmtDateTime(a.open_at)}</span>
-                          ) : null}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-          </div>
-
-          {/* Right Context Rail (Overview only) */}
-          <aside className="cls-overview-rail" aria-label="Thông báo">
-            <section className="cls-surface-card">
-              <div className="cls-card-head">
-                <h3>Thông báo mới</h3>
-                <button type="button" className="cls-text-link" onClick={() => setActiveTab('announcements')}>
-                  Xem hết
-                </button>
-              </div>
-
-              {announcements.length === 0 ? (
-                <div className="cls-muted-text">Chưa có thông báo mới từ giáo viên.</div>
-              ) : (
-                <div className="cls-rail-ann-list">
-                  {announcements.slice(0, 3).map((ann) => (
-                    <div key={ann.id} className="cls-rail-ann-item">
-                      <strong>{ann.title}</strong>
-                      <small className="tabular-nums">
-                        <Bell size={11} style={{ display: 'inline', verticalAlign: '-1px', marginRight: 4 }} />
-                        {fmtDateTime(ann.created_at)}
-                      </small>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-          </aside>
-        </div>
-      )}
-
       {/* MODULES TAB */}
       {activeTab === 'modules' && (
         <ModuleTimeline
@@ -557,42 +316,18 @@ export function StudentClass({
           onReload={reload}
           onStartExam={startExam}
           busyExam={busyExam}
-          externalMaterialOpen={externalMaterial}
-          onExternalMaterialHandled={() => setExternalMaterial(null)}
         />
       )}
 
-      {/* QUIZZES TAB */}
-      {activeTab === 'quizzes' && (
-        <AssessmentTab
-          mode="exam"
-          role="student"
-          classId={cls.id}
-          totalStudents={cls.students}
-          assignments={assignments}
-          modules={modules}
-          onStartExam={startExam}
-          busy={busyExam}
-        />
-      )}
-
-      {/* HOMEWORK TAB */}
-      {activeTab === 'assignments' && (
-        <AssessmentTab
-          mode="homework"
-          role="student"
-          classId={cls.id}
-          totalStudents={cls.students}
-          assignments={assignments}
-          modules={modules}
-          onStartExam={startExam}
-          busy={busyExam}
-        />
+      {(activeTab === 'quizzes' || activeTab === 'assignments' || activeTab === 'overview') && (
+        <AssessmentTab key={`${cls.id}-${activeTab}`} mode="all" initialType={activeTab === 'assignments' ? 'homework' : 'all'}
+          role="student" classId={cls.id} totalStudents={cls.students} assignments={assignments}
+          modules={modules} onStartExam={startExam} busy={busyExam} />
       )}
 
       {/* GRADES TAB */}
       {activeTab === 'grades' && (
-        <GradesTab assignments={assignments} onStartExam={startExam} busy={busyExam} />
+        <GradesTab assignments={assignments.filter(a => a.state === 'done')} onStartExam={startExam} busy={busyExam} />
       )}
 
       {/* ANNOUNCEMENTS TAB */}
