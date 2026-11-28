@@ -1,4 +1,5 @@
-import { ArrowRight, Play, RefreshCw, Zap } from 'lucide-react';
+import { ArrowRight, Play, RefreshCw, ChevronRight } from 'lucide-react';
+import '../../practice-result-compact.css';
 import { go, Loading } from '../kit';
 import { MathText } from '../MathText';
 import { isAnswered, Item, QuestionView, Review } from '../Question';
@@ -102,166 +103,51 @@ export function TopicPracticeView({
         </section>
       )}
 
-      <section className="ss-content-stage" aria-label="Không gian luyện tập chuyên đề">
-        <div className="ss-stage-body">
-          <div className="tw-practice-grid">
-            <div className="tw-practice-panel">
-              <div className="tw-panel-head">
-                <h2>Tạo đề luyện chuyên đề</h2>
-                <span className="ex-count-inline tabular-nums">{questionCount} câu</span>
-              </div>
-
-              <div className="su-pills" role="group" aria-label="Số câu luyện">
-                {[5, 10, 15, 20].map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    className={`su-pill tabular-nums ${customCount === n ? 'on' : ''}`}
-                    onClick={() => onChangeCount(n)}
-                    style={{ flex: 1 }}
-                  >
-                    {n} câu
-                  </button>
-                ))}
-              </div>
-
-              <button
-                type="button"
-                className="btn primary"
-                disabled={busy}
-                onClick={() => onStartPractice([topicCode], customCount)}
-                style={{ width: '100%', justifyContent: 'center' }}
-              >
-                <Play size={15} aria-hidden="true" />
-                {busy ? 'Đang tạo đề…' : `Luyện ${customCount} câu chuyên đề này`}
+      <section className="tp-compact" aria-label="Luyện tập chuyên đề">
+        <aside className="tp-forms" aria-label="Dạng bài">
+          <div className="tp-section-head"><h2>Dạng bài</h2><span>{questionCount} câu</span></div>
+          <div className="tp-form-list">
+            {[{ code: '', name: 'Tất cả dạng bài', questionCount, mastery: null }, ...forms].map((f) => (
+              <button key={f.code} type="button" className={`tp-form ${selectedForm === f.code ? 'is-active' : ''}`}
+                aria-pressed={selectedForm === f.code} disabled={!isBankTopic || quickLoading || checkingQuick}
+                onClick={() => { onSelectForm(f.code); onLoadQuickQuestion([], f.code); }}>
+                <span className="tp-form-copy"><strong>{f.name}</strong><small>{f.questionCount} câu{f.mastery !== null ? ` · ${f.mastery}% thành thạo` : ''}</small></span>
+                <ChevronRight size={14} aria-hidden="true" />
               </button>
+            ))}
+          </div>
+        </aside>
+        <div className="tp-main">
+          <div className="tp-section-head tp-session">
+            <h2>Luyện từng câu</h2>
+            <span role="status" className="tabular-nums">Đúng <b>{sessionStats.correct}/{sessionStats.tried}</b></span>
+          </div>
+          <div className="tp-question-area">
+            {!isBankTopic ? (
+              <div className="tp-empty"><p>Môn {subjectName} chưa hỗ trợ luyện từng câu.</p><button type="button" className="btn primary" onClick={() => go('/luyen-tap')}>Mở kho đề</button></div>
+            ) : quickLoading ? <Loading text="Đang tải câu hỏi…" /> : quickError ? (
+              <div className="tp-empty" role="alert"><p>{quickError}</p><button type="button" className="btn" onClick={() => onLoadQuickQuestion(seenQids)}><RefreshCw size={14} /> Thử lại</button></div>
+            ) : quickItem ? (
+              <>
+                <div className="tp-question-meta">{activeFormName || 'Câu hỏi luyện tập'}</div>
+                <QuestionView item={quickItem} response={quickResp}
+                  onChange={quickReview || checkingQuick ? undefined : onChangeQuickResp} review={quickReview} />
+                <div className="tp-question-actions">
+                  {!quickReview && <button type="button" className="btn ghost" disabled={checkingQuick} onClick={() => onLoadQuickQuestion(seenQids)}>Bỏ qua</button>}
+                  {quickReview ? <button type="button" className="btn primary" onClick={() => onLoadQuickQuestion(seenQids)}>Câu tiếp theo <ArrowRight size={15} /></button> :
+                    <button type="button" className="btn primary" disabled={!isAnswered(quickItem.type, quickResp) || checkingQuick} onClick={onCheckQuick}>{checkingQuick ? 'Đang chấm…' : 'Kiểm tra đáp án'}</button>}
+                </div>
+              </>
+            ) : (
+              <div className="tp-empty"><p>Chọn dạng bài hoặc bắt đầu luyện ngay.</p><button type="button" className="btn primary" onClick={() => onLoadQuickQuestion(seenQids)}>Bắt đầu luyện <ArrowRight size={15} /></button></div>
+            )}
+          </div>
+          <div className="tp-batch">
+            <div className="tp-batch-label"><strong>Luyện cả chuyên đề</strong><small>Tạo bài luyện tổng hợp</small></div>
+            <div className="tp-counts" role="group" aria-label="Số câu luyện">
+              {[5, 10, 15, 20].map(n => <button key={n} type="button" aria-pressed={customCount === n} className={customCount === n ? 'is-active' : ''} onClick={() => onChangeCount(n)}>{n}</button>)}
             </div>
-
-            <div className="tw-quick-panel">
-              <div className="tw-panel-head">
-                <h2>Luyện tức thì từng câu</h2>
-                {sessionStats.tried > 0 && (
-                  <span className="ex-count-inline tabular-nums">
-                    Đúng {sessionStats.correct}/{sessionStats.tried} câu
-                  </span>
-                )}
-              </div>
-
-              {isBankTopic && forms.length > 0 && (
-                <div className="row wrap" style={{ gap: 8, marginBottom: 12, alignItems: 'center' }}>
-                  <label className="tiny muted" htmlFor="tw-form-filter" style={{ fontWeight: 600 }}>
-                    Dạng bài:
-                  </label>
-                  <select
-                    id="tw-form-filter"
-                    className="ex-select"
-                    value={selectedForm}
-                    onChange={(e) => {
-                      const nextForm = e.target.value;
-                      onSelectForm(nextForm);
-                      onLoadQuickQuestion([], nextForm);
-                    }}
-                    style={{ flex: 1, minWidth: 200 }}
-                  >
-                    <option value="">Tất cả dạng bài ({questionCount} câu)</option>
-                    {forms.map((f) => (
-                      <option key={f.code} value={f.code}>
-                        {f.name} ({f.questionCount} câu{f.mastery !== null ? ` · ${f.mastery}%` : ''})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              {!isBankTopic ? (
-                <div className="ss-callout-box">
-                  <p style={{ margin: '0 0 10px', fontSize: 14, color: 'var(--ink-2)' }}>
-                    Luyện tức thì từng câu hiện áp dụng cho ngân hàng Toán THPT. Với môn{' '}
-                    {subjectName}, bạn có thể mở Kho Đề Thi để luyện tập.
-                  </p>
-                  <button
-                    type="button"
-                    className="btn sm primary"
-                    onClick={() => go('/luyen-tap')}
-                  >
-                    Mở Kho Đề Thi
-                  </button>
-                </div>
-              ) : quickLoading ? (
-                <Loading text="Đang tải câu hỏi phù hợp…" />
-              ) : quickError ? (
-                <div className="ss-callout-box">
-                  <p style={{ margin: '0 0 10px', color: 'var(--ink-2)' }}>{quickError}</p>
-                  <button
-                    type="button"
-                    className="ex-adv-btn"
-                    onClick={() => onLoadQuickQuestion(seenQids)}
-                  >
-                    <RefreshCw size={14} aria-hidden="true" />
-                    <span>Thử tải lại</span>
-                  </button>
-                </div>
-              ) : quickItem ? (
-                <div className="tw-quick-question">
-                  {activeFormName && (
-                    <div className="tiny" style={{ color: 'var(--primary)', fontWeight: 600, marginBottom: 8 }}>
-                      Dạng bài: {activeFormName}
-                    </div>
-                  )}
-                  <QuestionView
-                    item={quickItem}
-                    response={quickResp}
-                    onChange={quickReview ? undefined : onChangeQuickResp}
-                    review={quickReview}
-                  />
-                  <div className="tw-quick-actions">
-                    <button
-                      type="button"
-                      className="ex-adv-btn"
-                      onClick={() => onLoadQuickQuestion(seenQids)}
-                      disabled={quickLoading || checkingQuick}
-                    >
-                      <RefreshCw size={14} aria-hidden="true" />
-                      <span>Đổi câu khác</span>
-                    </button>
-
-                    {!quickReview ? (
-                      <button
-                        type="button"
-                        className="btn sm primary"
-                        disabled={!isAnswered(quickItem.type, quickResp) || checkingQuick}
-                        onClick={onCheckQuick}
-                      >
-                        {checkingQuick ? 'Đang chấm…' : 'Kiểm tra đáp án'}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn sm primary"
-                        onClick={() => onLoadQuickQuestion(seenQids)}
-                      >
-                        <span>Câu tiếp theo</span>
-                        <ArrowRight size={14} aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ) : (
-                <div className="tw-quick-empty">
-                  <p>
-                    Làm thử từng câu của chuyên đề hoặc chọn 1 dạng bài cụ thể, chấm đáp án và lưu câu sai để ôn lại ngay tại chỗ.
-                  </p>
-                  <button
-                    type="button"
-                    className="btn sm primary"
-                    onClick={() => onLoadQuickQuestion(seenQids)}
-                  >
-                    <Zap size={14} aria-hidden="true" />
-                    <span>Lấy một câu thử ngay</span>
-                  </button>
-                </div>
-              )}
-            </div>
+            <button type="button" className="btn" disabled={busy || checkingQuick} onClick={() => onStartPractice([topicCode], customCount)}><Play size={14} />{busy ? 'Đang tạo…' : `Luyện ${customCount} câu`}</button>
           </div>
         </div>
       </section>

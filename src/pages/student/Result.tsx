@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import '../../practice-result-compact.css';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -289,16 +290,18 @@ export function ResultPage({
 
   const r = data.result;
   const rItems = r.items ?? [];
+  const compactExam = data.kind === 'practice' && (data.category === 'exam' || data.mode === 'timed' || data.mode === 'mock');
   const correctCount = rItems.filter((x: any) => x.grade?.correct).length;
   const blankCount = rItems.filter((x: any) => x.diagnosis?.kind === 'blank').length;
-  const wrongCount = Math.max(0, rItems.length - correctCount - blankCount);
+  const partialCount = rItems.filter((x: any) => !x.grade?.correct && x.diagnosis?.kind !== 'blank' && Number(x.grade?.points) > 0).length;
+  const wrongCount = Math.max(0, rItems.length - correctCount - blankCount - (compactExam ? partialCount : 0));
   const delta = data.previous?.score10 != null ? Math.round((r.score10 - data.previous.score10) * 100) / 100 : null;
   const tone = r.score10 >= 8 ? 'good' : r.score10 >= 6.5 ? 'primary' : r.score10 >= 5 ? 'warn' : 'bad';
   const activeParts = (['I', 'II', 'III'] as const).filter((p) => r.byPart?.[p]?.max);
   const totalTimeSec = Object.values(data.times ?? {}).reduce((sum: number, v: any) => sum + (Number(v) > 0 ? Number(v) : 0), 0);
 
   return (
-    <div className="su-page rp3-page" style={{ maxWidth: 920, ...(embedded ? { margin: '0 auto', padding: '24px 20px 56px' } : {}) }}>
+    <div className={`su-page rp3-page${compactExam ? ' result-compact' : ''}`} style={{ maxWidth: compactExam ? 1040 : 920, ...(embedded ? { margin: '0 auto', padding: '24px 20px 56px' } : {}) }}>
       <header className="rp3-head">
         <div>
           <button type="button" className="su-link" onClick={handleBack} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginBottom: 6 }}>
@@ -348,7 +351,7 @@ export function ResultPage({
             {fmtScore(r.score10)}
             <small>/10</small>
           </div>
-          <div className="rp-verdict">{verdict(r.score10)}</div>
+          <div className="rp-verdict">{compactExam ? 'Điểm bài làm' : verdict(r.score10)}</div>
           <div className="rp-chips">
             {data.totalAttempts > 1 && (
               <span className="rp-chip tabular-nums">
@@ -372,6 +375,7 @@ export function ResultPage({
                 <b className="tabular-nums">{correctCount}</b>
                 <span>đúng</span>
               </div>
+              {compactExam && partialCount > 0 && <div className="rc-partial"><b className="tabular-nums">{partialCount}</b><span>đúng một phần</span></div>}
               <div className="is-bad">
                 <b className="tabular-nums">{wrongCount}</b>
                 <span>sai</span>
@@ -452,6 +456,29 @@ export function ResultPage({
           </div>
         </div>
       </section>
+
+      {compactExam && answersVisible && rItems.length > 0 && (
+        <section className="rc-questions" aria-label="Bản đồ câu hỏi">
+          <div className="rc-question-head"><h2>Chi tiết câu hỏi</h2>
+            <div className="rc-legend"><span className="is-right">Đúng</span><span className="is-half">Một phần</span><span className="is-wrong">Sai</span><span className="is-blank">Bỏ trống</span></div>
+          </div>
+          {(['mcq', 'tf', 'short'] as const).map((type, part) => {
+            const items = (data.items ?? []).filter((it: any) => it.type === type);
+            if (!items.length) return null;
+            const partLabel = ['I', 'II', 'III'][part];
+            return <div className="rc-question-row" key={type}>
+              <span className="rc-part-name">Phần {partLabel}</span>
+              <div className="rc-question-numbers">{items.map((it: any) => {
+                const entry = rItems.find((x: any) => x.qid === it.qid);
+                if (!entry) return null;
+                const status = entry.grade?.correct ? 'right' : entry.diagnosis?.kind === 'blank' ? 'blank' : Number(entry.grade?.points) > 0 ? 'half' : 'wrong';
+                const label = { right: 'Đúng', half: 'Đúng một phần', wrong: 'Sai', blank: 'Bỏ trống' }[status];
+                return <a key={it.qid} className={`rc-q is-${status}`} href={`#/ket-qua/${attemptId}/dap-an?cau=${it.qid}`} aria-label={`Phần ${partLabel}, câu ${it.no}: ${label}`} title={label}>{it.no}</a>;
+              })}</div>
+            </div>;
+          })}
+        </section>
+      )}
 
       {/* Nhận xét giáo viên */}
       {(data.teacherFeedback || data.teacherStamp) && (

@@ -218,7 +218,7 @@ export function TopicStudyWorkspace({
   );
 
   const handleCheckQuick = async () => {
-    if (!quickItem) return;
+    if (!quickItem || checkingQuick || quickReview || quickLoading) return;
     setCheckingQuick(true);
     try {
       const res = await post<any>('/api/practice/instant/check', {
