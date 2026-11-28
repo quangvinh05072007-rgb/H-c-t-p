@@ -23,7 +23,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: "npm"
+          # npm lockfile is not committed; do not enable setup-node npm cache.
 
       - name: Install dependencies
         run: npm install --no-audit --no-fund
@@ -62,7 +62,9 @@ jobs:
             tests/student-features.test.mjs \
             tests/word.test.mjs \
             tests/bench.test.mjs \
-            tests/reliability.test.mjs
+            tests/reliability.test.mjs \
+            tests/result-visibility-security.test.mjs \
+            server/historyPdf.test.mjs
 
       - name: Production Vite build
         run: npm run build
