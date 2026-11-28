@@ -49,6 +49,8 @@ jobs:
             tests/duplicate-detector.test.mjs \
             tests/editor-document.test.mjs \
             tests/exam-catalog.test.mjs \
+            tests/exam-storage.test.mjs \
+            tests/security-rbac.test.mjs \
             tests/classroom-modules.test.mjs \
             tests/import.test.mjs \
             tests/import-jobs.test.mjs \
