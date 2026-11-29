@@ -1,6 +1,11 @@
 import { FormEvent, useEffect, useState } from 'react';
 import {
   ArrowRight,
+  Eye,
+  EyeOff,
+  ShieldCheck,
+  UserRound,
+  LockKeyhole,
   BookOpen,
   GraduationCap,
   KeyRound,
@@ -10,6 +15,7 @@ import {
 } from 'lucide-react';
 import { get, post, setSessionToken } from '../api';
 import { AzotaLogo, Modal, User } from '../ui/kit';
+import './login-premium.css';
 
 interface DemoAccount {
   u: string;
@@ -35,6 +41,7 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
   const [inviteCode, setInviteCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [showRoleModal, setShowRoleModal] = useState(false);
   const [demoAccounts, setDemoAccounts] = useState<DemoAccount[]>([]);
 
@@ -98,6 +105,7 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
 
   const handleFormSubmit = (e: FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     if (authMode === 'login') {
       if (!username.trim() || !password) return;
       doLogin(username, password);
@@ -112,272 +120,75 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
   };
 
   const switchMode = (next: 'login' | 'register') => {
+    if (busy) return;
     setAuthMode(next);
+    setPassword('');
+    setShowPassword(false);
     setError(null);
   };
 
   return (
-    <div className="lg-split">
-      {/* Left Architectural Editorial Showcase */}
-      <section className="lg-showcase" aria-label="Giới thiệu SmartExam">
-        <div className="lg-showcase-inner">
-          <div className="lg-showcase-brand">
-            <AzotaLogo size={36} />
-            <span>SmartExam</span>
-          </div>
-
-          <div>
-            <h1>Học chắc lý thuyết. Luyện trúng từng dạng bài Toán THPT.</h1>
-            <p className="lg-showcase-lead">
-              Nền tảng tự học, luyện thi và giảng dạy Toán 10–11–12 theo chương trình GDPT 2018.
-            </p>
-          </div>
-
-          <div className="lg-pillars">
-            <div className="lg-pillar">
-              <span className="lg-pillar-icon" aria-hidden="true">
-                <Layers size={17} />
-              </span>
-              <div>
-                <strong>Lộ trình chuẩn theo từng dạng bài</strong>
-                <span>Khối lớp · 3 mạch kiến thức · 23 chuyên đề cùng hệ thống dạng bài trọng tâm.</span>
-              </div>
-            </div>
-
-            <div className="lg-pillar">
-              <span className="lg-pillar-icon" aria-hidden="true">
-                <Zap size={17} />
-              </span>
-              <div>
-                <strong>Luyện tức thì &amp; Sổ lỗi sai thông minh</strong>
-                <span>Chấm từng câu ngay lập tức, phân tích độ thành thạo và nhắc ôn đúng lúc dễ quên.</span>
-              </div>
-            </div>
-
-            <div className="lg-pillar">
-              <span className="lg-pillar-icon" aria-hidden="true">
-                <BookOpen size={17} />
-              </span>
-              <div>
-                <strong>Quản lý lớp học &amp; Ra đề linh hoạt</strong>
-                <span>Giáo viên giao bài, trộn mã đề in A4 và theo dõi tiến độ từng học sinh.</span>
-              </div>
-            </div>
-          </div>
+    <div className="se-auth">
+      <section className="se-auth-story" aria-label="Giới thiệu SmartExam">
+        <div className="se-auth-brand"><AzotaLogo size={40} /><span>SmartExam<small>HỌC TẬP &amp; KHẢO THÍ</small></span></div>
+        <div className="se-auth-intro">
+          <span className="se-auth-kicker">TOÁN THPT · GDPT 2018</span>
+          <h1>Học có định hướng.<br />Thi với tự tin.</h1>
+          <p>Một không gian học tập, luyện thi và giảng dạy Toán dành cho học sinh và giáo viên.</p>
         </div>
-
-        <div className="lg-showcase-foot">
-          <span>3 vai trò: Quản trị · Giáo viên · Học sinh</span>
-          <span aria-hidden="true">·</span>
-          <span>Chuẩn GDPT 2018</span>
-          <span aria-hidden="true">·</span>
-          <span>Toán lớp 10, 11, 12</span>
+        <div className="se-auth-preview" aria-label="Các chức năng nổi bật">
+          <div className="se-preview-caption"><span>KHÔNG GIAN HỌC TẬP</span><BookOpen size={19} aria-hidden="true" /></div>
+          <div className="se-preview-feature"><span><Layers size={21} /></span><div><strong>Học theo chuyên đề</strong><small>Lý thuyết và dạng bài lớp 10, 11, 12</small></div></div>
+          <div className="se-preview-feature"><span><Zap size={21} /></span><div><strong>Luyện tập thông minh</strong><small>Ôn lỗi sai, theo dõi tiến độ học tập</small></div></div>
+          <div className="se-preview-feature"><span><GraduationCap size={21} /></span><div><strong>Không gian giáo viên</strong><small>Ra đề, giao bài và quản lý lớp học</small></div></div>
         </div>
+        <div className="se-auth-story-foot">SmartExam · Học tập chủ động, đánh giá hiệu quả</div>
       </section>
-
-      {/* Right Clean Auth Studio */}
-      <section className="lg-auth-pane" aria-label="Đăng nhập hoặc đăng ký">
-        <div className="lg-auth-box">
-          <div className="lg-auth-head">
-            <h2>{authMode === 'login' ? 'Đăng nhập tài khoản' : 'Tạo tài khoản mới'}</h2>
-            <p>
-              {authMode === 'login'
-                ? 'Vào bàn học hoặc không gian soạn đề của bạn.'
-                : 'Chọn vai trò Học sinh hoặc Giáo viên để bắt đầu ngay.'}
-            </p>
+      <section className="se-auth-pane" aria-label="Đăng nhập hoặc đăng ký">
+        <div className="se-auth-card">
+          <div className="se-auth-mobile-brand"><AzotaLogo size={32} /> SmartExam</div>
+          <div className="se-auth-heading">
+            <span className="se-auth-symbol"><ShieldCheck size={25} aria-hidden="true" /></span>
+            <h2>{authMode === 'login' ? 'Chào mừng trở lại!' : 'Bắt đầu với SmartExam'}</h2>
+            <p>{authMode === 'login' ? 'Đăng nhập để tiếp tục vào không gian của bạn.' : 'Tạo tài khoản học sinh hoặc giáo viên.'}</p>
           </div>
-
-          <div
-            role="tablist"
-            aria-label="Chọn đăng nhập hoặc đăng ký"
-            style={{
-              display: 'grid',
-              gridTemplateColumns: '1fr 1fr',
-              gap: 4,
-              padding: 3,
-              borderRadius: 6,
-              background: 'var(--surface-2)',
-              border: '1px solid var(--line)',
-            }}
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={authMode === 'login'}
-              onClick={() => switchMode('login')}
-              style={{
-                padding: '7px 10px',
-                borderRadius: 4,
-                border: authMode === 'login' ? '1px solid var(--line)' : '1px solid transparent',
-                cursor: 'pointer',
-                fontWeight: 600,
-                fontSize: 13,
-                background: authMode === 'login' ? 'var(--surface)' : 'transparent',
-                color: authMode === 'login' ? 'var(--ink)' : 'var(--ink-3)',
-                boxShadow: 'none',
-              }}
-            >
-              Đăng nhập
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={authMode === 'register'}
-              onClick={() => switchMode('register')}
-              style={{
-                padding: '7px 10px',
-                borderRadius: 4,
-                border: authMode === 'register' ? '1px solid var(--line)' : '1px solid transparent',
-                cursor: 'pointer',
-                fontWeight: 600,
-                fontSize: 13,
-                background: authMode === 'register' ? 'var(--surface)' : 'transparent',
-                color: authMode === 'register' ? 'var(--ink)' : 'var(--ink-3)',
-                boxShadow: 'none',
-              }}
-            >
-              Đăng ký tài khoản
-            </button>
+          <div className="se-auth-switch" role="group" aria-label="Chọn hình thức xác thực">
+            <button type="button" disabled={busy} aria-pressed={authMode === 'login'} onClick={() => switchMode('login')}>Đăng nhập</button>
+            <button type="button" disabled={busy} aria-pressed={authMode === 'register'} onClick={() => switchMode('register')}>Đăng ký</button>
           </div>
-
-          {authMode === 'login' && demoAccounts.length > 0 && (
-            <>
-              <button type="button" className="lg-demo-btn" onClick={() => setShowRoleModal(true)}>
-                <div className="lg-demo-main">
-                  <span className="lg-demo-icon" aria-hidden="true">
-                    <KeyRound size={16} />
-                  </span>
-                  <div>
-                    <strong>Đăng nhập nhanh bằng tài khoản mẫu</strong>
-                    <small>Quản trị nội dung · Giáo viên · Học sinh 12A1</small>
-                  </div>
-                </div>
-                <span className="lg-demo-go">
-                  Chọn <ArrowRight size={14} aria-hidden="true" />
-                </span>
-              </button>
-
-              <div className="lg-divider">
-                <span>hoặc tài khoản cá nhân</span>
-              </div>
-            </>
-          )}
-
-          <form onSubmit={handleFormSubmit} className="lg-form">
-            {authMode === 'register' && (
-              <>
-                <div className="field">
+          <form onSubmit={handleFormSubmit} className="se-auth-form" aria-busy={busy}>
+            <fieldset disabled={busy}>
+              {authMode === 'register' && <>
+                <div className="se-auth-field">
                   <span>Bạn là</span>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                    <button
-                      type="button"
-                      onClick={() => setRole('student')}
-                      className={`btn ${role === 'student' ? 'primary' : ''}`}
-                      style={{ justifyContent: 'center', gap: 6 }}
-                    >
-                      <GraduationCap size={16} aria-hidden="true" /> Học sinh
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setRole('teacher')}
-                      className={`btn ${role === 'teacher' ? 'primary' : ''}`}
-                      style={{ justifyContent: 'center', gap: 6 }}
-                    >
-                      <UserCheck size={16} aria-hidden="true" /> Giáo viên
-                    </button>
+                  <div className="se-auth-roles" role="group" aria-label="Vai trò đăng ký">
+                    <button type="button" aria-pressed={role === 'student'} onClick={() => { setRole('student'); setError(null); }}><GraduationCap size={18} /> Học sinh</button>
+                    <button type="button" aria-pressed={role === 'teacher'} onClick={() => { setRole('teacher'); setError(null); }}><UserCheck size={18} /> Giáo viên</button>
                   </div>
                 </div>
-
-                <label className="field">
-                  <span>Họ và tên</span>
-                  <input
-                    className="input"
-                    autoComplete="name"
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    required
-                    placeholder={role === 'teacher' ? 'VD: Thầy Trần Văn Minh' : 'VD: Nguyễn Minh An'}
-                  />
-                </label>
-
-                {role === 'teacher' && (
-                  <label className="field">
-                    <span>Mã mời Giáo viên (do quản trị cấp)</span>
-                    <input
-                      className="input"
-                      autoComplete="off"
-                      value={inviteCode}
-                      onChange={(e) => setInviteCode(e.target.value)}
-                      required
-                      placeholder="Nhập mã mời giáo viên"
-                    />
-                  </label>
-                )}
-              </>
-            )}
-
-            <label className="field">
-              <span>Tên đăng nhập</span>
-              <input
-                className="input"
-                autoComplete="username"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                required
-                placeholder={authMode === 'register' ? 'Viết liền không dấu, VD: minh.an' : 'Nhập tên đăng nhập'}
-              />
-            </label>
-
-            <label className="field">
-              <span>
-                {authMode === 'register'
-                  ? `Mật khẩu (tối thiểu ${minPasswordLength} ký tự)`
-                  : 'Mật khẩu'}
-              </span>
-              <input
-                className="input"
-                type="password"
-                autoComplete={authMode === 'register' ? 'new-password' : 'current-password'}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-                minLength={authMode === 'register' ? minPasswordLength : undefined}
-                placeholder="Nhập mật khẩu"
-              />
-            </label>
-
-            {error && (
-              <div className="alert error" role="alert">
-                {error}
+                <label className="se-auth-field">Họ và tên<input autoComplete="name" minLength={2} maxLength={80} value={displayName} onChange={e => setDisplayName(e.target.value)} required placeholder="Nhập họ và tên" /></label>
+                {role === 'teacher' && <label className="se-auth-field">Mã mời giáo viên<input autoComplete="off" value={inviteCode} onChange={e => setInviteCode(e.target.value)} required placeholder="Mã do quản trị viên cấp" /></label>}
+              </>}
+              <label className="se-auth-field">Tên đăng nhập
+                <span className="se-auth-input"><UserRound size={18} aria-hidden="true" /><input autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={32} minLength={authMode === 'register' ? 3 : undefined} pattern={authMode === 'register' ? '[A-Za-z0-9._\\\\-]{3,32}' : undefined} value={username} onChange={e => setUsername(e.target.value)} required placeholder="Nhập tên đăng nhập" /></span>
+              </label>
+              <div className="se-auth-field">
+                <label htmlFor="se-auth-password">Mật khẩu {authMode === 'register' && <small>(ít nhất {minPasswordLength} ký tự)</small>}</label>
+                <span className="se-auth-input"><LockKeyhole size={18} aria-hidden="true" /><input id="se-auth-password" type={showPassword ? 'text' : 'password'} autoComplete={authMode === 'register' ? 'new-password' : 'current-password'} value={password} onChange={e => setPassword(e.target.value)} required maxLength={128} minLength={authMode === 'register' ? minPasswordLength : undefined} placeholder="Nhập mật khẩu" /><button type="button" onClick={() => setShowPassword(v => !v)} aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'} aria-pressed={showPassword}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button></span>
               </div>
-            )}
-
-            <button
-              type="submit"
-              className="btn primary lg-submit"
-              disabled={
-                busy ||
-                !username.trim() ||
-                !password ||
-                (authMode === 'register' &&
-                  (!displayName.trim() ||
-                    password.length < minPasswordLength ||
-                    (role === 'teacher' && !inviteCode.trim())))
-              }
-            >
-              {busy
-                ? authMode === 'register'
-                  ? 'Đang tạo tài khoản…'
-                  : 'Đang xác thực…'
-                : authMode === 'register'
-                  ? role === 'teacher'
-                    ? 'Tạo tài khoản Giáo viên'
-                    : 'Tạo tài khoản Học sinh'
-                  : 'Đăng nhập'}
-              {!busy && <ArrowRight size={16} aria-hidden="true" />}
-            </button>
+              {error && <div className="alert error" role="alert">{error}</div>}
+              <button className="se-auth-submit" type="submit" disabled={busy || !username.trim() || !password || (authMode === 'register' && (!displayName.trim() || password.length < minPasswordLength || (role === 'teacher' && !inviteCode.trim())))}>
+                {busy ? 'Đang xử lý…' : authMode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản'} {!busy && <ArrowRight size={19} aria-hidden="true" />}
+              </button>
+            </fieldset>
           </form>
+          {authMode === 'login' && demoAccounts.length > 0 && <div className="se-auth-demo">
+            <span>DỮ LIỆU MẪU</span>
+            <button type="button" disabled={busy} onClick={() => setShowRoleModal(true)}><KeyRound size={17} /> Trải nghiệm tài khoản mẫu <ArrowRight size={16} /></button>
+          </div>}
+          <div className="se-auth-help"><ShieldCheck size={16} aria-hidden="true" /> {authMode === 'login' ? 'Quên mật khẩu? Liên hệ quản trị viên.' : 'Quyền truy cập được xác định bởi hệ thống.'}</div>
         </div>
+        <footer className="se-auth-footer">SmartExam · Nền tảng Toán THPT</footer>
       </section>
 
       {showRoleModal && demoAccounts.length > 0 && (

@@ -58,6 +58,7 @@ export const Report = lazyNamed(() => import('./pages/teacher/Report'), 'Report'
 export const StudentProfilePage = lazyNamed(() => import('./pages/teacher/ClassView'), 'StudentProfilePage');
 export const TeacherAttemptView = lazyNamed(() => import('./pages/teacher/ClassView'), 'TeacherAttemptView');
 export const PeriodicReports = lazyNamed(() => import('./pages/teacher/PeriodicReports'), 'PeriodicReports');
+export const AdminHome = lazyNamed(() => import('./pages/admin/AdminHome'), 'AdminHome');
 export const LessonAdmin = lazyNamed(() => import('./pages/admin/Lessons'), 'LessonAdmin');
 export const CurriculumAdmin = lazyNamed(() => import('./pages/admin/Curriculum'), 'CurriculumAdmin');
 
@@ -128,7 +129,7 @@ export function buildRoutes(role: User['role'], logout: () => void): RouteEntry[
 
   if (role === 'admin') {
     return [
-      ['/', () => <Bank />],
+      ['/', () => <AdminHome />],
       ['/ngan-hang', () => <Bank />],
       ['/nhap-de', () => <ImportPage />],
       ['/do-phu', () => <BankCoverage />],
@@ -202,6 +203,7 @@ export function getSearchItems(role: User['role']) {
   }
   if (role === 'admin') {
     return [
+      { title: 'Tổng quan quản trị', desc: 'Độ phủ, học liệu và lối tắt nghiệp vụ', path: '/', icon: Home },
       { title: 'Ngân hàng câu hỏi', desc: 'Kho câu hỏi chuẩn GDPT 2018 & duyệt hàng loạt', path: '/ngan-hang', icon: Database },
       { title: 'Nhập đề & gói học liệu', desc: 'Tách câu hỏi từ Word, PDF, Excel hoặc gói JSON', path: '/nhap-de', icon: Upload },
       { title: 'Đề thi có sẵn', desc: 'Quản lý đề chính thức cho giáo viên & học sinh', path: '/thu-vien', icon: FolderOpen },

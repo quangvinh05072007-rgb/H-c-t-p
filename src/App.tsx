@@ -21,7 +21,7 @@ import {
   Sun,
   User as UserIcon,
 } from 'lucide-react';
-import { get, post, setSessionToken, setUnauthorizedHandler } from './api';
+import { ApiError, get, post, setSessionToken, setUnauthorizedHandler } from './api';
 import {
   AppCtx,
   AzotaLogo,
@@ -236,7 +236,14 @@ export function App() {
 
   const logout = async () => {
     setAccountOpen(false);
-    await post('/api/logout').catch(() => {});
+    try {
+      await post('/api/logout');
+    } catch (err) {
+      if (!(err instanceof ApiError && err.status === 401)) {
+        toast('Chưa đăng xuất được khỏi máy chủ. Kiểm tra kết nối và thử lại.');
+        return;
+      }
+    }
     setSessionToken(null);
     setUser(null);
     go('/');
@@ -264,8 +271,8 @@ export function App() {
   const isHomeActive = path === '/' || path === '';
 
   // Admin 4 content-studio pillars: Ngân hàng · Đề thi có sẵn · Bài tự học · Chương trình
-  const isAdminBankActive = isHomeActive || pathMatchesAny(path, ['/ngan-hang', '/nhap-de', '/do-phu', '/can-sua']);
-  const isAdminExamsActive = pathMatchesAny(path, ['/thu-vien', '/kho-de', '/de-thi', '/tai-lieu', '/ra-de', '/soan-de', '/de-thi-moi', '/dao-de', '/tron-de']);
+  const isAdminBankActive = pathMatchesAny(path, ['/ngan-hang', '/nhap-de', '/do-phu', '/can-sua']);
+  const isAdminExamsActive = pathMatchesAny(path, ['/thu-vien', '/kho-de', '/de-thi', '/tai-lieu', '/ra-de', '/tao-de', '/tai-de', '/soan-de', '/de-thi-moi', '/dao-de', '/tron-de']);
   const isAdminLessonsActive = pathMatchesAny(path, ['/bai-tu-hoc']);
   const isAdminCurriculumActive = pathMatchesAny(path, ['/chuong-trinh']);
 
@@ -302,6 +309,7 @@ export function App() {
         ]
       : user.role === 'admin'
       ? [
+          { path: '/', label: 'Tổng quan', icon: Home, active: isHomeActive },
           { path: '/ngan-hang', label: 'Ngân hàng', icon: Database, active: isAdminBankActive },
           { path: '/thu-vien', label: 'Đề có sẵn', icon: FolderOpen, active: isAdminExamsActive },
           { path: '/bai-tu-hoc', label: 'Bài tự học', icon: BookOpen, active: isAdminLessonsActive },
