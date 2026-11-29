@@ -104,7 +104,7 @@ export async function importScannedPdf(bytes, options = {}) {
         refs.push(`[[img:${key}]]`);
       }
       const stem = refs.join('\n');
-      return { num: segment.num, part: segment.part, type: segment.type, stem, sourceStem: stem,
+      return { num: segment.num, part: segment.part, type: segment.type, stem, sourceStem: stem, sourcePage: segment.start.page + 1,
         ocrText: segment.text.join('\n'), sourceReviewed: false,
         options: segment.type === 'short' ? [] : segment.type === 'tf' ? ['Ý a trong ảnh gốc', 'Ý b trong ảnh gốc', 'Ý c trong ảnh gốc', 'Ý d trong ảnh gốc'] : ['A', 'B', 'C', 'D'],
         answer: null, explanation: '', warnings: ['Câu từ PDF scan: kiểm tra ảnh cắt, loại câu và nhập đáp án trước khi lưu.'] };
