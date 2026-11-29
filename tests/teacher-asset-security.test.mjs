@@ -158,3 +158,38 @@ test('Written homework accepts only assigned student files and stores manual gra
   assert.equal(app.db.get('SELECT COUNT(*) n FROM attempts WHERE assignment_id = ?', id).n, 0);
   assert.equal((await lan('POST', '/api/exams/' + exam.id + '/trash', {})).status, 409);
 });
+
+test('Teacher file and answer import are private; detailed matrix is exact', async () => {
+  const lan=await login('gv.lan'), minh=await login('gv.minh'), student=await login('hs.an.nm');
+  const csv=Buffer.from('Loại,Nội dung,A,B,C,D,Đáp án,Chủ đề,Mức độ,Lời giải\nTN,Đạo hàm x bình phương,2x,x,2,1,A,T11.DAOHAM,1,');
+  const imported=await lan('POST','/api/exams/import-file?filename=de.csv',undefined,csv);
+  assert.equal(imported.status,200,JSON.stringify(imported.data));
+  assert.equal(imported.data.questions.length,1);
+  assert.equal((await minh('GET','/api/documents/'+imported.data.documentId)).status,404);
+  const key=await lan('POST','/api/exams/import-answers',{text:'1. A\n2. B'});
+  assert.equal(key.status,200);
+  assert.equal(key.data.entries.length,2);
+  assert.equal((await student('POST','/api/exams/import-answers',{text:'1. A'})).status,403);
+  const coverage=await lan('GET','/api/exams/bank-coverage');
+  assert.equal(coverage.status,200);
+  assert.equal((await student('GET','/api/exams/bank-coverage')).status,403);
+  const cell=coverage.data.cells.find(c=>c.available>0);
+  assert.ok(cell);
+  const one={topic:cell.topic,type:cell.type,level:cell.level,count:1};
+  const generated=await lan('POST','/api/exams/generate',{cells:[one],seed:'exact'});
+  assert.equal(generated.status,200,JSON.stringify(generated.data));
+  assert.equal(generated.data.items.length,1);
+  assert.equal(generated.data.items[0].topic,one.topic);
+  assert.equal(generated.data.items[0].type,one.type);
+  assert.equal(generated.data.items[0].level,one.level);
+  assert.equal((await lan('POST','/api/exams/generate',{cells:[one,one]})).status,400);
+  assert.equal((await lan('POST','/api/exams/generate',{cells:[{...one,count:0}]})).status,400);
+  const unavailable=coverage.data.cells.find(c=>c.available<(c.type==='mcq'?60:20));
+  assert.ok(unavailable);
+  assert.equal((await lan('POST','/api/exams/generate',{cells:[{topic:unavailable.topic,type:unavailable.type,level:unavailable.level,count:unavailable.available+1}]})).status,409);
+  const template=await lan('POST','/api/blueprints',{name:'Ma trận chính xác',blueprint:{counts:{mcq:one.type==='mcq'?1:0,tf:one.type==='tf'?1:0,short:one.type==='short'?1:0},levels:{1:40,2:30,3:30},topics:[one.topic],durationMin:45,cells:[one],strictFresh:true}});
+  assert.equal(template.status,200);
+  const stored=(await lan('GET','/api/blueprints')).data.blueprints.find(b=>b.id===template.data.id);
+  assert.deepEqual(stored.blueprint.cells,[one]);
+  assert.equal(stored.blueprint.strictFresh,true);
+});
