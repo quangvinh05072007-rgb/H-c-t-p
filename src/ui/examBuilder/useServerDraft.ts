@@ -8,19 +8,23 @@ export function useServerDraft<T>(key: string, snapshot: T, enabled: boolean) {
   const [recovered, setRecovered] = useState<T | null>(null);
   const [status, setStatus] = useState('Đang kiểm tra bản nháp…');
   const last = useRef('');
+  const activePath = useRef<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const serialized = JSON.stringify(snapshot);
   useEffect(() => {
     let alive = true;
+    activePath.current = path;
+    last.current = '';
     setReady(false);
+    setRecovered(null);
     get<{ draft: T | null }>(path).then(r => {
       if (!alive) return;
       setRecovered(r.draft);
       setReady(!r.draft);
       setStatus(r.draft ? 'Có bản nháp đã lưu' : '');
     }).catch(() => { if (alive) setStatus('Không tải được bản nháp. Tải lại trang để thử lại.'); });
-    return () => { alive = false; };
+    return () => { alive = false; if (activePath.current === path) activePath.current = null; };
   }, [path]);
   useEffect(() => {
     if (!ready || !enabled || serialized === last.current) return;
@@ -29,6 +33,7 @@ export function useServerDraft<T>(key: string, snapshot: T, enabled: boolean) {
       timer.current = null;
       const body = JSON.parse(serialized);
       queue.current = queue.current.catch(() => {}).then(async () => {
+        if (activePath.current !== path) return;
         try {
           await put(path, body);
           last.current = serialized;
@@ -49,6 +54,7 @@ export function useServerDraft<T>(key: string, snapshot: T, enabled: boolean) {
     last.current = serialized;
     try {
       await queue.current.catch(() => {});
+      if (activePath.current !== path) return;
       await del(path);
       setRecovered(null); setReady(true); setStatus('');
     } catch { setStatus('Không xóa được bản nháp cũ.'); }
