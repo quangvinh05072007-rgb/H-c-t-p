@@ -37,6 +37,7 @@ jobs:
       - name: Run core security, math, grading & reliability tests
         run: |
           node --test \
+            tests/auth-input-regression.test.mjs \
             tests/security-hardening.test.mjs \
             tests/breakthrough-core.test.mjs \
             tests/grading.test.mjs \
@@ -81,6 +82,9 @@ jobs:
 
       - name: Teacher workspace browser smoke (desktop and mobile)
         run: node tests/teacher-browser-smoke.mjs
+
+      - name: Login, admin and student browser smoke (desktop and mobile)
+        run: node tests/auth-admin-student-browser-smoke.mjs
 
       - name: Dependency audit (high/critical gate)
         run: npm audit --omit=dev --audit-level=high

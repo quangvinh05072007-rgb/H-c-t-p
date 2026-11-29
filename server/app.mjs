@@ -1027,6 +1027,9 @@ export function createApp(config = {}) {
           } catch {
             fail(400, 'Dữ liệu gửi lên không phải JSON hợp lệ.');
           }
+          if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+            fail(400, 'Dữ liệu JSON phải là một đối tượng.');
+          }
         }
       }
       const cookieOut = [];

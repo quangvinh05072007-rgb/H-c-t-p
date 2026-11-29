@@ -166,15 +166,15 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
                     <button type="button" aria-pressed={role === 'teacher'} onClick={() => { setRole('teacher'); setError(null); }}><UserCheck size={18} /> Giáo viên</button>
                   </div>
                 </div>
-                <label className="se-auth-field">Họ và tên<input autoComplete="name" value={displayName} onChange={e => setDisplayName(e.target.value)} required placeholder="Nhập họ và tên" /></label>
+                <label className="se-auth-field">Họ và tên<input autoComplete="name" minLength={2} maxLength={80} value={displayName} onChange={e => setDisplayName(e.target.value)} required placeholder="Nhập họ và tên" /></label>
                 {role === 'teacher' && <label className="se-auth-field">Mã mời giáo viên<input autoComplete="off" value={inviteCode} onChange={e => setInviteCode(e.target.value)} required placeholder="Mã do quản trị viên cấp" /></label>}
               </>}
               <label className="se-auth-field">Tên đăng nhập
-                <span className="se-auth-input"><UserRound size={18} aria-hidden="true" /><input autoComplete="username" autoCapitalize="none" spellCheck={false} value={username} onChange={e => setUsername(e.target.value)} required placeholder="Nhập tên đăng nhập" /></span>
+                <span className="se-auth-input"><UserRound size={18} aria-hidden="true" /><input autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={32} minLength={authMode === 'register' ? 3 : undefined} pattern={authMode === 'register' ? '[A-Za-z0-9._\\-]{3,32}' : undefined} value={username} onChange={e => setUsername(e.target.value)} required placeholder="Nhập tên đăng nhập" /></span>
               </label>
               <div className="se-auth-field">
                 <label htmlFor="se-auth-password">Mật khẩu {authMode === 'register' && <small>(ít nhất {minPasswordLength} ký tự)</small>}</label>
-                <span className="se-auth-input"><LockKeyhole size={18} aria-hidden="true" /><input id="se-auth-password" type={showPassword ? 'text' : 'password'} autoComplete={authMode === 'register' ? 'new-password' : 'current-password'} value={password} onChange={e => setPassword(e.target.value)} required minLength={authMode === 'register' ? minPasswordLength : undefined} placeholder="Nhập mật khẩu" /><button type="button" onClick={() => setShowPassword(v => !v)} aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'} aria-pressed={showPassword}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button></span>
+                <span className="se-auth-input"><LockKeyhole size={18} aria-hidden="true" /><input id="se-auth-password" type={showPassword ? 'text' : 'password'} autoComplete={authMode === 'register' ? 'new-password' : 'current-password'} value={password} onChange={e => setPassword(e.target.value)} required maxLength={128} minLength={authMode === 'register' ? minPasswordLength : undefined} placeholder="Nhập mật khẩu" /><button type="button" onClick={() => setShowPassword(v => !v)} aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'} aria-pressed={showPassword}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button></span>
               </div>
               {error && <div className="alert error" role="alert">{error}</div>}
               <button className="se-auth-submit" type="submit" disabled={busy || !username.trim() || !password || (authMode === 'register' && (!displayName.trim() || password.length < minPasswordLength || (role === 'teacher' && !inviteCode.trim())))}>

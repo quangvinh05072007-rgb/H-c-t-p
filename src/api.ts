@@ -52,15 +52,26 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 60000);
   let res: Response;
+  let data: any = null;
   try {
     res = await fetch(path, { method, headers, body: payload, credentials: 'include', signal: ctrl.signal });
-  } catch {
-    throw new ApiError(0, 'Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.', null);
+    const type = res.headers.get('content-type') ?? '';
+    if (type.includes('json')) {
+      try {
+        data = await res.json();
+      } catch (err) {
+        if (ctrl.signal.aborted) throw err;
+        if (res.ok) throw new ApiError(res.status, 'Máy chủ trả về dữ liệu không hợp lệ. Vui lòng thử lại.', null);
+      }
+    } else if (res.ok && res.status !== 204) {
+      throw new ApiError(res.status, 'Máy chủ trả về dữ liệu không đúng định dạng. Vui lòng thử lại.', null);
+    }
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    throw new ApiError(0, ctrl.signal.aborted ? 'Máy chủ phản hồi quá chậm. Vui lòng thử lại.' : 'Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.', null);
   } finally {
     clearTimeout(timer);
   }
-  const type = res.headers.get('content-type') ?? '';
-  const data = type.includes('json') ? await res.json() : null;
   if (!res.ok) {
     if (res.status === 401 && path !== '/api/login') {
       setSessionToken(null);

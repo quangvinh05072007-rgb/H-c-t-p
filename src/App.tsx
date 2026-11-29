@@ -21,7 +21,7 @@ import {
   Sun,
   User as UserIcon,
 } from 'lucide-react';
-import { get, post, setSessionToken, setUnauthorizedHandler } from './api';
+import { ApiError, get, post, setSessionToken, setUnauthorizedHandler } from './api';
 import {
   AppCtx,
   AzotaLogo,
@@ -236,7 +236,14 @@ export function App() {
 
   const logout = async () => {
     setAccountOpen(false);
-    await post('/api/logout').catch(() => {});
+    try {
+      await post('/api/logout');
+    } catch (err) {
+      if (!(err instanceof ApiError && err.status === 401)) {
+        toast('Chưa đăng xuất được khỏi máy chủ. Kiểm tra kết nối và thử lại.');
+        return;
+      }
+    }
     setSessionToken(null);
     setUser(null);
     go('/');
