@@ -678,6 +678,7 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
           <h1>{source === 'word' ? 'Tải đề Word' : 'Soạn đề'}</h1>
         </div>
       </header>
+      {source === null && draft.recovered && <div className="row wrap card"><span>Có bản nháp xưởng A4.</span><button className="btn sm" onClick={restoreDraft}>Khôi phục</button><button className="btn sm ghost" onClick={() => void draft.clear()}>Bỏ bản nháp</button></div>}
       {source === 'word' ? <WordExamComposer classId={defaultClassId} /> : (
         <div className="composer-source-grid">
           <button type="button" className="card composer-source" onClick={() => setSource('bank')}>
