@@ -37,6 +37,7 @@ Giáo viên và học sinh có thể tự đăng ký và dùng ngay; không cầ
 ### Cấu hình biến môi trường (`.env.example`)
 - `PORT`: Cổng chạy máy chủ (mặc định `4700`, môi trường phát triển/xem trước có thể đặt `3000`).
 - `ADMIN_PASSWORD`: Mật khẩu quản trị khi khởi tạo dữ liệu ban đầu.
+- `SMARTEXAM_DEMO=true`: Bật dữ liệu và nút đăng nhập mẫu ngoài production. Máy chủ chỉ tạo dữ liệu trên cơ sở dữ liệu trống.
 - `VITE_ENABLE_DEMO`: Để trống hoặc `false` khi triển khai thật.
 
 ---

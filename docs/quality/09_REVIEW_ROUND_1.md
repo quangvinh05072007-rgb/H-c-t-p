@@ -1,5 +1,7 @@
 # 09 — Review Round 1: Technical, Architecture & Security Self-Review
 
+> Cập nhật 29/11/2026: theo yêu cầu chủ ứng dụng, giáo viên tự đăng ký và dùng ngay, không cần mã mời. Những mục về `TEACHER_INVITE_CODE` dưới đây là ghi nhận lịch sử, đã được thay thế. Giữ mật khẩu giáo viên tối thiểu 8 ký tự, rate limit, chặn tự đăng ký Quản trị và kiểm tra quyền dữ liệu.
+
 > **Tuyên bố minh bạch:** Đây là **tự phản biện theo vai trò (Role-Based Self-Review)** đảm nhiệm góc nhìn Principal Software Architect & Cybersecurity Engineer, không phải biên bản thẩm định của kiểm toán viên độc lập bên ngoài.
 
 ---

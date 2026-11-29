@@ -1,3 +1,5 @@
+import { apiErrorMessage, readApiPayload } from './utils/apiResponse';
+
 // Gọi API máy chủ. Lỗi trả về luôn có câu tiếng Việt nói cách sửa.
 export class ApiError extends Error {
   status: number;
@@ -15,6 +17,7 @@ export function setUnauthorizedHandler(fn: () => void) {
 }
 
 let memoryToken: string | null = null;
+let sessionVersion = 0;
 
 try {
   // Dọn khóa phiên cũ trong localStorage (hiện dùng cookie HttpOnly từ máy chủ).
@@ -22,6 +25,7 @@ try {
 } catch {}
 
 export function setSessionToken(token: string | null) {
+  sessionVersion++;
   memoryToken = token || null;
   try {
     localStorage.removeItem('se_session_token');
@@ -33,7 +37,8 @@ export function getSessionToken(): string | null {
 }
 
 export async function api<T = any>(method: string, path: string, body?: unknown, opts: { raw?: Blob | ArrayBuffer; timeoutMs?: number } = {}): Promise<T> {
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { accept: 'application/json' };
+  const requestSession = sessionVersion;
   const token = getSessionToken();
   if (token) {
     headers['authorization'] = `Bearer ${token}`;
@@ -49,6 +54,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
   } else if (method !== 'GET') {
     headers['content-type'] = 'application/json';
   }
+  if (method !== 'GET') headers['x-smartexam'] = '1';
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 60000);
   let res: Response;
@@ -59,14 +65,16 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
   } finally {
     clearTimeout(timer);
   }
-  const type = res.headers.get('content-type') ?? '';
-  const data = type.includes('json') ? await res.json() : null;
+  const { data, isJson } = await readApiPayload(res);
   if (!res.ok) {
-    if (res.status === 401 && path !== '/api/login') {
+    if (res.status === 401 && requestSession === sessionVersion && path !== '/api/login' && path !== '/api/register') {
       setSessionToken(null);
       if (onUnauthorized) onUnauthorized();
     }
-    throw new ApiError(res.status, data?.error ?? `Lỗi ${res.status}`, data);
+    throw new ApiError(res.status, apiErrorMessage(res.status, data), data);
+  }
+  if (!isJson && res.status !== 204) {
+    throw new ApiError(502, 'Máy chủ trả về trang web thay vì dữ liệu API. Hãy chạy máy chủ SmartExam và mở app bằng địa chỉ chính.', null);
   }
   if (data?.token) {
     setSessionToken(data.token);
@@ -83,16 +91,17 @@ export const del = <T = any>(p: string, b?: unknown) => api<T>('DELETE', p, b);
 /** Tải file (Word, CSV) qua trình duyệt. */
 export async function download(path: string, fallbackName: string) {
   const headers: Record<string, string> = {};
+  const requestSession = sessionVersion;
   const token = getSessionToken();
   if (token) headers['authorization'] = `Bearer ${token}`;
   const res = await fetch(path, { headers, credentials: 'include' });
   if (!res.ok) {
-    const d = await res.json().catch(() => null);
-    if (res.status === 401) {
+    const { data: d } = await readApiPayload(res);
+    if (res.status === 401 && requestSession === sessionVersion) {
       setSessionToken(null);
       if (onUnauthorized) onUnauthorized();
     }
-    throw new ApiError(res.status, d?.error ?? 'Không tải được file.', d);
+    throw new ApiError(res.status, apiErrorMessage(res.status, d), d);
   }
   const blob = await res.blob();
   const cd = res.headers.get('content-disposition') ?? '';

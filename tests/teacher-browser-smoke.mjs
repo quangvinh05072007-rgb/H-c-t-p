@@ -141,6 +141,7 @@ try {
     await signup.getByLabel('Họ và tên', { exact: true }).fill('Giáo viên đăng ký mới');
     await signup.getByLabel('Tên đăng nhập', { exact: true }).fill('gv.public.signup');
     await signup.getByLabel('Mật khẩu (tối thiểu 8 ký tự)', { exact: true }).fill('PublicTeacher123');
+    await signup.getByLabel('Nhập lại mật khẩu', { exact: true }).fill('PublicTeacher123');
     await signup.getByRole('button', { name: 'Tạo tài khoản Giáo viên', exact: true }).click();
     await signup.getByRole('heading', { name: /Chào buổi/ }).waitFor();
     assert.equal((await signupContext.request.get(base + '/api/exams')).status(), 200);

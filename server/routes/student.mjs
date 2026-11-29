@@ -436,7 +436,7 @@ export function registerStudentRoutes(ctx) {
     );
     const rootOf = Object.fromEntries(db.all('SELECT id, root_id FROM exams WHERE school_id = ?', user.school_id).map((r) => [r.id, r.root_id ?? r.id]));
     const attempts = db.all(
-      `SELECT id, exam_id, title, mode, score10, status, started_at, submitted_at
+      `SELECT id, exam_id, title, mode, score10, status, started_at, submitted_at, layout_json
        FROM attempts
        WHERE student_id = ? AND kind = 'practice' AND (mode IS NULL OR mode != 'mock')
        ORDER BY started_at DESC`,
@@ -464,9 +464,9 @@ export function registerStudentRoutes(ctx) {
       const tNow = now();
       const openRows = db.all(
         `SELECT id, exam_id, target_json FROM assignments
-         WHERE class_id IN (${classes.map(() => '?').join(',')}) AND open_at <= ? AND close_at >= ?
+         WHERE school_id = ? AND class_id IN (${classes.map(() => '?').join(',')}) AND open_at <= ? AND close_at >= ?
          ORDER BY open_at DESC`,
-        ...classes, tNow, tNow,
+        user.school_id, ...classes, tNow, tNow,
       );
       for (const a of openRows) {
         if (Array.isArray(a.target) && !a.target.includes(user.id)) continue;
@@ -482,7 +482,8 @@ export function registerStudentRoutes(ctx) {
       const dur = e.duration_min || blueprint.durationMin || 90;
       const list = byExam[e.id] ?? [];
       const done = list.filter((a) => a.status !== 'in_progress');
-      const scored = done.filter((a) => a.score10 !== null);
+      const scoreFor = (a) => (a.layout ?? []).some((it) => lockedQids.has(Number(it.qid))) ? null : a.score10;
+      const scored = done.filter((a) => scoreFor(a) !== null);
       const timed = scored.filter((a) => a.mode === 'timed');
       const inProgress = list.find((a) => a.status === 'in_progress') ?? null;
       const category = examCategory(e.category, e.title, dur);
@@ -514,7 +515,7 @@ export function registerStudentRoutes(ctx) {
         attemptId: done[0]?.id ?? null,
         openAssignmentId,
         lockedByAssignment,
-        history: done.slice(0, 6).map((a) => ({ id: a.id, mode: a.mode === 'timed' ? 'timed' : 'practice', score10: a.score10, at: a.submitted_at ?? a.started_at })),
+        history: done.slice(0, 6).map((a) => ({ id: a.id, mode: a.mode === 'timed' ? 'timed' : 'practice', score10: scoreFor(a), at: a.submitted_at ?? a.started_at })),
       };
     });
     return { exams, totalCount: exams.length, completedCount: exams.filter((x) => x.completed).length };

@@ -1,28 +1,31 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FileUp, Printer, ArrowUp, ArrowDown, Copy, Trash2, Plus, Download } from 'lucide-react';
-import { api, post, download } from '../../api';
+import { api, get, post, download } from '../../api';
 import { ExamPrintModal } from '../ExamPrintModal';
 import { MathText } from '../MathText';
 import { QuestionEditor, type Draft } from '../QuestionEditor';
 import { ErrorBox, go, useApp } from '../kit';
 import { useServerDraft } from './useServerDraft';
+import { importProblems, matchImportKey } from '../../../shared/importQuality.mjs';
 
-type Imported = Draft & { num?: number; part?: string | null; sourceIndex?: number };
+type Imported = Draft & { num?: number; part?: string | null; sourceIndex?: number; answerReviewed?: boolean; sourceReviewed?: boolean; answerConflict?: boolean; visualMath?: boolean };
+type ImportJob = { id: number; name: string; state: string; errorCode?: string };
+type ImportResult = { questions: Imported[]; warnings: string[]; documentId?: number };
+type KeyMatch = { entry: KeyEntry; index: number; safe: boolean };
 type KeyEntry = { num: number; part: string | null; kind: string; value: any };
-function reviewProblems(q: Draft): string[] {
-  const problems: string[] = [];
-  if (!q.stem?.trim()) problems.push('Thiếu nội dung');
-  if (!q.topic) problems.push('Thiếu chuyên đề');
-  if (q.type !== 'short' && (q.options?.length !== 4 || q.options.some(o => !o?.trim()))) problems.push('Thiếu phương án');
-  if (q.type === 'mcq' && !(Number.isInteger(q.answer) && q.answer >= 0 && q.answer <= 3)) problems.push('Thiếu đáp án');
-  if (q.type === 'tf' && (!Array.isArray(q.answer) || q.answer.length !== 4 || q.answer.some((v: unknown) => typeof v !== 'boolean'))) problems.push('Thiếu đáp án');
-  if (q.type === 'short' && (q.answer == null || !String(q.answer).trim())) problems.push('Thiếu đáp án');
-  return problems;
-}
+const reviewProblems = importProblems;
 export function WordExamComposer({ classId }: { classId: number | null }) {
   const { meta } = useApp();
   const [questions, setQuestions] = useState<Imported[]>([]);
   const [originals, setOriginals] = useState<Imported[]>([]);
+  const [recoverableJobs, setRecoverableJobs] = useState<ImportJob[]>([]);
+  useEffect(() => { let alive = true; void get<{ jobs: ImportJob[] }>('/api/exams/import-jobs').then(r => { if (alive) setRecoverableJobs(r.jobs); }).catch(() => {}); return () => { alive = false; }; }, []);
+  const [scanMode, setScanMode] = useState(false);
+  const [scanFile, setScanFile] = useState<File | null>(null);
+  const [importProgress, setImportProgress] = useState('');
+  const currentJob = useRef<number | null>(null);
+  const sequence = useRef(0);
+  useEffect(() => () => { sequence.current++; if (currentJob.current) void post(`/api/exams/import-jobs/${currentJob.current}/cancel`, {}).catch(() => {}); }, []);
   const [compare, setCompare] = useState(false);
   const [keyText, setKeyText] = useState('');
   const [keyEntries, setKeyEntries] = useState<KeyEntry[]>([]);
@@ -33,6 +36,7 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
   const [warnings, setWarnings] = useState<string[]>([]);
   const [filename, setFilename] = useState('');
   const [documentId, setDocumentId] = useState<number | null>(null);
+  const [importJobId, setImportJobId] = useState<number | null>(null);
   const [title, setTitle] = useState('');
   const [duration, setDuration] = useState(45);
   const [editing, setEditing] = useState<number | null>(null);
@@ -42,22 +46,45 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
   const [dragging, setDragging] = useState(false);
   const [reviewFilter, setReviewFilter] = useState<'all' | 'issues'>('all');
 
-  const draft = useServerDraft('word', { questions, originals, warnings, filename, documentId, title, duration }, !!questions.length && !busy);
+  const draft = useServerDraft('word', { questions, originals, warnings, filename, documentId, title, duration, keyText, importJobId }, !!questions.length && !busy);
   const restoreDraft = () => draft.restore(d => {
     setQuestions(d.questions); setOriginals(d.originals ?? []); setSelected([]); setKeyEntries([]); setWarnings(d.warnings); setFilename(d.filename); setDocumentId(d.documentId);
-    setTitle(d.title); setDuration(d.duration); setEditing(null);
+    setTitle(d.title); setDuration(d.duration); setKeyText(d.keyText ?? ''); setImportJobId(d.importJobId ?? null); setEditing(null);
   });
-  async function readWord(file: File) {
-    if (busy) return;
+  async function readWord(file: File | { name: string }, scan = scanMode, resumeId?: number) {
+    if (busy || !draft.loaded) return;
     if (!/\.(docx|pdf|xlsx|csv|txt)$/i.test(file.name)) { setError('Chỉ hỗ trợ Word, PDF có chữ, Excel, CSV hoặc TXT.'); return; }
-    if (!file.size || file.size > 25 * 1024 * 1024) { setError('File phải lớn hơn 0 và không quá 25 MB.'); return; }
+    if (!resumeId && (!(file instanceof File) || !file.size || file.size > 25 * 1024 * 1024)) { setError('File phải lớn hơn 0 và không quá 25 MB.'); return; }
     setBusy(true);
     setError('');
+    const own = ++sequence.current;
     try {
-      const result = await api<{ questions: Imported[]; warnings: string[]; documentId?: number }>(
-        'POST', `/api/exams/import-file?filename=${encodeURIComponent(file.name)}`, undefined,
-        { raw: await file.arrayBuffer(), timeoutMs: 60000 },
-      );
+      setImportProgress('Đang tải file và xếp hàng đọc đề…'); setScanFile(null);
+      let created = { id: resumeId ?? 0 };
+      if (!resumeId) {
+        if (!(file instanceof File)) throw new Error('Chọn lại file đề thi.');
+        created = await api<{ id: number }>('POST', `/api/exams/import-jobs?filename=${encodeURIComponent(file.name)}${scan ? '&scan=1' : ''}`, undefined, { raw: file, timeoutMs: 60000 });
+      }
+      if (sequence.current !== own) { void post(`/api/exams/import-jobs/${created.id}/cancel`, {}).catch(() => {}); return; }
+      currentJob.current = created.id;
+      let result: ImportResult | null = null;
+      const started = Date.now();
+      while (Date.now() - started < 130000) {
+        if (sequence.current !== own) return;
+        const response = await get<{ job: { state: string; error?: string; errorCode?: string; progress?: { phase?: string; page?: number; pages?: number; progress?: number }; result: ImportResult | null } }>(`/api/exams/import-jobs/${created.id}`);
+        if (sequence.current !== own) return;
+        const job = response.job;
+        if (job.state === 'completed') { result = job.result; break; }
+        if (job.state === 'failed' || job.state === 'cancelled') {
+          if (job.errorCode === 'PDF_SCAN_REQUIRES_OCR' && file instanceof File) setScanFile(file);
+          throw new Error(job.error || 'Đã hủy đọc đề.');
+        }
+        setImportProgress(job.progress?.page ? `Đang đọc trang ${job.progress.page}/${job.progress.pages ?? '?'}${job.progress.phase === 'ocr' ? ' · OCR cục bộ' : ''}` : 'Đang tách câu và giữ công thức, hình ảnh…');
+        await new Promise(resolve => setTimeout(resolve, 500));
+      }
+      if (!result) { await post(`/api/exams/import-jobs/${created.id}/cancel`, {}).catch(() => {}); throw new Error('Đọc đề quá lâu. Hãy thử file nhỏ hơn.'); }
+      setRecoverableJobs([]);
+      setImportJobId(created.id);
       setOriginals(result.questions);
       setQuestions(result.questions.map((q, sourceIndex) => ({ ...q, sourceIndex })));
       setSelected([]); setKeyEntries([]); setKeyMessage('');
@@ -68,9 +95,9 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
       setEditing(null);
       setReviewFilter('all');
     } catch (error) {
-      setError(error instanceof Error ? error.message : 'Không đọc được file.');
+      if (sequence.current === own) setError(error instanceof Error ? error.message : 'Không đọc được file.');
     } finally {
-      setBusy(false);
+      if (sequence.current === own) { currentJob.current = null; setImportProgress(''); setBusy(false); }
     }
   }
 
@@ -82,6 +109,7 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
       const result = await post<{ exam: { id: number } }>('/api/exams/import-word/save', {
         origin: filename,
         documentId,
+        jobId: importJobId,
         questions,
         createExam: { title: title.trim(), durationMin: duration },
       });
@@ -113,13 +141,8 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
     } catch (e) { setError(e instanceof Error ? e.message : 'Không đọc được đáp án.'); }
     finally { setBusy(false); }
   }
-  const keyMatches = keyEntries.map(entry => {
-    const candidates = questions.map((q, i) => ({q, i})).filter(({q, i}) => q.type === entry.kind && (entry.part ? q.part === entry.part && q.num === entry.num : i + 1 === entry.num));
-    return { entry, index: candidates.length === 1 ? candidates[0].i : -1 };
-  });
-  const keyTargets = new Map<number, number>();
-  for (const m of keyMatches) if (m.index >= 0) keyTargets.set(m.index, (keyTargets.get(m.index) ?? 0) + 1);
-  const safeMatches = keyMatches.filter(m => m.index >= 0 && keyTargets.get(m.index) === 1);
+  const keyMatches: KeyMatch[] = matchImportKey(questions, keyEntries);
+  const safeMatches = keyMatches.filter(m => m.safe);
   function applyKey(overwrite: boolean) {
     if (overwrite && !window.confirm('Ghi đè đáp án hiện có ở các câu khớp duy nhất?')) return;
     let applied = 0;
@@ -127,7 +150,7 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
     for (const {entry, index} of safeMatches) {
       const q = next[index];
       if (overwrite || reviewProblems(q).includes('Thiếu đáp án')) {
-        next[index] = {...q, answer: entry.value}; applied++;
+        next[index] = {...q, answer: entry.value, answerReviewed: true}; applied++;
       }
     }
     setQuestions(next); setKeyEntries([]); setKeyMessage('Đã cập nhật ' + applied + ' câu; bỏ qua ' + (keyEntries.length - applied) + ' mục.');
@@ -138,16 +161,23 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
     if (j < 0 || j >= next.length) return;
     [next[i], next[j]] = [next[j], next[i]]; editList(next);
   };
-  const addQuestion = () => {
-    if (questions.length >= 100) return;
+  const addQuestion = async () => {
+    if (questions.length >= 100 || !draft.loaded) return;
+    if (draft.recovered) {
+      if (!window.confirm('Thay bản nháp đã lưu bằng đề mới?')) return;
+      await draft.clear();
+    }
     setQuestions([...questions, {type:'mcq', stem:'', options:['','','',''], answer:null, explanation:'', topic:null, level:1}]);
     setEditing(questions.length); setReviewFilter('all'); setSelected([]); setKeyEntries([]);
   };
   const problems = questions.map(reviewProblems);
   const issueCount = problems.filter(p => p.length).length;
   const valid = Boolean(title.trim() && questions.length && !issueCount && Number.isInteger(duration) && duration >= 5 && duration <= 300);
-  const selectFile = (file?: File) => {
-    if (file && !busy && (!questions.length || window.confirm('Thay đề đang đối chiếu bằng file này?'))) void readWord(file);
+  const selectFile = async (file?: File) => {
+    if (!file || busy || !draft.loaded) return;
+    if ((questions.length || draft.recovered) && !window.confirm('Thay đề đang đối chiếu hoặc bản nháp đã lưu bằng file này?')) return;
+    if (draft.recovered) await draft.clear();
+    void readWord(file);
   };
   return (
     <section className="composer-word stack">
@@ -155,25 +185,33 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
         {['Tải file đề thi', 'Đối chiếu đề thi', 'Lưu và giao đề'].map((label, i) => <li key={label} className={questions.length && i === 0 ? 'is-done' : ''} aria-current={i === (questions.length ? 1 : 0) ? 'step' : undefined}><b>{i + 1}</b>{label}</li>)}
       </ol>
       <div className="row wrap" role="status"><span className="small muted">{draft.status}</span>
-        {draft.recovered && <><button className="btn sm" onClick={restoreDraft}>Khôi phục bản nháp</button><button className="btn sm ghost" onClick={() => void draft.clear()}>Bỏ bản nháp</button></>}
+        {draft.recovered && <><button className="btn sm" disabled={busy} onClick={restoreDraft}>Khôi phục bản nháp</button><button className="btn sm ghost" disabled={busy} onClick={() => void draft.clear()}>Bỏ bản nháp</button></>}
+        {questions.length > 0 && !draft.recovered && <button className="btn sm" disabled={busy} onClick={() => void draft.flush()}>Lưu bản nháp ngay</button>}
       </div>
+      {!questions.length && !draft.recovered && recoverableJobs.length > 0 && <details className="card"><summary>Tiếp tục tác vụ đọc đề gần đây</summary><div className="stack">{recoverableJobs.map(job => <div className="row between" key={job.id}><span className="small">{job.name} · {({ completed: 'Đã đọc xong', failed: 'Chưa đọc được', cancelled: 'Đã hủy', queued: 'Đang chờ', running: 'Đang đọc' } as Record<string,string>)[job.state]}</span><button className="btn sm" disabled={busy || !draft.loaded} onClick={async () => {
+        try { if (job.state === 'failed' || job.state === 'cancelled') await post(`/api/exams/import-jobs/${job.id}/retry${job.errorCode === 'PDF_SCAN_REQUIRES_OCR' || scanMode ? '?scan=1' : ''}`, {}); void readWord({ name: job.name }, scanMode, job.id); }
+        catch (e) { setError(e instanceof Error ? e.message : 'Không mở được tác vụ.'); }
+      }}>{job.state === 'failed' || job.state === 'cancelled' ? 'Thử đọc lại' : 'Tiếp tục'}</button></div>)}</div></details>}
       <label className={`composer-upload card ${dragging ? 'is-dragging' : ''}`}
         onDragOver={e => { e.preventDefault(); if (!busy) setDragging(true); }}
         onDragLeave={() => setDragging(false)}
         onDrop={e => { e.preventDefault(); setDragging(false); selectFile(e.dataTransfer.files[0]); }}>
         <FileUp size={23} aria-hidden="true" />
         <span><strong>{busy && !questions.length ? 'Đang đọc đề…' : filename || 'Kéo thả hoặc chọn file đề thi'}</strong>
-          <small>Word (.docx), PDF có chữ, Excel (.xlsx), CSV, TXT · tối đa 25 MB / 100 câu. PDF scan chưa hỗ trợ OCR.</small>
+          <small>Word (.docx), PDF, Excel (.xlsx), CSV, TXT · tối đa 25 MB / 100 câu. Bật đọc bản scan nếu PDF là ảnh (tối đa 8 trang).</small>
         </span>
-        <input type="file" accept=".docx,.pdf,.xlsx,.csv,.txt" disabled={busy} onChange={(event) => {
+        <input type="file" accept=".docx,.pdf,.xlsx,.csv,.txt" disabled={busy || !draft.loaded} onChange={(event) => {
           const file = event.currentTarget.files?.[0];
           event.currentTarget.value = '';
           selectFile(file);
         }} />
       </label>
-      <div className="row wrap"><button type="button" className="btn sm" disabled={busy || questions.length >= 100} onClick={addQuestion}><Plus size={14}/> Thêm câu thủ công</button>{documentId && <button type="button" className="btn sm" onClick={() => download(`/api/documents/${documentId}`, filename).catch(e => setError(e.message))}><Download size={14}/> Tải file gốc</button>}</div>
+      <div className="row wrap"><label className="row small"><input type="checkbox" checked={scanMode} disabled={busy} onChange={e => setScanMode(e.target.checked)} /> Đọc PDF scan tại máy chủ · giữ ảnh câu hỏi để đối chiếu</label></div>
+      {importProgress && <div className="card row between" role="status"><span>{importProgress}</span><button className="btn sm" onClick={async () => { sequence.current++; const id = currentJob.current; currentJob.current = null; if (id) await post(`/api/exams/import-jobs/${id}/cancel`, {}).catch(() => {}); setBusy(false); setImportProgress(''); }}>Hủy đọc đề</button></div>}
+      {scanFile && !busy && <button className="btn" onClick={() => { setScanMode(true); void readWord(scanFile, true); }}>Đọc lại bản scan bằng OCR cục bộ</button>}
+      <div className="row wrap"><button type="button" className="btn sm" disabled={busy || !draft.loaded || questions.length >= 100} onClick={addQuestion}><Plus size={14}/> Thêm câu thủ công</button>{documentId && <button type="button" className="btn sm" onClick={() => download(`/api/documents/${documentId}`, filename).catch(e => setError(e.message))}><Download size={14}/> Tải file gốc</button>}</div>
       {error && <ErrorBox error={error} />}
-      {warnings.length > 0 && <details className="card"><summary>{warnings.length} ghi chú khi tách đề</summary>
+      {warnings.length > 0 && <details className="card" open><summary>{warnings.length} ghi chú khi tách đề</summary>
         <ul>{warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>
       </details>}
       {questions.length > 0 && <>
@@ -182,12 +220,12 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
           <label className="field">Thời gian (phút)<input className="input" type="number" min={5} max={300} value={duration} onChange={(e) => setDuration(Number(e.target.value))} /></label>
         </div>
         <details className="card stack"><summary>Nhập bảng đáp án riêng</summary>
-          <p className="small muted">Không ghi đè tự động. Dùng số câu hiện tại, ví dụ 1.A, 2.B hoặc ghi tiêu đề phần để đối chiếu số câu gốc.</p>
+          <p className="small muted">Không ghi đè tự động. Ưu tiên số câu gốc, kể cả sau khi đổi thứ tự. Nên ghi PHẦN I / II / III; câu trùng số hoặc đáp án mâu thuẫn sẽ không tự ghép.</p>
           <textarea className="input" rows={3} value={keyText} onChange={e => setKeyText(e.target.value)} placeholder="1. A&#10;2. B" aria-label="Bảng đáp án" />
           <div className="row wrap"><button className="btn sm" disabled={busy || !keyText.trim()} onClick={() => void parseKey()}>Đọc bảng đáp án</button><label className="field small">Hoặc tải file đáp án<input type="file" accept=".docx,.pdf,.xlsx,.csv,.txt" disabled={busy} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void parseKey(f); }} /></label></div>
           {keyMessage && <p className="small" role="status">{keyMessage}</p>}
           {keyEntries.length > 0 && <><p className="small">{safeMatches.length} mục khớp duy nhất · {keyEntries.length - safeMatches.length} mục không khớp hoặc trùng.</p>
-            <div className="key-preview">{keyMatches.map((m,i) => <div key={i} className="small">{m.entry.part ?? ''} {m.entry.num}: {m.entry.kind === 'mcq' ? 'ABCD'[m.entry.value] : m.entry.kind === 'tf' ? m.entry.value.map((x:boolean)=>x?'Đ':'S').join('') : String(m.entry.value)} → {m.index >= 0 && keyTargets.get(m.index) === 1 ? 'Câu ' + (m.index+1) : 'Bỏ qua'}</div>)}</div>
+            <div className="key-preview">{keyMatches.map((m,i) => <div key={i} className="small">{m.entry.part ?? ''} {m.entry.num}: {m.entry.kind === 'mcq' ? 'ABCD'[m.entry.value] : m.entry.kind === 'tf' ? m.entry.value.map((x:boolean)=>x?'Đ':'S').join('') : String(m.entry.value)} → {m.safe ? 'Câu ' + (m.index+1) : 'Bỏ qua'}</div>)}</div>
             <div className="row wrap"><button className="btn sm primary" disabled={!safeMatches.length || busy} onClick={() => applyKey(false)}>Điền đáp án còn thiếu</button><button className="btn sm" disabled={!safeMatches.length || busy} onClick={() => applyKey(true)}>Ghi đè đáp án khớp</button></div></>}
         </details>
         <section aria-label="Đối chiếu câu hỏi" className="stack">
@@ -211,6 +249,8 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
                 <button className="btn sm" type="button" aria-expanded={editing === index}
                   onClick={() => setEditing(editing === index ? null : index)}>{editing === index ? 'Thu gọn' : 'Đối chiếu và sửa'}</button>
               </div>
+              {(question.ocrText || question.visualMath) && <label className="row small"><input type="checkbox" checked={Boolean(question.sourceReviewed)} onChange={e => setQuestions(current => current.map((q,i) => i === index ? { ...q, sourceReviewed: e.target.checked } : q))} /> Tôi đã đối chiếu công thức, hình và loại câu này với bản gốc</label>}
+              {question.answerConflict && <label className="row small"><input type="checkbox" checked={Boolean(question.answerReviewed)} onChange={e => setQuestions(current => current.map((q,i) => i === index ? { ...q, answerReviewed: e.target.checked } : q))} /> Tôi đã xác nhận đáp án sau khi đối chiếu các nguồn mâu thuẫn</label>}
               <div className={compare ? "composer-compare" : "stack"}>{compare && <div className="card stack"><strong className="small">Bản tách ban đầu (không phải bản hiển thị Word)</strong>{question.sourceIndex != null && originals[question.sourceIndex] ? <><MathText text={originals[question.sourceIndex].stem}/>{originals[question.sourceIndex].options?.map((o,i)=><MathText key={i} text={o}/>)}</> : <span className="small muted">Câu mới, không có nguồn.</span>}</div>}
               {editing === index ? <QuestionEditor q={question} onChange={(next) =>
                 setQuestions((current) => current.map((item, i) => i === index ? {...item, ...next} : item))} /> : <div className="stack">

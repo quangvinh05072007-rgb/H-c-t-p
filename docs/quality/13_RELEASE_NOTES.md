@@ -1,5 +1,7 @@
 # 13 — Release Notes: SmartExam Professional 2026
 
+> Cập nhật 29/11/2026: theo yêu cầu chủ ứng dụng, giáo viên tự đăng ký và dùng ngay, không cần mã mời. Những mục về `TEACHER_INVITE_CODE` dưới đây là ghi nhận lịch sử, đã được thay thế. Giữ mật khẩu giáo viên tối thiểu 8 ký tự, rate limit, chặn tự đăng ký Quản trị và kiểm tra quyền dữ liệu.
+
 Phiên bản nâng cấp toàn diện về **Bảo mật, Độ chính xác Toán học, Giao diện Đa thiết bị, Khả năng Quan sát và Quy trình Vận hành** — giữ vững cam kết **100% thuật toán xác định, không tích hợp AI/LLM, không cần API Key, không thay đổi hay làm mất dữ liệu thật**.
 
 ---

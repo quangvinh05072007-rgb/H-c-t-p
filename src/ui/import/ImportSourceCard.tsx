@@ -94,7 +94,7 @@ export function ImportSourceCard({
               {busy ? 'Đang đưa file vào hàng đợi…' : 'Kéo thả tới 10 file vào đây hoặc bấm để chọn'}
             </div>
             <div className="small muted">
-              Word (.docx giữ công thức), PDF có chữ, Excel/CSV và văn bản. Gói .json/.zip: dùng khung Gói nhập chuẩn phía trên.
+              Word (.docx giữ công thức), PDF, Excel/CSV và văn bản. Với PDF ảnh, bật đọc bản scan ở phía trên. Gói .json/.zip: dùng khung Gói nhập chuẩn phía trên.
             </div>
           </label>
 
