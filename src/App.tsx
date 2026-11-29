@@ -34,7 +34,6 @@ import {
   useRoute,
 } from './ui/kit';
 import { InstallApp } from './ui/InstallApp';
-import { TeacherNotifications } from './ui/TeacherNotifications';
 import { buildRoutes, getSearchItems, Login, matchRoute, pathMatchesAny } from './routes';
 
 type SubItem = {
@@ -461,7 +460,6 @@ export function App() {
 
             {/* Ultra-clean single-row Sidebar Footer: Account Trigger only */}
             <div className="sidebar-footer-group">
-              {user.role === 'teacher' && <TeacherNotifications variant="sidebar" collapsed={sidebarCollapsed} />}
               <div className="nav-item-group">
                 <button
                   type="button"
@@ -531,7 +529,6 @@ export function App() {
                 <span>SmartExam</span>
               </a>
               <div className="row" style={{ gap: 6 }}>
-                {user.role === 'teacher' && <TeacherNotifications variant="cockpit" />}
                 <button
                   type="button"
                   className="se-icon-btn"
