@@ -121,7 +121,8 @@ export function PdfQuestionCrop({ documentId, startPage, disabled, canInsert, on
       let blob = await encode(crop, 'image/png');
       if (blob.size > 5 * 1024 * 1024) blob = await encode(crop, 'image/jpeg');
       if (!alive.current) return;
-      const result = await api<{ id: number }>('POST', '/api/images', undefined, { raw: blob });
+      const url = '/api/images?width=' + crop.width + '&height=' + crop.height;
+      const result = await api<{ id: number }>('POST', url, undefined, { raw: blob });
       if (alive.current) onApply(result.id, action, page);
     } catch (err) {
       if (alive.current) setError(err instanceof Error ? err.message : 'Không lưu được ảnh vùng chọn.');
