@@ -43,27 +43,6 @@ export function useServerDraft<T>(key: string, snapshot: T, enabled: boolean) {
     }, 800);
     return () => { if (timer.current) clearTimeout(timer.current); timer.current = null; };
   }, [ready, enabled, serialized, path]);
-  useEffect(() => {
-    const warn = (event: BeforeUnloadEvent) => {
-      if (ready && enabled && serialized !== last.current) { event.preventDefault(); event.returnValue = ''; }
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [ready, enabled, serialized]);
-  async function flush() {
-    if (!ready || !enabled) return false;
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
-    const pending = queue.current.catch(() => {}).then(async () => {
-      if (activePath.current !== path) return false;
-      try {
-        await put(path, JSON.parse(serialized));
-        last.current = serialized; setStatus('Đã lưu bản nháp'); return true;
-      } catch { setStatus('Chưa lưu được bản nháp. Kiểm tra kết nối rồi bấm lưu lại.'); return false; }
-    });
-    queue.current = pending;
-    return pending;
-  }
   function restore(apply: (draft: T) => void) {
     if (!recovered) return;
     apply(recovered); last.current = JSON.stringify(recovered);
@@ -80,5 +59,5 @@ export function useServerDraft<T>(key: string, snapshot: T, enabled: boolean) {
       setRecovered(null); setReady(true); setStatus('');
     } catch { setStatus('Không xóa được bản nháp cũ.'); }
   }
-  return { recovered, restore, clear, flush, status, loaded: ready || Boolean(recovered) };
+  return { recovered, restore, clear, status };
 }

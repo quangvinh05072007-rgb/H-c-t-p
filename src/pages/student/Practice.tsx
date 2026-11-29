@@ -36,6 +36,8 @@ type PracticeExam = {
   schoolAttemptCount?: number;
   bestScore: number | null;
   bestTimedScore: number | null;
+  openAssignmentId?: number | null;
+  lockedByAssignment?: boolean;
   history: Attempt[];
 };
 type PracticeResponse = { exams: PracticeExam[]; totalCount: number; completedCount: number };
@@ -425,7 +427,7 @@ export function PracticeHub() {
 
 function ExamModeModal({ exam, onClose }: { exam: PracticeExam; onClose: () => void }) {
   const { toast } = useApp();
-  const [busy, setBusy] = useState<'practice' | 'timed' | null>(null);
+  const [busy, setBusy] = useState<'practice' | 'timed' | 'assignment' | null>(null);
   const start = async (mode: 'practice' | 'timed') => {
     setBusy(mode);
     try {
@@ -433,6 +435,17 @@ function ExamModeModal({ exam, onClose }: { exam: PracticeExam; onClose: () => v
       go(`/thi/${att.id}`);
     } catch (err: any) {
       toast(err.message || 'Không mở được đề.');
+      setBusy(null);
+    }
+  };
+  const startAssignment = async () => {
+    if (!exam.openAssignmentId) return;
+    setBusy('assignment');
+    try {
+      const att = await post<any>(`/api/assignments/${exam.openAssignmentId}/start`, {});
+      go(`/thi/${att.id}`);
+    } catch (err: any) {
+      toast(err.message || 'Không mở được bài kiểm tra trên lớp.');
       setBusy(null);
     }
   };
@@ -446,28 +459,50 @@ function ExamModeModal({ exam, onClose }: { exam: PracticeExam; onClose: () => v
         <span>{exam.questionCount} câu{c ? ` (${c.mcq} trắc nghiệm · ${c.tf} đúng/sai · ${c.short} trả lời ngắn)` : ''}</span>
       </div>
 
-      <div className="ex-modes">
-        <button type="button" className="ex-mode is-practice" disabled={busy !== null} onClick={() => start('practice')}>
-          <div className="ex-mode-icon"><BookOpenCheck size={22} aria-hidden="true" /></div>
-          <div className="ex-mode-name">{resume('practice') ? 'Luyện tập tiếp' : 'Luyện tập'}</div>
-          <ul>
-            <li>Không giới hạn thời gian</li>
-            <li>Kiểm tra đáp án từng câu ngay</li>
-            <li>Xem lời giải khi cần</li>
-          </ul>
-          <span className="ex-mode-go">{busy === 'practice' ? 'Đang mở…' : 'Bắt đầu luyện →'}</span>
-        </button>
-        <button type="button" className="ex-mode is-timed" disabled={busy !== null} onClick={() => start('timed')}>
-          <div className="ex-mode-icon"><Timer size={22} aria-hidden="true" /></div>
-          <div className="ex-mode-name">{resume('timed') ? 'Thi tiếp' : 'Thi thật'}</div>
-          <ul>
-            <li>Tính giờ {exam.durationMin} phút, hết giờ tự nộp</li>
-            <li>Chỉ xem đáp án sau khi nộp</li>
-            <li>Chấm theo thang của Bộ, ghi vào Hồ sơ</li>
-          </ul>
-          <span className="ex-mode-go">{busy === 'timed' ? 'Đang mở…' : 'Vào phòng thi →'}</span>
-        </button>
-      </div>
+      {exam.lockedByAssignment ? (
+        <div className="stack" style={{ gap: 12, padding: '12px 0' }}>
+          <p className="small muted" style={{ margin: 0, lineHeight: 1.55 }}>
+            {exam.openAssignmentId
+              ? 'Đề này hiện đang được giáo viên giao làm bài kiểm tra trên lớp. Hãy vào làm trực tiếp trong phòng thi của lớp.'
+              : 'Đề này có câu hỏi trùng với bài kiểm tra trên lớp đang mở. Hãy hoàn thành bài kiểm tra của lớp trước khi tự luyện đề này.'}
+          </p>
+          <div className="row" style={{ gap: 10 }}>
+            {exam.openAssignmentId ? (
+              <button type="button" className="btn primary" disabled={busy !== null} onClick={startAssignment}>
+                {busy === 'assignment' ? 'Đang mở phòng thi…' : 'Vào làm bài kiểm tra của lớp →'}
+              </button>
+            ) : (
+              <button type="button" className="btn primary" onClick={() => { onClose(); go('/lop-hoc'); }}>
+                Xem bài tập trên lớp →
+              </button>
+            )}
+            <button type="button" className="btn" onClick={onClose}>Đóng</button>
+          </div>
+        </div>
+      ) : (
+        <div className="ex-modes">
+          <button type="button" className="ex-mode is-practice" disabled={busy !== null} onClick={() => start('practice')}>
+            <div className="ex-mode-icon"><BookOpenCheck size={22} aria-hidden="true" /></div>
+            <div className="ex-mode-name">{resume('practice') ? 'Luyện tập tiếp' : 'Luyện tập'}</div>
+            <ul>
+              <li>Không giới hạn thời gian</li>
+              <li>Kiểm tra đáp án từng câu ngay</li>
+              <li>Xem lời giải khi cần</li>
+            </ul>
+            <span className="ex-mode-go">{busy === 'practice' ? 'Đang mở…' : 'Bắt đầu luyện →'}</span>
+          </button>
+          <button type="button" className="ex-mode is-timed" disabled={busy !== null} onClick={() => start('timed')}>
+            <div className="ex-mode-icon"><Timer size={22} aria-hidden="true" /></div>
+            <div className="ex-mode-name">{resume('timed') ? 'Thi tiếp' : 'Thi thật'}</div>
+            <ul>
+              <li>Tính giờ {exam.durationMin} phút, hết giờ tự nộp</li>
+              <li>Chỉ xem đáp án sau khi nộp</li>
+              <li>Chấm theo thang của Bộ, ghi vào Hồ sơ</li>
+            </ul>
+            <span className="ex-mode-go">{busy === 'timed' ? 'Đang mở…' : 'Vào phòng thi →'}</span>
+          </button>
+        </div>
+      )}
 
       {exam.history.length > 0 && (
         <div className="ex-history">

@@ -1,5 +1,3 @@
-import { apiErrorMessage, readApiPayload } from './utils/apiResponse';
-
 // Gọi API máy chủ. Lỗi trả về luôn có câu tiếng Việt nói cách sửa.
 export class ApiError extends Error {
   status: number;
@@ -35,7 +33,7 @@ export function getSessionToken(): string | null {
 }
 
 export async function api<T = any>(method: string, path: string, body?: unknown, opts: { raw?: Blob | ArrayBuffer; timeoutMs?: number } = {}): Promise<T> {
-  const headers: Record<string, string> = { accept: 'application/json' };
+  const headers: Record<string, string> = {};
   const token = getSessionToken();
   if (token) {
     headers['authorization'] = `Bearer ${token}`;
@@ -51,7 +49,6 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
   } else if (method !== 'GET') {
     headers['content-type'] = 'application/json';
   }
-  if (method !== 'GET') headers['x-smartexam'] = '1';
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 60000);
   let res: Response;
@@ -62,16 +59,14 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
   } finally {
     clearTimeout(timer);
   }
-  const { data, isJson } = await readApiPayload(res);
+  const type = res.headers.get('content-type') ?? '';
+  const data = type.includes('json') ? await res.json() : null;
   if (!res.ok) {
     if (res.status === 401 && path !== '/api/login') {
       setSessionToken(null);
       if (onUnauthorized) onUnauthorized();
     }
-    throw new ApiError(res.status, apiErrorMessage(res.status, data), data);
-  }
-  if (!isJson && res.status !== 204) {
-    throw new ApiError(502, 'Máy chủ trả về trang web thay vì dữ liệu API. Hãy chạy máy chủ SmartExam và mở app bằng địa chỉ chính.', null);
+    throw new ApiError(res.status, data?.error ?? `Lỗi ${res.status}`, data);
   }
   if (data?.token) {
     setSessionToken(data.token);
@@ -92,12 +87,12 @@ export async function download(path: string, fallbackName: string) {
   if (token) headers['authorization'] = `Bearer ${token}`;
   const res = await fetch(path, { headers, credentials: 'include' });
   if (!res.ok) {
-    const { data: d } = await readApiPayload(res);
+    const d = await res.json().catch(() => null);
     if (res.status === 401) {
       setSessionToken(null);
       if (onUnauthorized) onUnauthorized();
     }
-    throw new ApiError(res.status, apiErrorMessage(res.status, d), d);
+    throw new ApiError(res.status, d?.error ?? 'Không tải được file.', d);
   }
   const blob = await res.blob();
   const cd = res.headers.get('content-disposition') ?? '';

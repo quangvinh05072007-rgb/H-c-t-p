@@ -228,8 +228,12 @@ export function App() {
   if (!user) {
     return (
       <Suspense fallback={<Loading text="Đang tải trang…" />}>
-        <Login onLogin={(u: User) => { setUser(u); go('/'); }} />
-        <InstallApp />
+        <Login
+          meta={meta}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onLogin={(u: User) => { setUser(u); go('/'); }}
+        />
       </Suspense>
     );
   }

@@ -104,7 +104,7 @@ export function seedSample(app) {
   const pool = db.all('SELECT id, type, topic, form, level, status FROM questions WHERE school_id = ?', ids.school);
   const qmap = Object.fromEntries(db.all('SELECT * FROM questions WHERE school_id = ?', ids.school).map((r) => [r.id, { id: r.id, type: r.type, stem: r.stem, options: r.options, answer: r.answer, explanation: r.explanation, topic: r.topic, form: r.form ?? null, level: r.level, source: r.source, status: r.status, distractors: r.distractors }]));
   const makeExam = (title, blueprint, by, at, dept = 'Toán', opts = {}) => {
-    const g = generateExam(pool, { ...blueprint, seed: title });
+    const g = generateExam(opts.pool ?? pool, { ...blueprint, seed: title });
     const items = g.items.map(({ qid, type, topic, form, level }) => ({ qid, type, topic, form: form ?? null, level }));
     const snap = Object.fromEntries(items.map((x) => [x.qid, qmap[x.qid]]));
     const variants = [0, 1, 2, 3].map((i) => ({ code: String(101 + i), seed: `${title}-${i}` }));
@@ -252,20 +252,9 @@ export function seedSample(app) {
   );
 
   const adminId = ids.adminId;
-  // Đề thi có sẵn của hệ thống (do Quản trị nội dung biên soạn)
-  const ex1 = makeExam('Kiểm tra giữa kì I (mô phỏng)', { counts: { mcq: 12, tf: 4, short: 6 }, levels: { 1: 40, 2: 30, 3: 30 }, topics: [], durationMin: 90 }, adminId, t0 - 22 * DAY);
-  const a1 = assign(ex1, ids.classes['12A1'].id, 'Kiểm tra giữa kì I (mô phỏng)', 'exam', t0 - 20 * DAY, t0 - 19 * DAY, 90, lan, m12a1_1);
-  const a2 = assign(ex1, ids.classes['12A2'].id, 'Kiểm tra giữa kì I (mô phỏng)', 'exam', t0 - 20 * DAY, t0 - 19 * DAY, 90, minh, m12a2_1);
-  simulate(a1, ex1, ids.classes['12A1'].students, t0 - 20 * DAY, profile12A1);
-  simulate(a2, ex1, ids.classes['12A2'].students, t0 - 20 * DAY, profile12A2);
 
-  // Đề riêng giáo viên tự ghép cho lớp
-  const ex2 = makeExam('Kiểm tra 15 phút: Xác suất, Nguyên hàm (mô phỏng)', { counts: { mcq: 4, tf: 1, short: 2 }, levels: { 1: 40, 2: 40, 3: 20 }, topics: ['T12.XSDK', 'T12.NGUYENHAM'], durationMin: 15 }, lan, t0 - 8 * DAY, 'Toán', { visibility: 'private', official: false });
-  const a3 = assign(ex2, ids.classes['12A1'].id, 'Kiểm tra 15 phút (mô phỏng)', 'exam', t0 - 7 * DAY, t0 - 6 * DAY, 15, lan, m12a1_2);
-  simulate(a3, ex2, ids.classes['12A1'].students, t0 - 7 * DAY, profile12A1);
-
-  // Đề chính thức hệ thống đang mở giao lớp
-  const ex3 = makeExam('Đề Khảo Sát Năng Lực Toán 12 – Cấu Trúc Đề Mới 2026', { counts: { mcq: 12, tf: 4, short: 6 }, levels: { 1: 40, 2: 30, 3: 30 }, topics: [], durationMin: 90 }, adminId, t0 - DAY, 'Toán');
+  // Đề kiểm tra đang mở giao lớp (tách riêng câu hỏi để không khóa kho đề tự luyện của học sinh)
+  const ex3 = makeExam('Đề Khảo Sát Năng Lực Toán 12 – Cấu Trúc Đề Mới 2026', { counts: { mcq: 12, tf: 4, short: 6 }, levels: { 1: 40, 2: 30, 3: 30 }, topics: [], durationMin: 90 }, adminId, t0 - DAY, 'Toán', { official: false });
   assign(ex3, ids.classes['12A1'].id, 'Đề Khảo Sát Năng Lực Toán 12 – Cấu Trúc Đề Mới 2026', 'exam', t0 - 3600000, t0 + 14 * DAY, 90, lan, m12a1_2);
   assign(ex3, ids.classes['12A2'].id, 'Đề Khảo Sát Năng Lực Toán 12 – Cấu Trúc Đề Mới 2026', 'exam', t0 - 3600000, t0 + 14 * DAY, 90, minh, m12a2_1);
 
@@ -273,9 +262,28 @@ export function seedSample(app) {
   const ex4 = makeExam('Bài Tập Về Nhà Tuần 3: Ôn Tập Khảo Sát Hàm Số & Oxyz', { counts: { mcq: 5, tf: 1, short: 2 }, levels: { 1: 50, 2: 30, 3: 20 }, topics: ['T11.MULOG', 'T11.DAOHAM'], durationMin: 30 }, minh, t0 - DAY, 'Toán', { visibility: 'private', official: false });
   assign(ex4, ids.classes['11B1'].id, 'Bài Tập Về Nhà Tuần 3: Ôn Tập Khảo Sát Hàm Số & Oxyz', 'homework', t0 - 3600000, t0 + 7 * DAY, 30, minh, m11b1_1);
 
-  // Đề thi có sẵn cho học sinh tự luyện & giáo viên tham khảo
-  makeExam('Đề luyện tổng hợp Toán – Đề 1 (mô phỏng)', { counts: { mcq: 6, tf: 2, short: 2 }, levels: { 1: 40, 2: 40, 3: 20 }, topics: [], durationMin: 30 }, adminId, t0 - 2 * DAY);
-  makeExam('Đề luyện tổng hợp Toán – Đề 2 (mô phỏng)', { counts: { mcq: 6, tf: 2, short: 2 }, levels: { 1: 30, 2: 40, 3: 30 }, topics: [], durationMin: 30 }, adminId, t0 - 3 * DAY);
+  const openAssignedQids = new Set([
+    ...(db.get('SELECT items_json FROM exams WHERE id = ?', ex3)?.items ?? []).map((x) => Number(x.qid)),
+    ...(db.get('SELECT items_json FROM exams WHERE id = ?', ex4)?.items ?? []).map((x) => Number(x.qid)),
+  ]);
+  const practicePool = pool.filter((q) => !openAssignedQids.has(Number(q.id)));
+
+  // Đề thi có sẵn của hệ thống (dùng tập câu hỏi tách biệt hoàn toàn với bài kiểm tra đang mở)
+  const ex1 = makeExam('Kiểm tra giữa kì I (mô phỏng)', { counts: { mcq: 12, tf: 4, short: 6 }, levels: { 1: 40, 2: 30, 3: 30 }, topics: [], durationMin: 90 }, adminId, t0 - 22 * DAY, 'Toán', { pool: practicePool });
+  const a1 = assign(ex1, ids.classes['12A1'].id, 'Kiểm tra giữa kì I (mô phỏng)', 'exam', t0 - 20 * DAY, t0 - 19 * DAY, 90, lan, m12a1_1);
+  const a2 = assign(ex1, ids.classes['12A2'].id, 'Kiểm tra giữa kì I (mô phỏng)', 'exam', t0 - 20 * DAY, t0 - 19 * DAY, 90, minh, m12a2_1);
+  simulate(a1, ex1, ids.classes['12A1'].students, t0 - 20 * DAY, profile12A1);
+  simulate(a2, ex1, ids.classes['12A2'].students, t0 - 20 * DAY, profile12A2);
+
+  // Đề riêng giáo viên tự ghép cho lớp (đã đóng)
+  const ex2 = makeExam('Kiểm tra 15 phút: Xác suất, Nguyên hàm (mô phỏng)', { counts: { mcq: 4, tf: 1, short: 2 }, levels: { 1: 40, 2: 40, 3: 20 }, topics: ['T12.XSDK', 'T12.NGUYENHAM'], durationMin: 15 }, lan, t0 - 8 * DAY, 'Toán', { visibility: 'private', official: false, pool: practicePool });
+  const a3 = assign(ex2, ids.classes['12A1'].id, 'Kiểm tra 15 phút (mô phỏng)', 'exam', t0 - 7 * DAY, t0 - 6 * DAY, 15, lan, m12a1_2);
+  simulate(a3, ex2, ids.classes['12A1'].students, t0 - 7 * DAY, profile12A1);
+
+  // Đề thi thử THPT & đề luyện tổng hợp cho học sinh tự luyện ngay
+  makeExam('Đề thi thử Tốt nghiệp THPT Toán 2027 – Đề chuẩn số 01', { counts: { mcq: 12, tf: 4, short: 6 }, levels: { 1: 40, 2: 30, 3: 30 }, topics: [], durationMin: 90 }, adminId, t0 - 1 * DAY, 'Toán', { pool: practicePool });
+  makeExam('Đề luyện tổng hợp Toán – Đề 1 (mô phỏng)', { counts: { mcq: 6, tf: 2, short: 2 }, levels: { 1: 40, 2: 40, 3: 20 }, topics: [], durationMin: 30 }, lan, t0 - 2 * DAY, 'Toán', { pool: practicePool });
+  makeExam('Đề luyện tổng hợp Toán – Đề 2 (mô phỏng)', { counts: { mcq: 6, tf: 2, short: 2 }, levels: { 1: 30, 2: 40, 3: 30 }, topics: [], durationMin: 30 }, adminId, t0 - 3 * DAY, 'Toán', { pool: practicePool });
   // Lịch sử mô phỏng không tính vào chuỗi ngày học của hôm nay.
   db.run("UPDATE users SET streak = 0, last_active_day = NULL WHERE role = 'student'");
   db.run('INSERT INTO audit_log (school_id, user_id, action, detail, at) VALUES (?,?,?,?,?)', ids.school, null, 'seed', 'Tạo trường mẫu và lịch sử mô phỏng', t0);

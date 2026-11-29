@@ -48,7 +48,7 @@ export function registerAuthAndSystemRoutes(ctx) {
     }
   });
 
-  // ---- Học sinh và Giáo viên tự đăng ký dùng ngay; không tự đăng ký Quản trị ----
+  // ---- đăng ký tài khoản (Học sinh hoặc Giáo viên; tuyệt đối không tự đăng ký Quản trị) ----
   route('POST', '/api/register', null, async ({ req, body, ip, setCookie }) => {
     const regKey = `reg|${ip ?? 'local'}`;
     if (regLimiter.blocked(regKey, now())) fail(429, 'Thao tác đăng ký quá nhanh. Đợi một lát rồi thử lại.');
@@ -182,7 +182,6 @@ export function registerAuthAndSystemRoutes(ctx) {
     officialBlueprint: OFFICIAL_BLUEPRINT,
     mathVerifyAvailable: isMathVerifyAvailable(),
     omrAvailable: isOmrAvailable(),
-    teacherRegistrationRequiresInvite: false,
     coreEngines: {
       computeEngine: true,
       miniSearch: true,

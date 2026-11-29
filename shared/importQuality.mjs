@@ -1,30 +1,70 @@
-/** Shared validation for reviewed imports. No parser metadata is accepted as proof of correctness. */
-export function importProblems(q) {
-  const problems = [];
-  if (!String(q?.stem ?? '').trim()) problems.push('Thiếu nội dung');
-  if (!q?.topic) problems.push('Thiếu chuyên đề');
-  if (![1, 2, 3].includes(Number(q?.level))) problems.push('Thiếu mức độ');
-  if (q?.type !== 'short' && (!Array.isArray(q?.options) || q.options.length !== 4 || q.options.some(o => !String(o ?? '').trim()))) problems.push('Thiếu phương án');
-  if (q?.type === 'mcq' && !(Number.isInteger(q.answer) && q.answer >= 0 && q.answer <= 3)) problems.push('Thiếu đáp án');
-  if (q?.type === 'tf' && (!Array.isArray(q.answer) || q.answer.length !== 4 || q.answer.some(v => typeof v !== 'boolean'))) problems.push('Thiếu đáp án');
-  if (q?.type === 'short' && (q.answer == null || !String(q.answer).trim())) problems.push('Thiếu đáp án');
-  const text = [q?.stem, ...(Array.isArray(q?.options) ? q.options : []), q?.explanation].join('\n');
-  if (/\[công thức MathType chưa đọc được\]/.test(text)) problems.push('Còn công thức chưa đọc được');
-  if (/\[hình\]/.test(text)) problems.push('Còn hình chưa nhập được');
-  if (q?.answerConflict && q?.answerReviewed !== true) problems.push('Đáp án mâu thuẫn cần xác nhận');
-  if ((q?.ocrText || q?.visualMath) && q?.sourceReviewed !== true) problems.push('Cần đối chiếu ảnh gốc');
-  return problems;
+// Kiểm tra chất lượng câu hỏi vừa nhập trước khi lưu/duyệt (dùng chung giữa giao diện và kiểm thử).
+
+const UNRESOLVED_IMAGE_RE = /\[hình\]/;
+const UNRESOLVED_MATHTYPE_RE = /\[công thức MathType chưa đọc được\]/;
+
+/**
+ * Kiểm tra xem câu hỏi còn dấu giữ chỗ hình ảnh/công thức chưa xử lý hay không.
+ * @param {Record<string, any>} q
+ * @returns {{ image: boolean, mathType: boolean }}
+ */
+export function hasUnresolvedImportMarkers(q) {
+  const joined = [
+    q?.stem ?? '',
+    ...(Array.isArray(q?.options) ? q.options : []),
+    q?.explanation ?? '',
+  ].join('\n');
+  return {
+    image: UNRESOLVED_IMAGE_RE.test(joined),
+    mathType: UNRESOLVED_MATHTYPE_RE.test(joined),
+  };
 }
 
-/** Match by original part/number first. Never use position to resolve an ambiguous key. */
-export function matchImportKey(questions, entries) {
-  const matches = entries.map(entry => {
-    const compatible = questions.map((q, index) => ({ q, index })).filter(({ q }) => q.type === entry.kind);
-    const original = compatible.filter(({ q }) => q.num === entry.num && (!entry.part || q.part === entry.part));
-    const candidates = original.length ? original : entry.part ? [] : compatible.filter(({ index }) => index + 1 === entry.num);
-    return { entry, index: candidates.length === 1 ? candidates[0].index : -1 };
-  });
-  const counts = new Map();
-  for (const m of matches) if (m.index >= 0) counts.set(m.index, (counts.get(m.index) ?? 0) + 1);
-  return matches.map(m => ({ ...m, safe: m.index >= 0 && counts.get(m.index) === 1 }));
+/**
+ * Trả về danh sách lý do ngắn gọn khiến câu hỏi vừa nhập chưa đủ chuẩn lưu/duyệt.
+ * Mảng rỗng nghĩa là câu hỏi đã đầy đủ thông tin và đã qua đối chiếu cần thiết.
+ * @param {Record<string, any> | null | undefined} q
+ * @returns {string[]}
+ */
+export function importProblems(q) {
+  if (!q || typeof q !== 'object') return ['Thiếu dữ liệu câu hỏi'];
+
+  const out = [];
+  if (!String(q.stem ?? '').trim()) out.push('Thiếu đề bài');
+  if (!q.topic) out.push('Thiếu chuyên đề');
+
+  if (q.type === 'mcq') {
+    if (!Array.isArray(q.options) || q.options.length !== 4 || q.options.some((o) => !String(o ?? '').trim())) {
+      out.push('Thiếu phương án A–D');
+    }
+    if (!Number.isInteger(q.answer) || q.answer < 0 || q.answer > 3) {
+      out.push('Thiếu đáp án');
+    }
+  } else if (q.type === 'tf') {
+    if (!Array.isArray(q.options) || q.options.length !== 4 || q.options.some((o) => !String(o ?? '').trim())) {
+      out.push('Thiếu ý a)–d)');
+    }
+    if (!Array.isArray(q.answer) || q.answer.length !== 4 || q.answer.some((v) => typeof v !== 'boolean')) {
+      out.push('Thiếu đáp án Đ/S');
+    }
+  } else if (q.type === 'short') {
+    if (!String(q.answer ?? '').trim()) {
+      out.push('Thiếu đáp án');
+    }
+  } else {
+    out.push('Loại câu không hợp lệ');
+  }
+
+  const markers = hasUnresolvedImportMarkers(q);
+  if (markers.image) out.push('Còn [hình] chưa thay');
+  if (markers.mathType) out.push('Còn công thức MathType lỗi');
+
+  if ((q.ocrText || q.visualMath) && q.sourceReviewed !== true) {
+    out.push('Chưa đối chiếu bản gốc');
+  }
+  if (q.answerConflict && q.answerReviewed !== true) {
+    out.push('Chưa xác nhận đáp án mâu thuẫn');
+  }
+
+  return out;
 }

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app.mjs';
 import { lanAddresses } from './network.mjs';
+import { seedSample } from './seed.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -24,6 +25,10 @@ export function startServer({ port, viteMiddleware, dataDir: dataDirOverride } =
     backupDir: path.join(dataDir, 'backups'),
     distDir: viteMiddleware ? null : path.join(root, 'dist'),
   });
+  if (config.autoSeed !== false && process.env.DISABLE_AUTO_SEED !== 'true' && !app.db.get('SELECT id FROM schools LIMIT 1')) {
+    seedSample(app);
+    console.log('  Đã tự động khởi tạo dữ liệu mẫu cho lần chạy đầu.');
+  }
   const server = http.createServer((req, res) => {
     if (viteMiddleware && !req.url.startsWith('/api/')) return viteMiddleware(req, res);
     app.handle(req, res);
@@ -38,7 +43,6 @@ export function startServer({ port, viteMiddleware, dataDir: dataDirOverride } =
     console.log(`\nSmartExam AI đang chạy.`);
     console.log(`  Trên máy này:      http://localhost:${p}`);
     for (const ip of lanAddresses()) console.log(`  Máy khác cùng mạng: http://${ip}:${p}`);
-    if (!app.db.get('SELECT id FROM schools LIMIT 1')) console.log('  Lần đầu chạy: mở trình duyệt để thiết lập trường.');
     console.log('  Đóng cửa sổ này (hoặc Ctrl+C) để tắt.\n');
   });
   // Sao lưu khi khởi động (nếu đã có dữ liệu) và mỗi 6 giờ; giữ 14 bản gần nhất trong data/backups.

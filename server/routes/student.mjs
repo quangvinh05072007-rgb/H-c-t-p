@@ -457,6 +457,22 @@ export function registerStudentRoutes(ctx) {
         user.school_id,
       ).map((r) => [r.exam_id, r.n]),
     );
+    const lockedQids = lockedAnswerData(user.id).questionIds;
+    const classes = studentClassIds(user.id);
+    const openAssignmentByExam = {};
+    if (classes.length) {
+      const tNow = now();
+      const openRows = db.all(
+        `SELECT id, exam_id, target_json FROM assignments
+         WHERE class_id IN (${classes.map(() => '?').join(',')}) AND open_at <= ? AND close_at >= ?
+         ORDER BY open_at DESC`,
+        ...classes, tNow, tNow,
+      );
+      for (const a of openRows) {
+        if (Array.isArray(a.target) && !a.target.includes(user.id)) continue;
+        if (!(a.exam_id in openAssignmentByExam)) openAssignmentByExam[a.exam_id] = a.id;
+      }
+    }
     const exams = rows.map((e) => {
       const items = e.items ?? [];
       const blueprint = e.blueprint ?? {};
@@ -471,6 +487,8 @@ export function registerStudentRoutes(ctx) {
       const inProgress = list.find((a) => a.status === 'in_progress') ?? null;
       const category = examCategory(e.category, e.title, dur);
       const topics = [...new Set(items.map((x) => x.topic).filter(Boolean))];
+      const openAssignmentId = openAssignmentByExam[e.id] ?? null;
+      const lockedByAssignment = lockedQids.size > 0 && items.some((x) => lockedQids.has(Number(x.qid)));
       return {
         id: e.id,
         title: e.title,
@@ -494,6 +512,8 @@ export function registerStudentRoutes(ctx) {
         bestTimedScore: timed.length ? Math.max(...timed.map((a) => a.score10)) : null,
         score10: scored[0]?.score10 ?? null,
         attemptId: done[0]?.id ?? null,
+        openAssignmentId,
+        lockedByAssignment,
         history: done.slice(0, 6).map((a) => ({ id: a.id, mode: a.mode === 'timed' ? 'timed' : 'practice', score10: a.score10, at: a.submitted_at ?? a.started_at })),
       };
     });
@@ -1416,7 +1436,7 @@ export function registerStudentRoutes(ctx) {
     const t = now();
     const locked = lockedAnswerData(user.id);
     const rows = db.all(
-      `SELECT a.id, a.kind, a.mode, a.title, a.status, a.score10, a.started_at, a.submitted_at, a.assignment_id, a.exam_id, a.layout_json, a.result_json,
+      `SELECT a.id, a.student_id, a.kind, a.mode, a.title, a.status, a.score10, a.started_at, a.submitted_at, a.assignment_id, a.exam_id, a.layout_json, a.result_json,
               c.name class_name
        FROM attempts a
        LEFT JOIN assignments s ON s.id = a.assignment_id

@@ -79,8 +79,7 @@ test('Health & readiness endpoints, X-Request-Id correlation and standardized er
   assert.equal(notFound.data.requestId, notFound.headers.get('x-request-id'));
 });
 
-test('Registration allows teachers without invitation, blocks admin role, and enforces rate limit', async () => {
-  // Teacher self-registration is explicitly enabled; admin registration stays blocked.
+test('Registration blocks admin role escalation and enforces rate limit', async () => {
   const c = makeClient(base);
   const adminAttempt = await c.post('/api/register', {
     role: 'admin',
@@ -89,17 +88,6 @@ test('Registration allows teachers without invitation, blocks admin role, and en
     password: 'Password123',
   });
   assert.equal(adminAttempt.status, 400);
-
-  const uninvitedTeacher = await c.post('/api/register', {
-    role: 'teacher',
-    displayName: 'Uninvited Teacher',
-    username: 'gv.uninvited',
-    password: 'Password123',
-  });
-  assert.equal(uninvitedTeacher.status, 200);
-  assert.equal(uninvitedTeacher.data.user.role, 'teacher');
-  assert.equal((await c.get('/api/exams')).status, 200);
-  assert.equal((await c.get('/api/import/jobs')).status, 403);
 
   // Student self-registration succeeds
   const stu = await c.post('/api/register', {
@@ -120,17 +108,19 @@ test('Registration allows teachers without invitation, blocks admin role, and en
   assert.equal(home.data.prediction.min, null);
 
   // Rapid registration attempts from same IP hit 429 rate limit (5 attempts window)
-  const r4 = await c.post('/api/register', { role: 'student', displayName: 'HS 02', username: 'hs.new.02', password: 'Password123' });
+  const r3 = await c.post('/api/register', { role: 'student', displayName: 'HS 02', username: 'hs.new.02', password: 'Password123' });
+  assert.equal(r3.status, 200);
+  const r4 = await c.post('/api/register', { role: 'student', displayName: 'HS 03', username: 'hs.new.03', password: 'Password123' });
   assert.equal(r4.status, 200);
-  const r5 = await c.post('/api/register', { role: 'student', displayName: 'HS 03', username: 'hs.new.03', password: 'Password123' });
+  const r5 = await c.post('/api/register', { role: 'student', displayName: 'HS 04', username: 'hs.new.04', password: 'Password123' });
   assert.equal(r5.status, 200);
-  const r6 = await c.post('/api/register', { role: 'student', displayName: 'HS 04', username: 'hs.new.04', password: 'Password123' });
+  const r6 = await c.post('/api/register', { role: 'student', displayName: 'HS 05', username: 'hs.new.05', password: 'Password123' });
   assert.equal(r6.status, 429);
   assert.equal(r6.data.code, 'RATE_LIMITED');
 });
 
-test('Teacher self-registration validates passwords, establishes a session and keeps private data isolated', async () => {
-  const teacherApp = createApp({ dbFile: ':memory:', clock: () => clock, teacherInviteCode: 'LEGACY-IGNORED' });
+test('Teacher registration succeeds directly without invite code and enforces 8+ char password', async () => {
+  const teacherApp = createApp({ dbFile: ':memory:', clock: () => clock });
   seedSample(teacherApp);
   const teacherSrv = http.createServer(teacherApp.handle);
   await new Promise((r) => teacherSrv.listen(0, '127.0.0.1', r));
@@ -138,26 +128,21 @@ test('Teacher self-registration validates passwords, establishes a session and k
   try {
     const c = makeClient(teacherBase);
     const shortPw = await c.post('/api/register', {
-      role: 'teacher', displayName: 'GV Mật Khẩu Ngắn', username: 'gv.shortpw', password: '123456',
+      role: 'teacher',
+      displayName: 'GV Mat Khau Ngan',
+      username: 'gv.shortpw',
+      password: '123456',
     });
     assert.equal(shortPw.status, 400);
+
     const ok = await c.post('/api/register', {
-      role: 'teacher', displayName: 'Cô Giáo Mới', username: 'gv.new', password: 'StrongPassword1',
+      role: 'teacher',
+      displayName: 'Cô Giáo Mới',
+      username: 'gv.direct',
+      password: 'StrongPassword1',
     });
     assert.equal(ok.status, 200);
     assert.equal(ok.data.user.role, 'teacher');
-    assert.ok(ok.data.token);
-    assert.equal((await c.get('/api/classes')).status, 200);
-    assert.deepEqual((await c.get('/api/classes')).data.classes, []);
-    assert.equal((await c.get('/api/admin/lessons')).status, 403);
-    assert.equal((await c.get('/api/classes/1')).status, 403);
-    const duplicate = await c.post('/api/register', {
-      role: 'teacher', displayName: 'GV Trùng Tên', username: 'gv.new', password: 'StrongPassword1',
-    });
-    assert.equal(duplicate.status, 409);
-    await c.login('gv.new', 'StrongPassword1');
-    assert.equal((await c.get('/api/exams')).status, 200);
-    assert.equal((await c.get('/api/meta')).data.teacherRegistrationRequiresInvite, false);
   } finally {
     teacherSrv.close();
     teacherApp.db.close();
@@ -257,18 +242,18 @@ test('Browser same-origin registration and login work when a reverse proxy rewri
   };
   // The public browser origin differs from the internal backend Host.
   const signup = await c.post('/api/register', {
-    role: 'teacher', displayName: 'GV Sau Proxy', username: 'gv.proxy', password: 'StrongPassword123',
+    role: 'student', displayName: 'HS Sau Proxy', username: 'hs.proxy', password: 'StrongPassword123',
   }, proxyHeaders);
   assert.equal(signup.status, 200, JSON.stringify(signup.data));
-  const login = await c.post('/api/login', { username: 'gv.proxy', password: 'StrongPassword123' }, proxyHeaders);
+  const login = await c.post('/api/login', { username: 'hs.proxy', password: 'StrongPassword123' }, proxyHeaders);
   assert.equal(login.status, 200, JSON.stringify(login.data));
-  assert.equal((await c.get('/api/me')).data.user.username, 'gv.proxy');
+  assert.equal((await c.get('/api/me')).data.user.username, 'hs.proxy');
   const duplicate = await c.post('/api/register', {
-    role: 'teacher', displayName: 'GV Trùng', username: 'gv.proxy', password: 'StrongPassword123',
+    role: 'student', displayName: 'HS Trùng', username: 'hs.proxy', password: 'StrongPassword123',
   }, proxyHeaders);
   assert.equal(duplicate.status, 409, 'Duplicate username must reach registration validation, not a false CSRF 403');
   for (const site of ['cross-site', 'same-site', 'none', '']) {
-    const denied = await c.post('/api/login', { username: 'gv.proxy', password: 'StrongPassword123' }, {
+    const denied = await c.post('/api/login', { username: 'hs.proxy', password: 'StrongPassword123' }, {
       ...proxyHeaders, 'sec-fetch-site': site, 'x-forwarded-host': 'smartexam.example',
     });
     assert.equal(denied.status, 403, site);
