@@ -93,8 +93,7 @@ try {
   assert.equal(await page.locator('.teacher-notif-trigger').count(), 0);
   // Real raster PDF -> local OCR -> saved draft/reload -> reviewed answers -> private exam.
   assert.equal((await context.request.delete(base + '/api/teacher/exam-drafts/word', { headers: { 'content-type': 'application/json' } })).status(), 200);
-  await navigate('/tao-de');
-  await page.getByRole('button', { name: /Tạo đề từ file Word/ }).click();
+  await navigate('/tai-de');
   await page.getByText('Đang kiểm tra bản nháp…', { exact: true }).waitFor({ state: 'hidden' });
   await page.getByRole('checkbox', { name: /Đọc PDF scan tại máy chủ/ }).check();
   await page.locator('.composer-upload input[type=file]').setInputFiles({ name: 'scan-ui.pdf', mimeType: 'application/pdf', buffer: await makeScanFixture() });
@@ -104,7 +103,6 @@ try {
   await page.getByRole('button', { name: 'Lưu bản nháp ngay', exact: true }).click();
   await page.getByText('Đã lưu bản nháp', { exact: true }).waitFor();
   await page.reload();
-  await page.getByRole('button', { name: /Tạo đề từ file Word/ }).click();
   await page.getByRole('button', { name: 'Khôi phục bản nháp', exact: true }).click();
   assert.equal(await page.locator('.composer-import-question').count(), 2);
   for (const check of await page.getByRole('checkbox', { name: /Tôi đã đối chiếu công thức/ }).all()) await check.check();
