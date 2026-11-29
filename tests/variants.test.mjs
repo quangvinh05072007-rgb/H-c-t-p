@@ -1,3 +1,4 @@
+import { addOtherSchoolTeacher } from './helpers/otherSchool.mjs';
 // Nâng cấp 1: nhiều mã đề — đảo có seed, chùm dữ kiện, ánh xạ đáp án, chia mã, đáp án chéo, di trú, qua HTTP.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -145,6 +146,7 @@ let app;
 before(async () => {
   app = createApp({ dbFile: ':memory:', clock: () => clock, aiImpl: { enabled: false } });
   seedSample(app);
+  addOtherSchoolTeacher(app);
   server = http.createServer(app.handle);
   await new Promise((r) => server.listen(0, r));
   url = `http://127.0.0.1:${server.address().port}`;

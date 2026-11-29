@@ -107,7 +107,7 @@ test('Bài tự luyện giữ câu hỏi lúc làm dù giáo viên sửa đáp �
 test('Kho riêng của giáo viên, đề xuất vào kho chung, chủ web nhận hoặc trả lại', async () => {
   const lan = await login('gv.lan');
   const minh = await login('gv.minh');
-  const admin = await login('quanly');
+  const admin = await login('admin');
   const mk = (who, stem) => who('POST', '/api/questions', { type: 'mcq', stem, options: ['1', '2', '3', '4'], answer: 0, topic: 'T11.DAOHAM', level: 1 });
   const q = (await mk(lan, 'Câu riêng của cô Lan')).data.id;
   assert.equal(app.db.get('SELECT scope FROM questions WHERE id = ?', q).scope, 'private');
@@ -148,7 +148,7 @@ test('Kho riêng của giáo viên, đề xuất vào kho chung, chủ web nhậ
 
 test('Học sinh chỉ thấy đề chính thức; chỉ chủ web đặt đề chính thức', async () => {
   const lan = await login('gv.lan');
-  const admin = await login('quanly');
+  const admin = await login('admin');
   const stu = await login('hs.an.nm');
   const qids = app.db.all("SELECT id FROM questions WHERE status = 'approved' AND (scope IS NULL OR scope != 'private') LIMIT 3").map((r) => r.id);
   const t = await lan('POST', '/api/exams', { title: 'Bài tập riêng cô Lan', items: qids.map((qid) => ({ qid })), visibility: 'school' });

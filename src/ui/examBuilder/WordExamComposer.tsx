@@ -165,7 +165,7 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
     if (questions.length >= 100 || !draft.loaded) return;
     if (draft.recovered) {
       if (!window.confirm('Thay bản nháp đã lưu bằng đề mới?')) return;
-      await draft.clear();
+      if (!(await draft.clear())) return;
     }
     setQuestions([...questions, {type:'mcq', stem:'', options:['','','',''], answer:null, explanation:'', topic:null, level:1}]);
     setEditing(questions.length); setReviewFilter('all'); setSelected([]); setKeyEntries([]);
@@ -176,7 +176,7 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
   const selectFile = async (file?: File) => {
     if (!file || busy || !draft.loaded) return;
     if ((questions.length || draft.recovered) && !window.confirm('Thay đề đang đối chiếu hoặc bản nháp đã lưu bằng file này?')) return;
-    if (draft.recovered) await draft.clear();
+    if (draft.recovered && !(await draft.clear())) return;
     void readWord(file);
   };
   return (
@@ -185,6 +185,7 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
         {['Tải file đề thi', 'Đối chiếu đề thi', 'Lưu và giao đề'].map((label, i) => <li key={label} className={questions.length && i === 0 ? 'is-done' : ''} aria-current={i === (questions.length ? 1 : 0) ? 'step' : undefined}><b>{i + 1}</b>{label}</li>)}
       </ol>
       <div className="row wrap" role="status"><span className="small muted">{draft.status}</span>
+        {draft.loadFailed && <button className="btn sm" onClick={draft.retryLoad}>Tải lại bản nháp</button>}
         {draft.recovered && <><button className="btn sm" disabled={busy} onClick={restoreDraft}>Khôi phục bản nháp</button><button className="btn sm ghost" disabled={busy} onClick={() => void draft.clear()}>Bỏ bản nháp</button></>}
         {questions.length > 0 && !draft.recovered && <button className="btn sm" disabled={busy} onClick={() => void draft.flush()}>Lưu bản nháp ngay</button>}
       </div>

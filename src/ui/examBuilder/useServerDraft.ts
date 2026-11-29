@@ -4,6 +4,9 @@ import { del, get, put } from '../../api';
 /** Keep drafts on the authenticated server, never in browser localStorage. */
 export function useServerDraft<T>(key: string, snapshot: T, enabled: boolean) {
   const path = '/api/teacher/exam-drafts/' + key;
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const clearing = useRef(false);
   const [ready, setReady] = useState(false);
   const [recovered, setRecovered] = useState<T | null>(null);
   const [status, setStatus] = useState('Đang kiểm tra bản nháp…');
@@ -17,23 +20,25 @@ export function useServerDraft<T>(key: string, snapshot: T, enabled: boolean) {
     activePath.current = path;
     last.current = '';
     setReady(false);
+    setLoadFailed(false);
+    setStatus('Đang kiểm tra bản nháp…');
     setRecovered(null);
     get<{ draft: T | null }>(path).then(r => {
       if (!alive) return;
       setRecovered(r.draft);
       setReady(!r.draft);
       setStatus(r.draft ? 'Có bản nháp đã lưu' : '');
-    }).catch(() => { if (alive) setStatus('Không tải được bản nháp. Tải lại trang để thử lại.'); });
+    }).catch(() => { if (alive) { setLoadFailed(true); setStatus('Không tải được bản nháp.'); } });
     return () => { alive = false; if (activePath.current === path) activePath.current = null; };
-  }, [path]);
+  }, [path, loadAttempt]);
   useEffect(() => {
-    if (!ready || !enabled || serialized === last.current) return;
+    if (clearing.current || !ready || !enabled || serialized === last.current) return;
     setStatus('Chưa lưu bản nháp');
     timer.current = setTimeout(() => {
       timer.current = null;
       const body = JSON.parse(serialized);
       queue.current = queue.current.catch(() => {}).then(async () => {
-        if (activePath.current !== path) return;
+        if (activePath.current !== path || clearing.current) return;
         try {
           await put(path, body);
           last.current = serialized;
@@ -51,7 +56,7 @@ export function useServerDraft<T>(key: string, snapshot: T, enabled: boolean) {
     return () => window.removeEventListener('beforeunload', warn);
   }, [ready, enabled, serialized]);
   async function flush() {
-    if (!ready || !enabled) return false;
+    if (clearing.current || !ready || !enabled) return false;
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
     const pending = queue.current.catch(() => {}).then(async () => {
@@ -65,20 +70,36 @@ export function useServerDraft<T>(key: string, snapshot: T, enabled: boolean) {
     return pending;
   }
   function restore(apply: (draft: T) => void) {
-    if (!recovered) return;
+    if (!recovered || clearing.current) return;
     apply(recovered); last.current = JSON.stringify(recovered);
     setRecovered(null); setReady(true); setStatus('Đã khôi phục bản nháp');
   }
   async function clear() {
+    if (clearing.current) return false;
+    clearing.current = true;
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
-    last.current = serialized;
     try {
       await queue.current.catch(() => {});
-      if (activePath.current !== path) return;
+      if (activePath.current !== path) return false;
       await del(path);
-      setRecovered(null); setReady(true); setStatus('');
-    } catch { setStatus('Không xóa được bản nháp cũ.'); }
+      last.current = serialized;
+      setRecovered(null);
+      setReady(true);
+      setStatus('');
+      return true;
+    } catch {
+      setStatus('Không xóa được bản nháp cũ.');
+      return false;
+    } finally {
+      clearing.current = false;
+    }
   }
-  return { recovered, restore, clear, flush, status, loaded: ready || Boolean(recovered) };
+
+  return {
+    recovered, restore, clear, flush, status,
+    loaded: ready || Boolean(recovered),
+    loadFailed,
+    retryLoad: () => setLoadAttempt(value => value + 1),
+  };
 }

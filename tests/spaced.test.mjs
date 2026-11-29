@@ -1,3 +1,4 @@
+import { addOtherSchoolTeacher } from './helpers/otherSchool.mjs';
 // Nâng cấp 2: ôn giãn cách — hàm thuần (không đồng hồ thật) và API.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -102,6 +103,8 @@ let app;
 before(async () => {
   app = createApp({ dbFile: ':memory:', clock: () => clock, aiImpl: { enabled: false } });
   seedSample(app);
+  app.db.run('UPDATE assignments SET close_at = ? WHERE close_at > ?', app.now() - 1, app.now());
+  addOtherSchoolTeacher(app);
   server = http.createServer(app.handle);
   await new Promise((r) => server.listen(0, r));
   url = `http://127.0.0.1:${server.address().port}`;

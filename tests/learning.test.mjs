@@ -1,3 +1,4 @@
+import { addOtherSchoolTeacher } from './helpers/otherSchool.mjs';
 // Giai đoạn 3: lời giải do AI viết chỉ là nháp (giáo viên duyệt, đối chiếu đáp án), và từ kết quả giao phiếu luyện cho nhóm yếu.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,6 +18,7 @@ let khac;
 before(async () => {
   app = createApp({ dbFile: ':memory:', clock: () => clock, aiImpl: { enabled: false } });
   seedSample(app);
+  addOtherSchoolTeacher(app);
   server = http.createServer(app.handle);
   await new Promise((r) => server.listen(0, r));
   url = `http://127.0.0.1:${server.address().port}`;

@@ -1,3 +1,4 @@
+import { addOtherSchoolTeacher } from './helpers/otherSchool.mjs';
 // Giai đoạn 6a: đề riêng/chung, nhân bản, xếp hạng "hot", bình luận, duyệt hai người.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,6 +22,7 @@ let admin;
 before(async () => {
   app = createApp({ dbFile: ':memory:', clock: () => clock, aiImpl: { enabled: false } });
   seedSample(app);
+  addOtherSchoolTeacher(app);
   server = http.createServer(app.handle);
   await new Promise((r) => server.listen(0, r));
   url = `http://127.0.0.1:${server.address().port}`;
@@ -28,7 +30,7 @@ before(async () => {
   await lan.login('gv.lan');
   await minh.login('gv.minh');
   await khac.login('gv.khac');
-  await admin.login('quanly');
+  await admin.login('admin');
 });
 after(() => server.close());
 

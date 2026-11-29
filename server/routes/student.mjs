@@ -619,6 +619,9 @@ export function registerStudentRoutes(ctx) {
   route('GET', '/api/attempts/:id', ['student'], ({ user, params }) => attemptView(finalizeIfExpired(ownAttempt(user, params.id))));
 
   function validateAttemptPayload(body) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) fail(400, 'Dữ liệu bài làm không hợp lệ.');
+    const version = Number(body.version ?? 0);
+    if (!Number.isSafeInteger(version) || version < 0) fail(400, 'Phiên bản bản lưu không hợp lệ.');
     const isPlainObj = (v) => v === undefined || (v !== null && typeof v === 'object' && !Array.isArray(v));
     if (!isPlainObj(body?.responses) || !isPlainObj(body?.times)) fail(400, 'Dữ liệu bài làm không hợp lệ.');
     if (body?.responses && JSON.stringify(body.responses).length > 262144) fail(400, 'Dữ liệu câu trả lời vượt quá giới hạn.');
@@ -676,15 +679,16 @@ export function registerStudentRoutes(ctx) {
     const inTime = !att.deadline_at || t <= att.deadline_at + SAVE_GRACE_MS;
     const useBody = inTime && version >= att.version && body.responses;
     const events = mergeEvents(att, body, body.clientId);
-    db.run('UPDATE attempts SET events_json = ? WHERE id = ?', JSON.stringify(events), att.id);
     const done = db.tx(() => {
+      db.run('UPDATE attempts SET events_json = ? WHERE id = ?', JSON.stringify(events), att.id);
       if (!inTime && body.responses && version > att.version && t <= att.deadline_at + LATE_WINDOW_MS) {
         db.run('UPDATE attempts SET late_json = ? WHERE id = ?', JSON.stringify({ responses: body.responses, times: body.times ?? {}, at: t, version }), att.id);
       }
-      return finalize({ ...att, events }, useBody ? body.responses : att.responses, useBody ? body.times ?? {} : att.times, inTime ? 'submitted' : 'auto_submitted');
+      const result = finalize({ ...att, events }, useBody ? body.responses : att.responses, useBody ? body.times ?? {} : att.times, inTime ? 'submitted' : 'auto_submitted');
+      saveFlaggedToNotebook(user, att, body.flagged);
+      audit(user, 'attempt_submit', `bài làm #${att.id}${inTime ? '' : ' (quá giờ, chốt bằng bản lưu)'}`, ip);
+      return result;
     });
-    saveFlaggedToNotebook(user, att, body.flagged);
-    audit(user, 'attempt_submit', `bài làm #${att.id}${inTime ? '' : ' (quá giờ, chốt bằng bản lưu)'}`, ip);
     return attemptView(done);
   });
 

@@ -16,7 +16,7 @@ test('a correct password with the wrong chosen role never creates a session',asy
   const student=client();assert.equal((await student('POST','/api/login',{username:'hs.an.nm',password:SAMPLE_PASSWORD,role:'teacher'})).status,403);
 });
 test('class assignments and appeals are filtered on the server and reject unassigned classes',async()=>{
-  const call=client();await call('POST','/api/login',{username:'quanly',password:SAMPLE_PASSWORD});
+  const call=client();await call('POST','/api/login',{username:'admin',password:SAMPLE_PASSWORD});
   const classes=(await call('GET','/api/classes')).data.classes;assert.ok(classes.length>=2);
   const cid=classes[0].id;
   const assignments=await call('GET',`/api/assignments?classId=${cid}`);

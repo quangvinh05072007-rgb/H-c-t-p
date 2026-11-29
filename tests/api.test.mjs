@@ -1,3 +1,4 @@
+import { addOtherSchoolTeacher } from './helpers/otherSchool.mjs';
 // Luồng thật qua HTTP: nhập đề → duyệt → sinh đề → giao → thi (lưu, mất mạng, hết giờ) → chấm → chẩn đoán → luyện lại.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,6 +14,7 @@ let app;
 before(async () => {
   app = createApp({ dbFile: ':memory:', clock: () => clock, aiImpl: { enabled: false } });
   seedSample(app);
+  addOtherSchoolTeacher(app);
   server = http.createServer(app.handle);
   await new Promise((r) => server.listen(0, r));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -280,7 +282,7 @@ test('Báo cáo lớp: phân tích câu hỏi, bản đồ nhiệt, gợi ý hà
   assert.ok(Object.keys(detail.data.heat).length >= 8);
   assert.ok(detail.data.classMastery.length > 0);
   const admin = client();
-  await admin.login('quanly');
+  await admin.login('admin');
   const ov = await admin.get('/api/admin/overview');
   assert.ok(ov.data.classes.length === 3 && ov.data.teachers.length === 2);
   assert.ok(ov.data.grades.find((g) => g.grade === 12).avg > 0);

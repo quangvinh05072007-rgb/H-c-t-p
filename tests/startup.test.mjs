@@ -26,3 +26,27 @@ test('Máy chủ khởi động được và trả lời /api/meta', async () =>
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('Khởi tạo quản trị trên dữ liệu thật, giữ người dùng cũ và từ chối ghi đè', async () => {
+  const { openDb } = await import('../server/db.mjs');
+  const { initializeAdmin } = await import('../server/init-admin.mjs');
+  const { verifyPasswordAsync } = await import('../server/security.mjs');
+  const db = openDb(':memory:');
+  try {
+    const schoolId = Number(db.run('INSERT INTO schools(name) VALUES (?)', 'SmartExam').lastInsertRowid);
+    db.run('INSERT INTO users(school_id,role,username,display_name,pass_hash,created_at) VALUES (?,?,?,?,?,?)',
+      schoolId, 'teacher', 'teacher.test', 'GV kiểm thử', 'fixture', Date.now());
+    const info = { username: 'Admin.Test', displayName: 'Quản trị kiểm thử', password: 'Test-admin-strong-872' };
+    assert.throws(() => initializeAdmin(db, { ...info, password: 'weak' }), /12–128/);
+    const id = initializeAdmin(db, info);
+    const admin = db.get('SELECT * FROM users WHERE id = ?', id);
+    assert.equal(admin.role, 'admin');
+    assert.equal(admin.username, 'admin.test');
+    assert.equal(admin.school_id, schoolId);
+    assert.equal(await verifyPasswordAsync(info.password, admin.pass_hash), true);
+    assert.throws(() => initializeAdmin(db, { ...info, username: 'another.admin' }), /đã có/);
+    assert.equal(db.get('SELECT pass_hash FROM users WHERE username = ?', 'teacher.test').pass_hash, 'fixture');
+  } finally {
+    db.close();
+  }
+});

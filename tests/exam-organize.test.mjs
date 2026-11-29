@@ -118,7 +118,7 @@ test('Gói nhập bản 2: một đề có thông tin đề và chia phần; câ
   const bad = parsePackage(JSON.stringify({ ...pkg, exam: { ...pkg.exam, schoolYear: '2026' } }));
   assert.ok(bad.errors.some((e) => /Năm học/.test(e.message)));
 
-  const admin = await login('quanly');
+  const admin = await login('admin');
   const r = await admin('POST', '/api/import/package?filename=goi.json&approve=1', undefined, Buffer.from(JSON.stringify(pkg)));
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.equal(r.data.exams.length, 1);

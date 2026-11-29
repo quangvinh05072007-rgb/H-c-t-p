@@ -712,6 +712,8 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
   return (
     <div className="exam-builder-studio stack" style={{ gap: 14 }}>
       <div className="row wrap no-print" role="status"><span className="small muted">{draft.status}</span>
+        {draft.loadFailed && <button className="btn sm" onClick={draft.retryLoad}>Tải lại bản nháp</button>}
+        {draft.loaded && !draft.recovered && gen?.items?.length > 0 && <button className="btn sm" disabled={busy} onClick={() => void draft.flush()}>Lưu bản nháp ngay</button>}
         {draft.recovered && <><button className="btn sm" disabled={busy} onClick={restoreDraft}>Khôi phục bản nháp</button><button className="btn sm ghost" onClick={() => void draft.clear()}>Bỏ bản nháp</button></>}
       </div>
       {lockInfo && (

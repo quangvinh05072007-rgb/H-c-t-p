@@ -10,7 +10,7 @@ let app,server,base,cookie='';
 before(async()=>{
   app=createApp();seedSample(app);server=http.createServer(app.handle);
   await new Promise(r=>server.listen(0,r));base=`http://127.0.0.1:${server.address().port}`;
-  const res=await fetch(base+'/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username:'gv.lan',password:SAMPLE_PASSWORD})});
+  const res=await fetch(base+'/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username:'admin',password:SAMPLE_PASSWORD})});
   cookie=res.headers.get('set-cookie').split(';')[0];
 });
 after(()=>{server.close();app.db.close();});
