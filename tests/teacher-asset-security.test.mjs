@@ -166,6 +166,12 @@ test('Teacher file and answer import are private; detailed matrix is exact', asy
   assert.equal(imported.status,200,JSON.stringify(imported.data));
   assert.equal(imported.data.questions.length,1);
   assert.equal((await minh('GET','/api/documents/'+imported.data.documentId)).status,404);
+  for(const name of ['de-xuat-tu-word.pdf','mau-excel-that.xlsx']) {
+    const bytes=fs.readFileSync(new URL('./fixtures/'+name,import.meta.url));
+    const result=await lan('POST','/api/exams/import-file?filename='+name,undefined,bytes);
+    assert.equal(result.status,200,JSON.stringify(result.data));
+    assert.ok(result.data.questions.length>0);
+  }
   const key=await lan('POST','/api/exams/import-answers',{text:'1. A\n2. B'});
   assert.equal(key.status,200);
   assert.equal(key.data.entries.length,2);
@@ -182,6 +188,12 @@ test('Teacher file and answer import are private; detailed matrix is exact', asy
   assert.equal(generated.data.items[0].topic,one.topic);
   assert.equal(generated.data.items[0].type,one.type);
   assert.equal(generated.data.items[0].level,one.level);
+  const locked=await lan('POST','/api/exams/generate',{cells:[one],seed:'another',lockedIds:[generated.data.items[0].qid]});
+  assert.equal(locked.status,200);
+  assert.equal(locked.data.items[0].qid,generated.data.items[0].qid);
+  assert.equal((await lan('POST','/api/exams/generate',{cells:[one],lockedIds:[999999999]})).status,409);
+  const incorrect=await lan('POST','/api/exams',{title:'Ma trận không khớp',items:generated.data.items,blueprint:{cells:[{...one,count:2}]}});
+  assert.equal(incorrect.status,409);
   assert.equal((await lan('POST','/api/exams/generate',{cells:[one,one]})).status,400);
   assert.equal((await lan('POST','/api/exams/generate',{cells:[{...one,count:0}]})).status,400);
   const unavailable=coverage.data.cells.find(c=>c.available<(c.type==='mcq'?60:20));
