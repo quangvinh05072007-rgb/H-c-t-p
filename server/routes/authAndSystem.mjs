@@ -223,8 +223,14 @@ export function registerAuthAndSystemRoutes(ctx) {
     fs.mkdirSync(config.backupDir, { recursive: true });
     const stamp = new Date(now() + 7 * 3600000).toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 13);
     const file = path.join(config.backupDir, `smartexam-${stamp}-${reason}.db`);
-    if (fs.existsSync(file)) fs.rmSync(file);
-    db.raw.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
+    const stagingDir = fs.mkdtempSync(path.join(config.backupDir, '.snapshot-'));
+    const stagingFile = path.join(stagingDir, 'database.db');
+    try {
+      db.raw.exec(`VACUUM INTO '${stagingFile.replace(/'/g, "''")}'`);
+      fs.renameSync(stagingFile, file);
+    } finally {
+      fs.rmSync(stagingDir, { recursive: true, force: true });
+    }
     const all = fs.readdirSync(config.backupDir).filter((f) => /^smartexam-.*\.db$/.test(f)).sort();
     for (const old of all.slice(0, Math.max(0, all.length - (config.keepBackups ?? 14)))) fs.rmSync(path.join(config.backupDir, old));
     return file;

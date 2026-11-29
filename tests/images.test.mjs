@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import JSZip from 'jszip';
 import { createApp } from '../server/app.mjs';
 import { seedSample, SAMPLE_PASSWORD } from '../server/seed.mjs';
+import { addOtherSchoolTeacher } from './helpers/otherSchool.mjs';
 import { importFile } from '../server/importers.mjs';
 import { readDocx, sniffImage, richBlocks, buildDocx, DocxImages, paragraph } from '../shared/docx.mjs';
 
@@ -19,6 +20,7 @@ let app;
 before(async () => {
   app = createApp({ dbFile: ':memory:', aiImpl: { enabled: false } });
   seedSample(app);
+  addOtherSchoolTeacher(app);
   server = http.createServer(app.handle);
   await new Promise((r) => server.listen(0, r));
   url = `http://127.0.0.1:${server.address().port}`;
@@ -88,7 +90,7 @@ let examId;
 let qids;
 test('API: nhập file → hình lưu vào CSDL trường, câu hỏi trỏ đúng mã hình; nhập lại cùng file dùng lại hình', async () => {
   teacher = client();
-  await teacher.login('gv.lan');
+  await teacher.login('admin');
   const r = await teacher.raw('/api/import?filename=de.docx', fixture);
   assert.equal(r.status, 200);
   assert.equal(r.data.images, undefined, 'không gửi dữ liệu hình về trình duyệt');
@@ -110,7 +112,7 @@ test('API: nhập file → hình lưu vào CSDL trường, câu hỏi trỏ đú
   assert.ok(examId);
 });
 
-test('API hình: cùng trường xem được (kể cả học sinh), đúng loại nội dung, không tải xuống, trường khác và người chưa đăng nhập bị chặn', async () => {
+test('API hình đã duyệt: cùng trường xem được (kể cả học sinh), đúng loại nội dung, không tải xuống, trường khác và người chưa đăng nhập bị chặn', async () => {
   const res = await teacher.get(`/api/images/${imgId}`);
   assert.equal(res.status, 200);
   assert.equal(res.type, 'image/png');

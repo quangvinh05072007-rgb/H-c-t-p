@@ -1,3 +1,4 @@
+import { addOtherSchoolTeacher } from './helpers/otherSchool.mjs';
 // Giai đoạn 2: Excel đúng tiếng Việt, lịch sử phiên bản, thao tác hàng loạt có hoàn tác, mẫu ma trận, nhân bản đề, giao hẹn giờ nhiều lớp.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,6 +19,7 @@ let app;
 before(async () => {
   app = createApp({ dbFile: ':memory:', clock: () => clock, aiImpl: { enabled: false } });
   seedSample(app);
+  addOtherSchoolTeacher(app);
   server = http.createServer(app.handle);
   await new Promise((r) => server.listen(0, r));
   url = `http://127.0.0.1:${server.address().port}`;

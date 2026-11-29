@@ -92,6 +92,7 @@ test('after_close assignment does not leak score, answers, mistakes, or mastery 
   for (const it of started.data.items) {
     responses[it.qid] = it.type === 'mcq' ? 0 : it.type === 'tf' ? [false, false, false, false] : '999999';
   }
+  assert.equal((await st('POST', `/api/attempts/${attId}/submit`, { responses, times: {}, version: -1 })).status, 400);
   const submitted = await st('POST', `/api/attempts/${attId}/submit`, { responses, times: {}, version: 1 });
   assert.equal(submitted.status, 200);
   assert.equal(submitted.data.scoreVisible, false);
@@ -151,6 +152,7 @@ test('score_only_until_close exposes aggregate score but hides byPart, topics, e
   for (const it of started.data.items) {
     responses[it.qid] = it.type === 'mcq' ? 1 : it.type === 'tf' ? [true, false, true, false] : '0';
   }
+  assert.equal((await st('POST', `/api/attempts/${attId}/submit`, { responses, times: {}, version: -1 })).status, 400);
   const submitted = await st('POST', `/api/attempts/${attId}/submit`, { responses, times: {}, version: 1 });
   assert.equal(submitted.status, 200);
   assert.equal(submitted.data.scoreVisible, true);

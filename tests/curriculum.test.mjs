@@ -51,7 +51,7 @@ test('Đọc chương trình: chuẩn hóa mạch, năng lực; báo lỗi từn
 });
 
 test('Chủ web nhập chương trình → bản nháp; công bố rồi giáo viên, học sinh mới thấy', async () => {
-  const admin = await login('quanly');
+  const admin = await login('admin');
   const gv = await login('gv.lan');
   const hs = await login('hs.an.nm');
   const dry = await upload(admin, curriculumPkg(), 'dryRun=1');
@@ -79,7 +79,7 @@ test('Chủ web nhập chương trình → bản nháp; công bố rồi giáo v
 });
 
 test('Câu hỏi gắn YCCĐ: qua gói (bỏ mã lạ), sửa câu, lọc ngân hàng, độ phủ', async () => {
-  const admin = await login('quanly');
+  const admin = await login('admin');
   const gv = await login('gv.lan');
   const pkg = {
     format: 'smartexam-package', version: 2, source: 'Gói câu có YCCĐ',
@@ -123,7 +123,7 @@ test('Câu hỏi gắn YCCĐ: qua gói (bỏ mã lạ), sửa câu, lọc ngân 
 });
 
 test('Phiên bản mới: so sánh với bản đang dùng, công bố thì bản cũ lưu trữ, câu vẫn giữ mã; giáo viên không nhập chương trình', async () => {
-  const admin = await login('quanly');
+  const admin = await login('admin');
   const gv = await login('gv.lan');
   const old = (await admin('GET', '/api/curricula')).data.versions[0];
   const next = [{ ...OUTCOMES[0], text: 'YCCĐ thử A (sửa câu chữ)' }, OUTCOMES[2], { ...OUTCOMES[1], code: '10.DS.1.3' }];

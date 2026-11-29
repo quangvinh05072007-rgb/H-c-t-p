@@ -55,8 +55,8 @@ test('Kiểm tra gói: chuẩn hóa đáp án, báo lỗi từng mục, mục l�
   assert.equal(bindImages('a [[image:h.png]] b', { 'h.png': 7 }), 'a [[img:7]] b');
 });
 
-test('Nhập gói .zip: hình, duyệt luôn, tạo đề; bài học trong gói của giáo viên bị bỏ qua; nhập lại không nhân đôi câu', async () => {
-  const lan = await login('gv.lan');
+test('Nhập gói .zip: hình, duyệt luôn, tạo đề; chỉ quản trị được nhập bài học; nhập lại không nhân đôi câu', async () => {
+  const lan = await login('admin');
   const pkg = samplePackage();
   pkg.source = 'Gói thử nghiệm';
   pkg.questions[0].stem = 'Câu có hình [[image:hinh/do-thi.png]]: họ nguyên hàm của $\\cos x$';
@@ -66,21 +66,20 @@ test('Nhập gói .zip: hình, duyệt luôn, tạo đề; bài học trong gói
   zip.file('hinh/do-thi.png', PNG);
   const buf = await zip.generateAsync({ type: 'nodebuffer' });
 
+  const before = app.db.get('SELECT COUNT(*) n FROM questions').n;
   const dry = await lan.upload('/api/import/package?filename=goi.zip&dryRun=1', buf);
   assert.equal(dry.status, 200);
   assert.equal(dry.data.questions, 3);
   assert.equal(dry.data.exams.length, 1);
   assert.deepEqual(dry.data.errors, []);
-  assert.deepEqual(dry.data.lessons, [], 'giáo viên không nhập bài tự học');
-  assert.ok(dry.data.warnings.some((w) => /Bài tự học do chủ web nhập: bỏ qua 1 bài học/.test(w)));
-  const before = app.db.get('SELECT COUNT(*) n FROM questions').n;
+  assert.equal(dry.data.lessons.length, 1);
   assert.equal(app.db.get('SELECT COUNT(*) n FROM questions').n, before, 'kiểm tra thử không ghi gì');
 
   const done = await lan.upload('/api/import/package?filename=goi.zip&approve=1', buf);
   assert.equal(done.status, 200, JSON.stringify(done.data));
   assert.equal(done.data.approved, 3);
   assert.equal(done.data.exams.length, 1);
-  assert.equal(done.data.lessons, 0);
+  assert.equal(done.data.lessons, 1);
   assert.equal(done.data.images, 1);
   const q = app.db.get("SELECT stem, status, source FROM questions WHERE stem LIKE 'Câu có hình%'");
   assert.match(q.stem, /\[\[img:\d+\]\]/);
@@ -91,7 +90,9 @@ test('Nhập gói .zip: hình, duyệt luôn, tạo đề; bài học trong gói
   assert.equal(exam.items.length, 3);
 
   const lessons = await lan.get('/api/lessons');
-  assert.equal(lessons.data.lessons['T12.NGUYENHAM'], undefined, 'bài tự học không bị giáo viên thay');
+  assert.ok(lessons.data.lessons['T12.NGUYENHAM']);
+  const teacher = await login('gv.lan');
+  assert.equal((await teacher.upload('/api/import/package?filename=goi.zip', buf)).status, 403);
 
   const again = await lan.upload('/api/import/package?filename=goi.zip&approve=1', buf);
   assert.equal(again.data.skipped, 3);
@@ -103,7 +104,7 @@ test('Nhập gói .zip: hình, duyệt luôn, tạo đề; bài học trong gói
 });
 
 test('Gói không duyệt luôn: câu ở dạng nháp và đề chưa được tạo; file sai định dạng bị từ chối', async () => {
-  const lan = await login('gv.lan');
+  const lan = await login('admin');
   const pkg = samplePackage();
   pkg.questions.forEach((q) => (q.stem = `${q.stem} (bản nháp)`));
   const r = await lan.upload('/api/import/package?filename=goi.json', Buffer.from(JSON.stringify(pkg)));
@@ -117,7 +118,7 @@ test('Gói không duyệt luôn: câu ở dạng nháp và đề chưa được 
 });
 
 test('Dạng toán: nhập qua gói, sửa, lọc; kiểm tra gói báo câu gần trùng với ngân hàng', async () => {
-  const lan = await login('gv.lan');
+  const lan = await login('admin');
   const pkg = samplePackage();
   pkg.questions.forEach((q, i) => (q.stem = `${q.stem} [dạng ${i}]`));
   pkg.questions[2].form = 'Tích phân cơ bản';

@@ -53,10 +53,17 @@ jobs:
             tests/exam-storage.test.mjs \
             tests/security-rbac.test.mjs \
             tests/classroom-modules.test.mjs \
+            tests/class-navigation.test.mjs \
             tests/import-upgrade.test.mjs \
             tests/import-quality.test.mjs \
             tests/import.test.mjs \
+            tests/images.test.mjs \
             tests/import-jobs.test.mjs \
+            tests/import-jobs-api.test.mjs \
+            tests/importreview.test.mjs \
+            tests/ai-import.test.mjs \
+            tests/pdf-ocr-api.test.mjs \
+            tests/package.test.mjs \
             tests/omr-api.test.mjs \
             tests/pdf-scan.test.mjs \
             tests/progress.test.mjs \
@@ -64,6 +71,12 @@ jobs:
             tests/reports.test.mjs \
             tests/search.test.mjs \
             tests/startup.test.mjs \
+            tests/setup.test.mjs \
+            tests/lesson-admin.test.mjs \
+            tests/learning.test.mjs \
+            tests/spaced.test.mjs \
+            tests/student-redesign.test.mjs \
+            tests/variants.test.mjs \
             tests/student-features.test.mjs \
             tests/student-accounts.test.mjs \
             tests/teacher-asset-security.test.mjs \

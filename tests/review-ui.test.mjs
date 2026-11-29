@@ -36,7 +36,7 @@ test('Giao diện nhận đủ metadata chia sẻ, đánh giá cá nhân và ch�
   assert.equal((await lan('GET','/api/questions')).reviewPolicy,'single');
 });
 test('Duyệt hai người bị vô hiệu hóa khi sửa nhãn, khôi phục, sửa hàng loạt và hoàn tác', async () => {
-  const admin = await client('quanly'), lan = await client('gv.lan'), minh = await client('gv.minh');
+  const admin = await client('admin'), lan = await client('gv.lan'), minh = await client('gv.minh');
   await admin('PUT','/api/admin/settings',{reviewPolicy:'double'});
   const q = await lan('POST','/api/questions',{ type:'mcq',stem:'Câu duyệt lại',options:['1','2','3','4'],answer:0,topic:'T11.DAOHAM',level:1 });
   const approve = async () => { await lan('POST','/api/questions/approve',{ids:[q.id]}); await minh('POST','/api/questions/approve',{ids:[q.id]}); };

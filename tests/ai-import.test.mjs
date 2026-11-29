@@ -110,7 +110,7 @@ test('Lời nhắc cho AI: có mã chuyên đề, dạng toán của trường, 
   assert.doesNotMatch(t, /goi\.zip/);
   assert.match(buildAiPrompt({ mode: 'code' }), /goi\.zip/);
   app.db.run("UPDATE questions SET form = 'Nguyên hàm cơ bản' WHERE id = (SELECT id FROM questions WHERE topic = 'T12.NGUYENHAM' LIMIT 1)");
-  const gv = await login('gv.lan');
+  const gv = await login('admin');
   const r = await gv.get('/api/import/ai-prompt?mode=code');
   assert.equal(r.status, 200);
   assert.match(r.data.text, /Nguyên hàm cơ bản/, 'kèm dạng toán đang có trong ngân hàng');
@@ -129,7 +129,7 @@ test('Nhập: dán JSON AI viết sai + file Word gốc → tự lấy hình, xe
   zip.file('goi.json', SLOPPY);
   zip.file('_goc/de-goc.docx', docxBuf);
   const buf = await zip.generateAsync({ type: 'nodebuffer' });
-  const gv = await login('gv.lan');
+  const gv = await login('admin');
   const dry = await gv.upload('/api/import/package?filename=goi.zip&dryRun=1', buf);
   assert.equal(dry.status, 200, JSON.stringify(dry.data));
   assert.deepEqual(dry.data.errors, []);

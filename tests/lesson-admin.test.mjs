@@ -44,7 +44,7 @@ async function zipOf(pkg) {
 }
 
 test('Chủ web nhập bài tự học (kèm hình); giáo viên không thay được bài', async () => {
-  const admin = await login('quanly');
+  const admin = await login('admin');
   const r = await admin('POST', '/api/import/package?filename=goi.zip&approve=1', undefined, await zipOf(lessonPkg('Bản 1', true)));
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.equal(r.data.lessons, 1);
@@ -54,15 +54,15 @@ test('Chủ web nhập bài tự học (kèm hình); giáo viên không thay đ�
 
   const gv = await login('gv.lan');
   const t = await gv('POST', '/api/import/package?filename=goi.json&approve=1', undefined, Buffer.from(JSON.stringify(lessonPkg('Giáo viên ghi đè'))));
-  assert.equal(t.status, 400, 'gói chỉ có bài học thì giáo viên không nhập được gì');
-  assert.match(t.data.error, /Bài tự học do chủ web nhập/);
+  assert.equal(t.status, 403, 'gói chỉ có bài học thì giáo viên không nhập được gì');
+  assert.match(t.data.error, /không có quyền/);
   assert.equal((await gv('GET', '/api/lessons')).data.lessons['T12.NGUYENHAM'].summary, 'Bản 1');
   assert.equal((await gv('GET', '/api/admin/lessons')).status, 403);
   assert.equal((await gv('DELETE', '/api/admin/lessons/T12.NGUYENHAM')).status, 403);
 });
 
 test('Nhập lại giữ bản cũ trong lịch sử; khôi phục và về mặc định đều cất bản đang dùng', async () => {
-  const admin = await login('quanly');
+  const admin = await login('admin');
   await admin('POST', '/api/import/package?filename=goi.json&approve=1', undefined, Buffer.from(JSON.stringify(lessonPkg('Bản 2'))));
   const cur = () => admin('GET', '/api/lessons').then((x) => x.data.lessons['T12.NGUYENHAM']);
   assert.equal((await cur()).summary, 'Bản 2');

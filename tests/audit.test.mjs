@@ -1,3 +1,4 @@
+import { addOtherSchoolTeacher } from './helpers/otherSchool.mjs';
 // Nâng cấp 3: nhật ký thao tác nhạy cảm và kiểm soát quyền ở API.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,6 +18,7 @@ let app;
 before(async () => {
   app = createApp({ dbFile: ':memory:', clock: () => clock, aiImpl: { enabled: false } });
   seedSample(app);
+  addOtherSchoolTeacher(app);
   server = http.createServer(app.handle);
   await new Promise((r) => server.listen(0, r));
   url = `http://127.0.0.1:${server.address().port}`;
@@ -64,7 +66,7 @@ test('Chuẩn bị: bài thi 12A1 có học sinh đã nộp', async () => {
   await lan.login('gv.lan');
   await minh.login('gv.minh');
   await khac.login('gv.khac');
-  await admin.login('quanly');
+  await admin.login('admin');
   const g = await lan.post('/api/exams/generate', { counts: { mcq: 4, tf: 0, short: 0 }, seed: 'au' });
   const exam = (await lan.post('/api/exams', { title: 'Nhật ký', items: g.data.items, durationMin: 30, variants: 1, seed: 'au' })).data.id;
   const cls = (await lan.get('/api/classes')).data.classes[0];
@@ -192,7 +194,7 @@ test('Xóa câu: chỉ người tạo/quản lý, bắt buộc lý do, xóa mề
   // đổi đáp án câu đã dùng trong đề
   const used = ctx.snap && Object.keys(ctx.snap).map(Number)[0];
   const q = app.db.get('SELECT * FROM questions WHERE id = ?', used);
-  const owner = app.db.get('SELECT username FROM users WHERE id = ?', q.created_by)?.username ?? 'quanly';
+  const owner = app.db.get('SELECT username FROM users WHERE id = ?', q.created_by)?.username ?? 'admin';
   const ownerClient = owner === 'gv.lan' ? lan : owner === 'gv.minh' ? minh : admin;
   const newAnswer = (q.answer + 1) % 4;
   const other = ownerClient === minh ? lan : minh;
@@ -245,7 +247,7 @@ test('Quản lý xem nhật ký của trường mình (kể cả lần bị từ
   assert.ok(ad.some((e) => e.action === 'score_edit' && e.outcome === 'ok' && e.old?.score10 === 10 && e.new?.score10 === 8.5));
   assert.ok(ad.some((e) => e.outcome === 'denied'));
   const otherSchool = app.db.get('SELECT school_id FROM users WHERE username = ?', 'gv.khac').school_id;
-  const mine = app.db.get('SELECT school_id FROM users WHERE username = ?', 'quanly').school_id;
+  const mine = app.db.get('SELECT school_id FROM users WHERE username = ?', 'admin').school_id;
   const ids = new Set(app.db.all('SELECT id FROM audit_log WHERE school_id = ?', mine).map((r) => r.id));
   assert.ok(ad.every((e) => ids.has(e.id)), 'chỉ dòng của trường mình');
   assert.ok(app.db.all('SELECT id FROM audit_log WHERE school_id = ?', otherSchool).length > 0);

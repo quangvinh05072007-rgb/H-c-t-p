@@ -10,6 +10,8 @@ let app, server, base;
 before(async () => {
   app = createApp();
   seedSample(app);
+  // The catalog tests exercise self-study after sample class assignments end.
+  app.db.run('UPDATE assignments SET close_at = ? WHERE close_at > ?', app.now() - 1, app.now());
   server = http.createServer(app.handle);
   await new Promise((r) => server.listen(0, r));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -89,10 +91,10 @@ test('Kho đề học sinh: có loại đề; chọn Luyện tập hoặc Thi th
   assert.equal(same.inProgressMode, 'practice');
 });
 
-test('Giáo viên đổi loại đề; học sinh thấy đề ở nhóm mới', async () => {
-  const gv = await login('gv.lan');
+test('Quản trị đổi loại đề chung; học sinh thấy đề ở nhóm mới', async () => {
+  const gv = await login('admin');
   const list = await gv('GET', '/api/exams');
-  const mine = list.data.exams.find((e) => e.mine && e.visibility === 'school');
+  const mine = list.data.exams.find((e) => e.visibility === 'school');
   assert.ok(mine, 'có đề dùng chung của giáo viên');
   const r = await gv('PUT', `/api/exams/${mine.id}/category`, { category: 'cuoi-ky' });
   assert.equal(r.status, 200);

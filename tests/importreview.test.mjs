@@ -180,7 +180,7 @@ async function login(u) {
 }
 
 test('API: nhập đề → nạp file đáp án rời → câu mâu thuẫn bị đánh dấu; học sinh không dùng được', async () => {
-  const post = await login('gv.lan');
+  const post = await login('admin');
   const imp = await post('/api/import', { text: exam({ 1: '*' }) });
   assert.equal(imp.status, 200);
   assert.ok(imp.data.questions.every((q) => q.suspicion && Array.isArray(q.suspicion.reasons)));
