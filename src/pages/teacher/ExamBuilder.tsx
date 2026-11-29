@@ -787,7 +787,7 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
             disabled={busy || !gen?.items?.length || !title.trim()}
             onClick={persistExam}
           >
-            <Save size={15} /> {editingExamId ? 'Cập nhật' : 'Lưu đề'}
+            <Save size={15} /> {editingExamId ? 'Cập nhật' : 'Lưu vào kho đề'}
           </button>
 
           {!isAdmin && (
@@ -797,12 +797,15 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
               disabled={busy || !gen?.items?.length || !title.trim()}
               onClick={handleSaveAndAssign}
             >
-              <Send size={14} /> {busy ? 'Đang lưu…' : 'Lưu & Giao lớp'}
+              <Send size={14} /> {busy ? 'Đang lưu…' : 'Lưu & Giao đề'}
             </button>
           )}
         </div>
       </header>
 
+      {!editingExamId && <ol className="composer-word-steps no-print" aria-label="Các bước tạo đề từ ngân hàng">
+        {['Lập ma trận / chọn câu', 'Đối chiếu đề A4', 'Lưu và giao đề'].map((label, i) => <li key={label} className={gen?.items?.length && i === 0 ? 'is-done' : ''} aria-current={i === (gen?.items?.length ? 1 : 0) ? 'step' : undefined}><b>{i + 1}</b>{label}</li>)}
+      </ol>}
       {/* Live Difficulty Balance Strip (Biết · Hiểu · Vận dụng) */}
       {gen?.items?.length > 0 && (() => {
         const items = gen.items as any[];
