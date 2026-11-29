@@ -57,6 +57,15 @@ export function registerExamAndOmrRoutes(ctx) {
     if (counts.mcq > 60 || counts.tf > 20 || counts.short > 20) fail(400, 'Ma trận tối đa 60 TN, 20 Đ/S, 20 trả lời ngắn.');
     return { cells, counts };
   }
+  function assertExactMatrix(blueprint, items) {
+    if (blueprint?.cells == null) return;
+    const { cells } = cleanCells(blueprint.cells);
+    const expected = new Map(cells.map(c => [c.topic + ':' + c.type + ':' + c.level, c.count]));
+    const actual = new Map();
+    if (new Set(items.map(i => i.qid)).size !== items.length) fail(400, 'Đề theo ma trận không được trùng câu.');
+    for (const i of items) { const key = i.topic + ':' + i.type + ':' + i.level; actual.set(key, (actual.get(key) ?? 0) + 1); }
+    if (actual.size !== expected.size || [...expected].some(([k,v]) => actual.get(k) !== v)) fail(409, 'Đề không còn khớp ma trận chi tiết. Điều chỉnh ma trận hoặc sinh lại đề trước khi lưu.');
+  }
   route('GET', '/api/exams/bank-coverage', STAFF, ({ user }) => {
     const recent = recentIds(user);
     const cells = new Map();
@@ -74,10 +83,17 @@ export function registerExamAndOmrRoutes(ctx) {
       const recent = recentIds(user);
       const rng = makeRng(String(body.seed ?? user.id + '-' + now()));
       const pool = bankPool(user);
+      const lockedIds = body.lockedIds ?? [];
+      if (!Array.isArray(lockedIds) || lockedIds.length > 100 || lockedIds.some(id => !Number.isSafeInteger(id) || id <= 0) || new Set(lockedIds).size !== lockedIds.length) fail(400, 'Danh sách câu giữ lại không hợp lệ.');
+      const lockSet = new Set(lockedIds);
+      const locked = pool.filter(q=>lockSet.has(q.id));
+      const cellFor = q=>cells.find(c=>c.topic===q.topic&&c.type===q.type&&c.level===q.level);
+      if (locked.length!==lockedIds.length || locked.some(q=>!cellFor(q) || (body.strictFresh===true&&recent.has(q.id)))) fail(409,'Có câu giữ lại không còn phù hợp hoặc đã xuất hiện trong đề gần đây. Bỏ giữ câu đó trước khi sinh.');
+      if (cells.some(c=>locked.filter(q=>cellFor(q)===c).length>c.count)) fail(409,'Số câu giữ lại vượt chỉ tiêu của một ô ma trận.');
       const items = [], matrix = {}, shortages = [], warnings = [];
       for (const c of cells) {
-        const candidates = pool.filter(q => q.topic === c.topic && q.type === c.type && q.level === c.level && (!body.strictFresh || !recent.has(q.id)));
-        const ranked = candidates.map(q => ({ q, random: rng() })).sort((a,b) => Number(recent.has(a.q.id)) - Number(recent.has(b.q.id)) || a.random - b.random);
+        const candidates = pool.filter(q => q.topic === c.topic && q.type === c.type && q.level === c.level && (body.strictFresh !== true || !recent.has(q.id)));
+        const ranked = candidates.map(q => ({ q, random: rng() })).sort((a,b) => Number(lockSet.has(b.q.id)) - Number(lockSet.has(a.q.id)) || Number(recent.has(a.q.id)) - Number(recent.has(b.q.id)) || a.random - b.random);
         if (ranked.length < c.count) shortages.push({ ...c, need: c.count, got: ranked.length });
         for (const { q } of ranked.slice(0, c.count)) {
           items.push({ qid: q.id, type: q.type, topic: q.topic, level: q.level, ...(q.form ? { form: q.form } : {}) });
@@ -241,6 +257,7 @@ export function registerExamAndOmrRoutes(ctx) {
       if (q.status !== 'approved') fail(400, `Câu #${it.qid} chưa được duyệt. Chỉ câu đã duyệt mới vào đề.`);
     }
     const norm = items.map((x) => ({ qid: Number(x.qid), type: qmap[x.qid].type, topic: qmap[x.qid].topic, form: qmap[x.qid].form ?? null, level: qmap[x.qid].level, group: qmap[x.qid].group_id ?? null, fixedOptions: imageOptions(qmap[x.qid]) }));
+    assertExactMatrix(body.blueprint, norm);
     const variants = makeVariants(norm, Number(body.variants) || 4, body.seed ?? `${user.id}-${now()}`);
     const isAdmin = user.role === 'admin';
     const publicPractice = isAdmin && (body.publicPractice !== undefined || body.official !== undefined ? Boolean(body.publicPractice || body.official) : true);
@@ -428,6 +445,7 @@ export function registerExamAndOmrRoutes(ctx) {
       group: qmap[x.qid].group_id ?? null,
       fixedOptions: imageOptions(qmap[x.qid]),
     }));
+    assertExactMatrix(body.blueprint ?? e.blueprint, norm);
     const varCount = Math.min(24, Math.max(1, Number(body.variants) || e.variants?.length || 4));
     const variants = makeVariants(norm, varCount, body.seed ?? `${e.id}-${now()}`);
     if (e.superseded_by) fail(409, 'Đây là phiên bản cũ của đề. Hãy mở phiên bản mới nhất để sửa.');
