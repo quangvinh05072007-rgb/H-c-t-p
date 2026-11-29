@@ -13,11 +13,12 @@ function encode(canvas: HTMLCanvasElement, type: string) {
   });
 }
 
-export function PdfQuestionCrop({ documentId, startPage, disabled, onApply }: {
+export function PdfQuestionCrop({ documentId, startPage, disabled, canInsert, onApply }: {
   documentId: number;
   startPage: number;
   disabled: boolean;
-  onApply: (id: number, append: boolean) => void;
+  canInsert: boolean;
+  onApply: (id: number, action: 'replace' | 'append' | 'insert', page: number) => void;
 }) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [page, setPage] = useState(startPage);
@@ -103,7 +104,7 @@ export function PdfQuestionCrop({ documentId, startPage, disabled, onApply }: {
   const height = Math.min(region.height, 100 - region.top);
   const validRegion = ready && width >= 1 && height >= 1;
 
-  async function apply(append: boolean) {
+  async function apply(action: 'replace' | 'append' | 'insert') {
     const source = canvasRef.current;
     if (!source || !validRegion || saving || disabled) return;
     setSaving(true);
@@ -121,7 +122,7 @@ export function PdfQuestionCrop({ documentId, startPage, disabled, onApply }: {
       if (blob.size > 5 * 1024 * 1024) blob = await encode(crop, 'image/jpeg');
       if (!alive.current) return;
       const result = await api<{ id: number }>('POST', '/api/images', undefined, { raw: blob });
-      if (alive.current) onApply(result.id, append);
+      if (alive.current) onApply(result.id, action, page);
     } catch (err) {
       if (alive.current) setError(err instanceof Error ? err.message : 'Không lưu được ảnh vùng chọn.');
     } finally {
@@ -161,8 +162,9 @@ export function PdfQuestionCrop({ documentId, startPage, disabled, onApply }: {
           onChange={event => setRegion(previous => ({ ...previous, [key]: Math.min(100, Math.max(0, Number(event.target.value) || 0)) }))} /></label>)}
     </div>}
     <div className="row wrap">
-      <button className="btn sm primary" type="button" disabled={!validRegion || saving || disabled} onClick={() => void apply(false)}>Thay ảnh câu bằng vùng chọn</button>
-      <button className="btn sm" type="button" disabled={!validRegion || saving || disabled} onClick={() => void apply(true)}>Nối vùng chọn vào câu</button>
+      <button className="btn sm primary" type="button" disabled={!validRegion || saving || disabled} onClick={() => void apply('replace')}>Thay ảnh câu bằng vùng chọn</button>
+      <button className="btn sm" type="button" disabled={!validRegion || saving || disabled} onClick={() => void apply('append')}>Nối vùng chọn vào câu</button>
+      {canInsert && <button className="btn sm" type="button" disabled={!validRegion || saving || disabled} onClick={() => void apply('insert')}>Tạo câu mới từ vùng chọn</button>}
       {saving && <span role="status">Đang lưu ảnh vùng chọn…</span>}
     </div>
   </section>;
