@@ -79,8 +79,8 @@ test('Health & readiness endpoints, X-Request-Id correlation and standardized er
   assert.equal(notFound.data.requestId, notFound.headers.get('x-request-id'));
 });
 
-test('Registration blocks uninvited teacher escalation, admin role, and enforces rate limit', async () => {
-  // App with no TEACHER_INVITE_CODE configured -> teacher self-reg rejected
+test('Registration allows teachers without invitation, blocks admin role, and enforces rate limit', async () => {
+  // Teacher self-registration is explicitly enabled; admin registration stays blocked.
   const c = makeClient(base);
   const adminAttempt = await c.post('/api/register', {
     role: 'admin',
@@ -96,8 +96,10 @@ test('Registration blocks uninvited teacher escalation, admin role, and enforces
     username: 'gv.uninvited',
     password: 'Password123',
   });
-  assert.equal(uninvitedTeacher.status, 403);
-  assert.equal(uninvitedTeacher.data.code, 'FORBIDDEN');
+  assert.equal(uninvitedTeacher.status, 200);
+  assert.equal(uninvitedTeacher.data.user.role, 'teacher');
+  assert.equal((await c.get('/api/exams')).status, 200);
+  assert.equal((await c.get('/api/import/jobs')).status, 403);
 
   // Student self-registration succeeds
   const stu = await c.post('/api/register', {
@@ -127,44 +129,38 @@ test('Registration blocks uninvited teacher escalation, admin role, and enforces
   assert.equal(r6.data.code, 'RATE_LIMITED');
 });
 
-test('Teacher registration succeeds ONLY with exact server-configured invite code & 8+ char password', async () => {
-  const inviteApp = createApp({ dbFile: ':memory:', clock: () => clock, teacherInviteCode: 'INVITE-2026-SECURE' });
-  seedSample(inviteApp);
-  const inviteSrv = http.createServer(inviteApp.handle);
-  await new Promise((r) => inviteSrv.listen(0, '127.0.0.1', r));
-  const inviteBase = `http://127.0.0.1:${inviteSrv.address().port}`;
+test('Teacher self-registration validates passwords, establishes a session and keeps private data isolated', async () => {
+  const teacherApp = createApp({ dbFile: ':memory:', clock: () => clock, teacherInviteCode: 'LEGACY-IGNORED' });
+  seedSample(teacherApp);
+  const teacherSrv = http.createServer(teacherApp.handle);
+  await new Promise((r) => teacherSrv.listen(0, '127.0.0.1', r));
+  const teacherBase = `http://127.0.0.1:${teacherSrv.address().port}`;
   try {
-    const c = makeClient(inviteBase);
-    const wrong = await c.post('/api/register', {
-      role: 'teacher',
-      displayName: 'GV Sai Ma',
-      username: 'gv.wrong',
-      password: 'Password123',
-      inviteCode: 'WRONG-CODE',
-    });
-    assert.equal(wrong.status, 403);
-
+    const c = makeClient(teacherBase);
     const shortPw = await c.post('/api/register', {
-      role: 'teacher',
-      displayName: 'GV Mat Khau Ngan',
-      username: 'gv.shortpw',
-      password: '123456',
-      inviteCode: 'INVITE-2026-SECURE',
+      role: 'teacher', displayName: 'GV Mật Khẩu Ngắn', username: 'gv.shortpw', password: '123456',
     });
     assert.equal(shortPw.status, 400);
-
     const ok = await c.post('/api/register', {
-      role: 'teacher',
-      displayName: 'Cô Giáo Mới',
-      username: 'gv.invited',
-      password: 'StrongPassword1',
-      inviteCode: 'INVITE-2026-SECURE',
+      role: 'teacher', displayName: 'Cô Giáo Mới', username: 'gv.new', password: 'StrongPassword1',
     });
     assert.equal(ok.status, 200);
     assert.equal(ok.data.user.role, 'teacher');
+    assert.ok(ok.data.token);
+    assert.equal((await c.get('/api/classes')).status, 200);
+    assert.deepEqual((await c.get('/api/classes')).data.classes, []);
+    assert.equal((await c.get('/api/admin/lessons')).status, 403);
+    assert.equal((await c.get('/api/classes/1')).status, 403);
+    const duplicate = await c.post('/api/register', {
+      role: 'teacher', displayName: 'GV Trùng Tên', username: 'gv.new', password: 'StrongPassword1',
+    });
+    assert.equal(duplicate.status, 409);
+    await c.login('gv.new', 'StrongPassword1');
+    assert.equal((await c.get('/api/exams')).status, 200);
+    assert.equal((await c.get('/api/meta')).data.teacherRegistrationRequiresInvite, false);
   } finally {
-    inviteSrv.close();
-    inviteApp.db.close();
+    teacherSrv.close();
+    teacherApp.db.close();
   }
 });
 

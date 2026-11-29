@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { hashPassword, verifyPasswordAsync, newToken } from '../security.mjs';
@@ -7,13 +6,6 @@ import { OFFICIAL_BLUEPRINT } from '../../shared/generate.mjs';
 import { isMathVerifyAvailable, verifyMathEquivalence, validateMathExpression } from '../math-verify.mjs';
 import { isOmrAvailable } from '../omr.mjs';
 import { lanAddresses } from '../network.mjs';
-
-function timingSafeTextEqual(a, b) {
-  const bufA = Buffer.from(String(a ?? ''), 'utf8');
-  const bufB = Buffer.from(String(b ?? ''), 'utf8');
-  if (bufA.length === 0 || bufA.length !== bufB.length) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
-}
 
 export function registerAuthAndSystemRoutes(ctx) {
   const {
@@ -36,7 +28,6 @@ export function registerAuthAndSystemRoutes(ctx) {
   const ALL_ROLES = ['admin', 'teacher', 'student'];
   const SELF_REGISTER_ROLES = ['teacher', 'student'];
   const startedAt = now();
-  const getTeacherInviteCode = () => String(config.teacherInviteCode ?? process.env.TEACHER_INVITE_CODE ?? '').trim();
 
   // ---- kiểm tra sức khỏe & sẵn sàng vận hành ----
   route('GET', '/api/health', null, () => ({
@@ -57,7 +48,7 @@ export function registerAuthAndSystemRoutes(ctx) {
     }
   });
 
-  // ---- đăng ký tài khoản (mặc định chỉ Học sinh; Giáo viên bắt buộc mã mời máy chủ; tuyệt đối không tự đăng ký Quản trị) ----
+  // ---- Học sinh và Giáo viên tự đăng ký dùng ngay; không tự đăng ký Quản trị ----
   route('POST', '/api/register', null, async ({ req, body, ip, setCookie }) => {
     const regKey = `reg|${ip ?? 'local'}`;
     if (regLimiter.blocked(regKey, now())) fail(429, 'Thao tác đăng ký quá nhanh. Đợi một lát rồi thử lại.');
@@ -65,18 +56,6 @@ export function registerAuthAndSystemRoutes(ctx) {
     if (!SELF_REGISTER_ROLES.includes(role)) {
       regLimiter.fail(regKey, now());
       fail(400, 'Chỉ hỗ trợ đăng ký vai trò Học sinh hoặc Giáo viên.');
-    }
-    if (role === 'teacher') {
-      const expectedCode = getTeacherInviteCode();
-      const providedCode = String(body.inviteCode ?? '').trim();
-      if (!expectedCode) {
-        regLimiter.fail(regKey, now());
-        fail(403, 'Tài khoản Giáo viên do quản trị hệ thống cấp hoặc cần bật TEACHER_INVITE_CODE trên máy chủ.');
-      }
-      if (!timingSafeTextEqual(providedCode, expectedCode)) {
-        regLimiter.fail(regKey, now());
-        fail(403, 'Mã mời Giáo viên không hợp lệ.');
-      }
     }
     const displayName = String(body.displayName ?? '').trim();
     if (displayName.length < 2 || displayName.length > 80) {
@@ -203,8 +182,7 @@ export function registerAuthAndSystemRoutes(ctx) {
     officialBlueprint: OFFICIAL_BLUEPRINT,
     mathVerifyAvailable: isMathVerifyAvailable(),
     omrAvailable: isOmrAvailable(),
-    teacherRegistrationRequiresInvite: true,
-    teacherInviteConfigured: Boolean(getTeacherInviteCode()),
+    teacherRegistrationRequiresInvite: false,
     coreEngines: {
       computeEngine: true,
       miniSearch: true,

@@ -32,7 +32,6 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
   const [displayName, setDisplayName] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [inviteCode, setInviteCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [showRoleModal, setShowRoleModal] = useState(false);
@@ -83,7 +82,6 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
         password,
         role,
       };
-      if (role === 'teacher' && inviteCode.trim()) payload.inviteCode = inviteCode.trim();
       const res = await post('/api/register', payload);
       if (res.token) setSessionToken(res.token);
       onLogin(res.user);
@@ -103,10 +101,6 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
       doLogin(username, password);
     } else {
       if (!displayName.trim() || !username.trim() || password.length < minPasswordLength) return;
-      if (role === 'teacher' && !inviteCode.trim()) {
-        setError('Vui lòng nhập mã mời Giáo viên do quản trị hệ thống cấp.');
-        return;
-      }
       doRegister();
     }
   };
@@ -300,19 +294,6 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
                   />
                 </label>
 
-                {role === 'teacher' && (
-                  <label className="field">
-                    <span>Mã mời Giáo viên (do quản trị cấp)</span>
-                    <input
-                      className="input"
-                      autoComplete="off"
-                      value={inviteCode}
-                      onChange={(e) => setInviteCode(e.target.value)}
-                      required
-                      placeholder="Nhập mã mời giáo viên"
-                    />
-                  </label>
-                )}
               </>
             )}
 
@@ -361,8 +342,7 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
                 !password ||
                 (authMode === 'register' &&
                   (!displayName.trim() ||
-                    password.length < minPasswordLength ||
-                    (role === 'teacher' && !inviteCode.trim())))
+                    password.length < minPasswordLength))
               }
             >
               {busy

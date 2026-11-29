@@ -29,12 +29,13 @@ Bấm đúp tệp **`Chay SmartExam.bat`**. Script sẽ tự động:
 ```bash
 npm ci
 npm run build
-TEACHER_INVITE_CODE="ma-moi-giao-vien-cua-ban" npm start
+npm start
 ```
+
+Giáo viên và học sinh có thể tự đăng ký và dùng ngay; không cần mã mời. Giáo viên cần mật khẩu từ 8 ký tự. Tài khoản Quản trị không được tạo qua đăng ký công khai.
 
 ### Cấu hình biến môi trường (`.env.example`)
 - `PORT`: Cổng chạy máy chủ (mặc định `4700`, môi trường phát triển/xem trước có thể đặt `3000`).
-- `TEACHER_INVITE_CODE`: Mã mời bí mật để cho phép đăng ký tài khoản Giáo viên mới (nếu để trống, tự đăng ký chỉ cho phép vai trò Học sinh để tránh leo thang đặc quyền).
 - `ADMIN_PASSWORD`: Mật khẩu quản trị khi khởi tạo dữ liệu ban đầu.
 - `VITE_ENABLE_DEMO`: Để trống hoặc `false` khi triển khai thật.
 

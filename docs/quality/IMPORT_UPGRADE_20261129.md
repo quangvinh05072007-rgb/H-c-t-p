@@ -32,3 +32,7 @@ Nguồn PDF: https://file.giaitoan.edu.vn/file-pdf/de-thi-thu-tot-nghiep-thpt-na
 - `tests/import-upgrade.test.mjs` kiểm tra đáp án, thứ tự/trùng nguồn, marker chưa đọc, preview thụ động, tách scan, quyền tác vụ, giữ file gốc, lưu lặp, hủy và OCR offline từ PDF raster tạo có kiểm soát.
 - Bộ CI hiện hành trên Node 22.13.1 đạt 159 ca backend; 48 ca logic giao diện đạt. Typecheck, build và dependency audit được chạy lại trước khi phát hành. GitHub CI cũng chạy kiểm thử giao diện desktop/mobile.
 - Các test lịch sử liên quan vai trò/API đã nghỉ không được sửa ngược sản phẩm để khôi phục hành vi kém bảo mật; vẫn nằm ngoài phạm vi nghiệm thu hiện hành.
+
+## Đăng ký giáo viên
+
+Theo yêu cầu chủ ứng dụng ngày 29/11/2026, đã bỏ ô và yêu cầu mã mời ở cả giao diện và API. Giáo viên đăng ký rồi dùng ngay, kể cả máy chủ còn cấu hình biến mã mời cũ. Giữ mật khẩu từ 8 ký tự, giới hạn tần suất, chặn tự đăng ký Quản trị và quyền dữ liệu riêng. Test API kiểm tra đăng ký, phiên đăng nhập, tên trùng và không truy cập lớp người khác/API quản trị; browser smoke kiểm tra đăng ký giáo viên thật trên giao diện di động.
