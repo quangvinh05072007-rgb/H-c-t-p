@@ -177,7 +177,7 @@ export function registerAuthAndSystemRoutes(ctx) {
     if (newPw.length < 6 || newPw.length > 128 || !newPw.trim()) fail(400, 'Mật khẩu mới cần 6–128 ký tự và không chỉ chứa khoảng trắng.');
     if (newPw === oldPw) fail(400, 'Mật khẩu mới phải khác mật khẩu cũ.');
     db.tx(() => {
-      db.run('UPDATE users SET pass_hash = ? WHERE id = ?', hashPassword(newPw), user.id);
+      db.run('UPDATE users SET pass_hash = ?, must_change_password = 0 WHERE id = ?', hashPassword(newPw), user.id);
       db.run('DELETE FROM sessions WHERE user_id = ? AND token != ?', user.id, token ?? '');
     });
     audit(user, 'password_change', null, ip);

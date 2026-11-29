@@ -519,7 +519,7 @@ export function ClassWorkspace({
 
       {/* CLASS INFO TAB */}
       {activeTab === 'info' && (
-        <ClassInfoView cls={{ ...cls, students: students.length }} role="teacher" onCopyCode={copyClassCode}
+        <div className="stack"><ClassInfoView cls={{ ...cls, students: students.length }} role="teacher" onCopyCode={copyClassCode}
           rotatingCode={rotatingCode} onRotateCode={async () => {
             if (rotatingCode || !window.confirm('Đổi mã tham gia? Mã cũ sẽ hết hiệu lực, học sinh trong lớp vẫn giữ nguyên.')) return;
             setRotatingCode(true);
@@ -533,6 +533,14 @@ export function ClassWorkspace({
               setRotatingCode(false);
             }
           }} />
+          <section className="card stack"><h2>Lưu trữ năm học</h2><p className="small muted">Giữ danh sách học sinh, đề và bảng điểm. Lớp lưu trữ không nhận bài giao hoặc học sinh mới.</p>
+          <button className="btn" onClick={async () => {
+            const archived = !cls.archived_at;
+            const academicYear = window.prompt('Năm học (ví dụ 2026–2027)', cls.academicYear ?? '2026–2027');
+            if (!academicYear || !window.confirm(archived ? 'Lưu trữ lớp này?' : 'Mở lại lớp này?')) return;
+            try { await post(`/api/classes/${id}/archive`, { archived, academicYear }); toast(archived ? 'Đã lưu trữ lớp.' : 'Đã mở lại lớp.'); reload(); }
+            catch (err: any) { toast(err.message); }
+          }}>{cls.archived_at ? 'Mở lại lớp' : 'Lưu trữ lớp'}</button></section></div>
       )}
       </div>
     </div>

@@ -67,6 +67,7 @@ export function registerQuestionRoutes(ctx) {
   }
 
   function insertQuestion(user, q, source, status = 'draft', extra = {}) {
+    ctx.assertImageReferences?.(user, q);
     const t = now();
     const form = cleanForm(q.topic, q.form, [q.stem, ...(Array.isArray(q.options) ? q.options : [])].join(' '));
     const scope = user.role === 'admin' && !extra.private ? null : 'private';
@@ -221,6 +222,7 @@ export function registerQuestionRoutes(ctx) {
       if (Object.prototype.hasOwnProperty.call(body ?? {}, k)) patch[k] = body[k];
     }
     const merged = { ...toQuestion(q), ...patch };
+    ctx.assertImageReferences?.(user, merged);
     if (Object.prototype.hasOwnProperty.call(patch, 'form') || Object.prototype.hasOwnProperty.call(patch, 'topic')) {
       merged.form = cleanForm(merged.topic, Object.prototype.hasOwnProperty.call(patch, 'form') ? patch.form : merged.form, [merged.stem, ...(Array.isArray(merged.options) ? merged.options : [])].join(' '));
     }

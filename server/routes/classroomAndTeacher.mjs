@@ -106,7 +106,7 @@ export function registerClassroomAndTeacherRoutes(ctx) {
 
     const t = now();
     let querySql = `
-      SELECT c.id, c.name, c.grade, c.code, u.display_name teacher,
+      SELECT c.id, c.name, c.grade, c.code, c.academic_year, c.archived_at, u.display_name teacher,
              (SELECT COUNT(DISTINCT s.id) FROM users s WHERE s.role = 'student' AND s.active = 1 AND (s.id IN (SELECT student_id FROM class_members WHERE class_id = c.id) OR s.class_id = c.id)) students,
              (SELECT COUNT(*) FROM assignments a WHERE a.class_id = c.id AND a.open_at <= ? AND a.close_at >= ?) active_assignments,
              (SELECT COUNT(*) FROM assignments a WHERE a.class_id = c.id AND a.open_at > ?) upcoming_assignments,
@@ -132,9 +132,9 @@ export function registerClassroomAndTeacherRoutes(ctx) {
       classes: rows.map((r) => ({
         ...r,
         mine: true,
-        academicYear: '2026–2027',
+        academicYear: r.academic_year,
         subject: 'Toán học',
-        status: r.total_assignments > 0 && r.active_assignments === 0 && r.upcoming_assignments === 0 ? 'ended' : 'active',
+        status: r.archived_at || (r.total_assignments > 0 && r.active_assignments === 0 && r.upcoming_assignments === 0) ? 'ended' : 'active',
       })),
       totalAllCount,
       myCount,
@@ -150,11 +150,39 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     const name = String(body.name ?? '').trim();
     const grade = Number(body.grade);
     if (!name || ![10, 11, 12].includes(grade)) fail(400, 'Nhập tên lớp và chọn khối 10, 11 hoặc 12.');
+    const year = new Date(now() + 7 * 3600000);
+    const start = year.getUTCFullYear() - (year.getUTCMonth() < 7 ? 1 : 0);
+    const academicYear = cleanAcademicYear(body.academicYear ?? `${start}–${start + 1}`);
     const teacherId = user.id;
     const code = makeClassCode(user.school_id, name);
-    const r = db.run('INSERT INTO classes (school_id, name, grade, teacher_id, code) VALUES (?,?,?,?,?)', user.school_id, name, grade, teacherId, code);
+    const r = db.run('INSERT INTO classes (school_id, name, grade, teacher_id, code, academic_year) VALUES (?,?,?,?,?,?)', user.school_id, name, grade, teacherId, code, academicYear);
     audit(user, 'class_create', name, ip);
     return { id: Number(r.lastInsertRowid), name, grade, code };
+  });
+
+  function cleanAcademicYear(value) {
+    const match = /^(20\d{2})[-–](20\d{2})$/.exec(String(value).trim());
+    if (!match || Number(match[2]) !== Number(match[1]) + 1) fail(400, 'Năm học có dạng 2026–2027.');
+    return match[1] + '–' + match[2];
+  }
+  function requireActiveClass(id) {
+    if (db.get('SELECT archived_at FROM classes WHERE id = ?', id)?.archived_at) fail(409, 'Lớp đã lưu trữ. Mở lại lớp trước khi giao bài.');
+  }
+  route('POST', '/api/classes/:id/archive', STAFF, ({ user, params, body, ip }) => {
+    const id = Number(params.id);
+    if (!teacherClassIds(user).includes(id)) fail(403, 'Bạn không phụ trách lớp này.');
+    if (typeof body.archived !== 'boolean') fail(400, 'Chọn lưu trữ hoặc mở lại lớp.');
+    if (body.archived) {
+      sweepExpired('AND assignment_id IN (SELECT id FROM assignments WHERE class_id = ?)', id);
+      if (db.get('SELECT 1 n FROM assignments WHERE class_id = ? AND close_at >= ? LIMIT 1', id, now()) ||
+          db.get("SELECT 1 n FROM attempts t JOIN assignments a ON a.id=t.assignment_id WHERE a.class_id=? AND t.status='in_progress' LIMIT 1", id))
+        fail(409, 'Lớp còn bài đang mở hoặc sắp mở. Hãy hoàn tất các bài giao trước khi lưu trữ.');
+    }
+    const cls = db.get('SELECT academic_year FROM classes WHERE id = ?', id);
+    const academicYear = cleanAcademicYear(body.academicYear ?? cls.academic_year);
+    db.run('UPDATE classes SET archived_at = ?, academic_year = ? WHERE id = ?', body.archived ? now() : null, academicYear, id);
+    audit(user, body.archived ? 'class_archive' : 'class_restore', `Lớp #${id}`, ip);
+    return { ok: true, academicYear, archived: body.archived };
   });
 
   function classWeakGroups(cid, minN = 3) {
@@ -209,6 +237,7 @@ export function registerClassroomAndTeacherRoutes(ctx) {
   route('POST', '/api/classes/:id/join-code/rotate', STAFF, ({ user, params, ip }) => {
     const id = posInt(params.id);
     if (!teacherClassIds(user).includes(id)) fail(403, 'Bạn không phụ trách lớp này.');
+    requireActiveClass(id);
     const cls = db.get('SELECT name FROM classes WHERE id = ? AND school_id = ?', id, user.school_id);
     if (!cls) fail(404, 'Không tìm thấy lớp.');
     const code = makeClassCode(user.school_id, cls.name);
@@ -348,6 +377,7 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     const cls = db.get('SELECT * FROM classes WHERE id = ?', cid);
     if (!cls) fail(404, 'Không tìm thấy lớp.');
     if (!teacherClassIds(user).includes(cid)) deny(user, 'practice_assign', `class:${cid}`, 'Bạn không phụ trách lớp này.', ip);
+    requireActiveClass(cid);
 
     const allStudents = classStudents(cid);
     if (!allStudents.length) fail(400, 'Lớp chưa có học sinh.');
@@ -536,6 +566,7 @@ export function registerClassroomAndTeacherRoutes(ctx) {
   });
 
   function assignTopicPractice(user, cid, topic, ids, opts, ip) {
+    requireActiveClass(cid);
     const count = Math.min(30, Math.max(3, Math.floor(Number(opts.count) || 10)));
     const rawPool = db.all("SELECT id, type, topic, form, level, status FROM questions WHERE school_id = ? AND status = 'approved' AND (scope IS NULL OR scope != 'private') AND topic = ?", user.school_id, topic);
     if (!rawPool.length) fail(400, 'Ngân hàng chưa có câu đã duyệt cho chuyên đề này.');
@@ -594,6 +625,7 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     const cls = db.get('SELECT * FROM classes WHERE id = ?', cid);
     if (!cls) fail(404, 'Không tìm thấy lớp.');
     if (!teacherClassIds(user).includes(cid)) deny(user, 'practice_assign', target, 'Bạn không phụ trách lớp này.', ip);
+    requireActiveClass(cid);
     const topic = String(body.topic ?? '');
     if (!TOPIC_BY_CODE[topic]) fail(400, 'Chọn chuyên đề.');
     const form = body.form && FORM_BY_CODE[body.form] ? String(body.form) : null;
@@ -616,6 +648,7 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     const cls = db.get('SELECT * FROM classes WHERE id = ?', cid);
     if (!cls) fail(404, 'Không tìm thấy lớp.');
     if (!teacherClassIds(user).includes(cid)) deny(user, 'practice_assign', `class:${cid}`, 'Bạn không phụ trách lớp này.', ip);
+    requireActiveClass(cid);
     const topic = String(body.topic ?? '');
     if (!TOPIC_BY_CODE[topic]) fail(400, 'Chọn chuyên đề.');
     const students = classStudents(cid).map((r) => r.id);
@@ -653,7 +686,7 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     if (!teacherClassIds(user).includes(id)) fail(403, 'Bạn không phụ trách lớp này.');
     sweepExpired('AND assignment_id IN (SELECT id FROM assignments WHERE class_id = ?)', id);
     const cls = db.get(
-      `SELECT c.id, c.name, c.grade, c.code, c.teacher_id, u.display_name teacher
+      `SELECT c.id, c.name, c.grade, c.code, c.teacher_id, c.academic_year, c.archived_at, u.display_name teacher
        FROM classes c LEFT JOIN users u ON u.id = c.teacher_id WHERE c.id = ?`,
       id,
     );
@@ -709,7 +742,7 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     });
     if (lowStudents.length) actions.push({ kind: 'tutor', students: lowStudents.map((s) => s.id), text: `Kèm riêng ${lowStudents.length} em yếu ở hơn nửa số chuyên đề: ${lowStudents.map((s) => s.display_name).join(', ')}.` });
     return {
-      class: { ...cls, academicYear: '2026–2027', subject: 'Toán học' },
+      class: { ...cls, academicYear: cls.academic_year, subject: 'Toán học' },
       students,
       heat,
       classMastery,
@@ -852,16 +885,18 @@ export function registerClassroomAndTeacherRoutes(ctx) {
   route('POST', '/api/assignments', STAFF, ({ user, body, ip }) => {
     const examId = posInt(body.examId);
     const exam = examId ? db.get('SELECT * FROM exams WHERE id = ? AND school_id = ?', examId, user.school_id) : null;
-    if (!exam || (exam.visibility !== 'school' && exam.created_by !== user.id)) fail(400, 'Chọn đề để giao.');
-    const classIds = (Array.isArray(body.classIds) ? body.classIds : [body.classId]).map(Number).filter(Boolean);
+    if (!exam || exam.trashed_at || (user.role !== 'admin' && exam.visibility !== 'school' && exam.created_by !== user.id)) fail(400, 'Chọn đề để giao.');
+    const classIds = [...new Set((Array.isArray(body.classIds) ? body.classIds : [body.classId]).map(Number))];
+    if (classIds.some(id => !Number.isSafeInteger(id) || id <= 0)) fail(400, 'Mã lớp không hợp lệ.');
     if (!classIds.length) fail(400, 'Chọn ít nhất một lớp.');
     const mine = teacherClassIds(user);
-    for (const c of classIds) if (!mine.includes(c)) fail(403, 'Bạn chỉ giao đề cho lớp mình phụ trách.');
+    for (const c of classIds) { if (!mine.includes(c)) fail(403, 'Bạn chỉ giao đề cho lớp mình phụ trách.'); requireActiveClass(c); }
     const mode = body.mode === 'homework' ? 'homework' : 'exam';
-    const openAt = Number(body.openAt) || now();
-    const closeAt = Number(body.closeAt) || openAt + 7 * 86400000;
-    if (closeAt <= openAt) fail(400, 'Giờ đóng phải sau giờ mở.');
-    const duration = Math.max(5, Number(body.durationMin) || exam.duration_min);
+    const openAt = body.openAt == null ? now() : Number(body.openAt);
+    const closeAt = body.closeAt == null ? openAt + 7 * 86400000 : Number(body.closeAt);
+    if (!Number.isSafeInteger(openAt) || !Number.isSafeInteger(closeAt) || openAt <= 0 || closeAt <= openAt) fail(400, 'Giờ đóng phải sau giờ mở.');
+    const duration = body.durationMin == null ? exam.duration_min : Number(body.durationMin);
+    if (!Number.isInteger(duration) || duration < 5 || duration > 600) fail(400, 'Thời gian làm bài từ 5 đến 600 phút.');
     const codes = exam.variants.map((v) => v.code);
     const variantMode = body.variantMode === 'list' ? 'list' : body.variantMode === 'per_student' ? 'per_student' : 'random';
     const list = variantMode === 'list' && body.variantList && typeof body.variantList === 'object' ? body.variantList : {};
@@ -885,8 +920,8 @@ export function registerClassroomAndTeacherRoutes(ctx) {
         const modOk = requestedModuleId ? db.get('SELECT id FROM class_modules WHERE id = ? AND class_id = ?', requestedModuleId, c)?.id ?? null : null;
         return Number(
           db.run(
-            'INSERT INTO assignments (school_id, exam_id, class_id, mode, title, open_at, close_at, duration_min, show_result, created_by, created_at, variant_mode, variant_map_json, module_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-            user.school_id, exam.id, c, mode, String(body.title || exam.title), openAt, closeAt, duration, showResultPolicy, user.id, now(), variantMode, JSON.stringify(plans[i]), modOk,
+            'INSERT INTO assignments (school_id, exam_id, class_id, mode, title, open_at, close_at, duration_min, show_result, created_by, created_at, variant_mode, variant_map_json, module_id, written_work) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            user.school_id, exam.id, c, mode, String(body.title || exam.title), openAt, closeAt, duration, showResultPolicy, user.id, now(), variantMode, JSON.stringify(plans[i]), modOk, mode === 'homework' && body.writtenWork === true ? 1 : 0,
           ).lastInsertRowid,
         );
       }),
@@ -976,6 +1011,38 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     return { assignments: rows };
   });
 
+  function writtenAssignment(user, id) {
+    const a = db.get('SELECT * FROM assignments WHERE id = ? AND school_id = ? AND written_work = 1 AND mode = ?', id, user.school_id, 'homework');
+    if (!a || !teacherClassIds(user).includes(a.class_id)) fail(404, 'Không tìm thấy bài tự luận.');
+    return a;
+  }
+  route('GET', '/api/assignments/:id/written-work', STAFF, ({ user, params }) => {
+    const a = writtenAssignment(user, params.id);
+    const submitted = db.all('SELECT w.student_id, u.display_name name, w.filename, w.submitted_at, w.score, w.feedback, w.graded_at FROM written_work_submissions w JOIN users u ON u.id=w.student_id WHERE w.assignment_id=? AND w.school_id=? ORDER BY w.submitted_at DESC', a.id, user.school_id);
+    const students = targeted(a, classStudents(a.class_id));
+    const byId = new Map(submitted.map(r => [r.student_id, r]));
+    return { rows: [...submitted, ...students.filter(s => !byId.has(s.id)).map(s => ({ student_id: s.id, name: s.display_name, submitted_at: null }))] };
+  });
+  route('GET', '/api/assignments/:id/written-work/:studentId/file', STAFF, ({ user, params, ip }) => {
+    const a = writtenAssignment(user, params.id);
+    const w = db.get('SELECT filename,mime,data FROM written_work_submissions WHERE assignment_id=? AND student_id=? AND school_id=?', a.id, Number(params.studentId), user.school_id);
+    if (!w) fail(404, 'Chưa có bài nộp.');
+    audit(user, 'written_work_download', `#${a.id}/${params.studentId}`, ip);
+    return { __file: { name: w.filename, type: w.mime, data: Buffer.from(w.data) } };
+  });
+  route('POST', '/api/assignments/:id/written-work/:studentId/grade', STAFF, ({ user, params, body, ip }) => {
+    const a = writtenAssignment(user, params.id);
+    const w = db.get('SELECT score,feedback FROM written_work_submissions WHERE assignment_id=? AND student_id=? AND school_id=?', a.id, Number(params.studentId), user.school_id);
+    if (!w) fail(404, 'Chưa có bài nộp.');
+    const score = Number(body.score);
+    if (body.score == null || body.score === '' || !Number.isFinite(score) || score < 0 || score > 10) fail(400, 'Điểm tự luận từ 0 đến 10.');
+    const feedback = String(body.feedback ?? '').trim().slice(0, 2000);
+    const rounded = Math.round(score * 100) / 100;
+    db.run('UPDATE written_work_submissions SET score=?, feedback=?, graded_by=?, graded_at=? WHERE assignment_id=? AND student_id=? AND school_id=?', rounded, feedback, user.id, now(), a.id, Number(params.studentId), user.school_id);
+    audit(user, 'written_work_grade', `#${a.id}/${params.studentId}`, ip, { old: { score: w.score }, new: { score: rounded } });
+    return { ok: true };
+  });
+
   route('GET', '/api/assignments/:id/report', STAFF, ({ user, params, ip }) => {
     const a = db.get('SELECT a.*, c.name class_name FROM assignments a JOIN classes c ON c.id = a.class_id WHERE a.id = ? AND a.school_id = ?', params.id, user.school_id);
     if (!a || !teacherClassIds(user).includes(a.class_id)) fail(404, 'Không tìm thấy bài giao.');
@@ -1042,7 +1109,7 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     for (const t of done) hist[Math.min(10, Math.floor(t.score10))]++;
     audit(user, 'report_view', `bài giao #${a.id}`, ip);
     return {
-      assignment: { id: a.id, classId: a.class_id, title: a.title, mode: a.mode, className: a.class_name, openAt: a.open_at, closeAt: a.close_at, durationMin: a.duration_min, examId: a.exam_id, showResult: a.show_result || 'after_submit' },
+      assignment: { id: a.id, classId: a.class_id, title: a.title, mode: a.mode, className: a.class_name, openAt: a.open_at, closeAt: a.close_at, durationMin: a.duration_min, examId: a.exam_id, writtenWork: Boolean(a.written_work), showResult: a.show_result || 'after_submit' },
       summary: {
         students: students.length,
         submitted: done.length,
@@ -1093,6 +1160,7 @@ export function registerClassroomAndTeacherRoutes(ctx) {
 
   route('POST', '/api/attempts/:id/reopen', STAFF, ({ user, params, body, ip }) => {
     const { att } = staffAttempt(user, params.id, 'attempt_reopen', ip);
+    requireActiveClass(db.get('SELECT class_id FROM assignments WHERE id = ?', att.assignment_id)?.class_id ?? 0);
     const reason = needReason(body);
     if (att.status === 'in_progress') fail(400, 'Bài đang làm, không cần mở lại.');
     const minutes = Math.min(180, Math.max(5, Number(body.minutes) || 15));
@@ -1135,6 +1203,7 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     const target = `assignment:${a.id}`;
     if (a.school_id !== user.school_id) deny(user, 'assignment_extend', target, 'Bài giao không thuộc trường của bạn.', ip);
     if (!teacherClassIds(user).includes(a.class_id)) deny(user, 'assignment_extend', target, 'Bạn không phụ trách lớp này.', ip);
+    requireActiveClass(a.class_id);
     const closeAt = Number(body.closeAt) || a.close_at + Math.min(14 * 1440, Math.max(0, Number(body.minutes) || 0)) * 60000;
     if (closeAt <= a.close_at) fail(400, 'Giờ đóng mới phải sau giờ đóng hiện tại.');
     db.tx(() => {
@@ -1306,6 +1375,7 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     const classId = Number(params.id);
     const mine = teacherClassIds(user);
     if (!mine.includes(classId)) fail(403, 'Bạn không phụ trách lớp này.');
+    requireActiveClass(classId);
     const cls = db.get('SELECT * FROM classes WHERE id = ?', classId);
     if (!cls) fail(404, 'Không tìm thấy lớp.');
     const topic = body.topic ? String(body.topic) : null;
@@ -1483,6 +1553,7 @@ export function registerClassroomAndTeacherRoutes(ctx) {
   route('POST', '/api/teacher/classes/:id/remind-review', STAFF, ({ user, params, body, ip }) => {
     const classId = Number(params.id);
     if (!teacherClassIds(user).includes(classId)) fail(403, 'Bạn không phụ trách lớp này.');
+    requireActiveClass(classId);
     const cls = db.get('SELECT * FROM classes WHERE id = ?', classId);
     if (!cls) fail(404, 'Không tìm thấy lớp.');
     const t = now();

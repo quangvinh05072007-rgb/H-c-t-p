@@ -136,7 +136,7 @@ export function registerStudentRoutes(ctx) {
 
     const rawClasses = enrolledIds.length
       ? db.all(
-          `SELECT c.id, c.name, c.grade, u.display_name teacher,
+          `SELECT c.id, c.name, c.grade, c.academic_year, c.archived_at, u.display_name teacher,
                   (SELECT COUNT(DISTINCT s.id) FROM users s WHERE s.role = 'student' AND s.active = 1 AND (s.id IN (SELECT student_id FROM class_members WHERE class_id = c.id) OR s.class_id = c.id)) students,
                   (SELECT COUNT(*) FROM class_modules cm WHERE cm.class_id = c.id) module_count,
                   (SELECT COUNT(*) FROM assignments a WHERE a.class_id = c.id AND (a.target_json IS NULL OR EXISTS (SELECT 1 FROM json_each(a.target_json) j WHERE j.value = ?))) assignment_count,
@@ -169,8 +169,8 @@ export function registerStudentRoutes(ctx) {
         progressPct,
         enrolled: true,
         active: c.id === classId,
-        status: c.assignment_count > 0 && c.active_assignments === 0 && c.upcoming_assignments === 0 ? 'ended' : 'active',
-        academicYear: '2026–2027',
+        status: c.archived_at || (c.assignment_count > 0 && c.active_assignments === 0 && c.upcoming_assignments === 0) ? 'ended' : 'active',
+        academicYear: c.academic_year,
         subject: 'Toán học',
       };
     });
@@ -190,7 +190,7 @@ export function registerStudentRoutes(ctx) {
     }
 
     const cls = db.get(
-      `SELECT c.id, c.name, c.grade, u.display_name teacher,
+      `SELECT c.id, c.name, c.grade, c.academic_year, c.archived_at, u.display_name teacher,
               (SELECT COUNT(DISTINCT s.id) FROM users s WHERE s.role = 'student' AND s.active = 1 AND (s.id IN (SELECT student_id FROM class_members WHERE class_id = c.id) OR s.class_id = c.id)) students
        FROM classes c
        LEFT JOIN users u ON u.id = c.teacher_id
@@ -212,7 +212,7 @@ export function registerStudentRoutes(ctx) {
     }
 
     const asg = db.all(
-      `SELECT a.id, a.title, a.mode, a.open_at, a.close_at, a.duration_min, a.show_result, a.module_id, a.exam_id,
+      `SELECT a.id, a.title, a.mode, a.open_at, a.close_at, a.duration_min, a.show_result, a.module_id, a.exam_id, a.written_work,
               (SELECT json_array_length(e.items_json) FROM exams e WHERE e.id = a.exam_id) question_count,
               t.id attempt_id, t.status, t.score10, t.deadline_at, t.started_at, t.submitted_at,
               t.teacher_feedback, t.teacher_stamp, t.feedback_at
@@ -268,7 +268,7 @@ export function registerStudentRoutes(ctx) {
     );
 
     return {
-      class: { ...cls, academicYear: '2026–2027', subject: 'Toán học' },
+      class: { ...cls, academicYear: cls.academic_year, subject: 'Toán học' },
       assignments: items,
       allClasses,
       classmates: [],
@@ -315,12 +315,13 @@ export function registerStudentRoutes(ctx) {
     if (!targetId) fail(400, 'Thiếu thông tin lớp cần chuyển.');
     const enrolled = studentClassIds(user.id).includes(targetId);
     if (!enrolled) checkJoinCodeRate(user);
-    const cls = db.get('SELECT id, name, grade, code FROM classes WHERE id = ? AND school_id = ?', targetId, user.school_id);
+    const cls = db.get('SELECT id, name, grade, code, archived_at FROM classes WHERE id = ? AND school_id = ?', targetId, user.school_id);
     if (!cls) {
       if (!enrolled) joinCodeLimiter.fail(joinCodeKey(user), now());
       fail(404, 'Không tìm thấy lớp học.');
     }
     if (!enrolled) {
+      if (cls.archived_at) fail(409, 'Lớp đã lưu trữ.');
       const providedCode = String(body?.code ?? '').trim().toUpperCase();
       if (!providedCode || providedCode !== String(cls.code ?? '').trim().toUpperCase()) {
         joinCodeLimiter.fail(joinCodeKey(user), now());
@@ -387,7 +388,7 @@ export function registerStudentRoutes(ctx) {
       `SELECT c.id, c.name, c.grade, c.code, u.display_name teacher
        FROM classes c
        LEFT JOIN users u ON u.id = c.teacher_id
-       WHERE UPPER(c.code) = ? AND c.school_id = ?`,
+       WHERE UPPER(c.code) = ? AND c.school_id = ? AND c.archived_at IS NULL`,
       code,
       user.school_id,
     );
@@ -408,6 +409,7 @@ export function registerStudentRoutes(ctx) {
   route('POST', '/api/student/class/leave', ['student'], ({ user, body, ip }) => {
     const u = db.get('SELECT class_id FROM users WHERE id = ?', user.id);
     const leaveId = body?.classId ? posInt(body.classId) : u?.class_id;
+    if (leaveId && studentClassIds(user.id).includes(leaveId) && db.get('SELECT archived_at FROM classes WHERE id = ?', leaveId)?.archived_at) fail(409, 'Lớp đã lưu trữ để bảo toàn lịch sử học tập.');
     if (leaveId) {
       const cls = db.get('SELECT name, code FROM classes WHERE id = ? AND school_id = ?', leaveId, user.school_id);
       db.tx(() => {
@@ -534,6 +536,39 @@ export function registerStudentRoutes(ctx) {
   });
 
   // ---- làm bài ----
+  function ownWrittenAssignment(user, id) {
+    const a = db.get('SELECT * FROM assignments WHERE id=? AND school_id=? AND written_work=1 AND mode=?', id, user.school_id, 'homework');
+    if (!a || !studentClassIds(user.id).includes(a.class_id) || (Array.isArray(a.target) && !a.target.includes(user.id))) fail(404, 'Không tìm thấy bài tự luận.');
+    return a;
+  }
+  route('GET', '/api/student/written-work/:id', ['student'], ({ user, params }) => {
+    const a = ownWrittenAssignment(user, params.id);
+    const w = db.get('SELECT filename,submitted_at,score,feedback,graded_at FROM written_work_submissions WHERE assignment_id=? AND student_id=? AND school_id=?', a.id, user.id, user.school_id);
+    const visible = a.show_result !== 'after_close' || now() > a.close_at;
+    return { submission: w ? { ...w, score: visible ? w.score : null, feedback: visible ? w.feedback : null, graded_at: visible ? w.graded_at : null } : null };
+  });
+  route('GET', '/api/student/written-work/:id/file', ['student'], ({ user, params }) => {
+    const a = ownWrittenAssignment(user, params.id);
+    const w = db.get('SELECT filename,mime,data FROM written_work_submissions WHERE assignment_id=? AND student_id=? AND school_id=?', a.id, user.id, user.school_id);
+    if (!w) fail(404, 'Chưa có bài nộp.');
+    return { __file: { name: w.filename, type: w.mime, data: Buffer.from(w.data) } };
+  });
+  route('POST', '/api/student/written-work/:id', ['student'], ({ user, params, query, raw, ip }) => {
+    const a = ownWrittenAssignment(user, params.id);
+    if (now() < a.open_at || now() > a.close_at || db.get('SELECT archived_at FROM classes WHERE id=?', a.class_id)?.archived_at) fail(409, 'Bài chưa mở hoặc đã đóng.');
+    if (a.module_id && db.get('SELECT locked FROM class_modules WHERE id=?', a.module_id)?.locked) fail(403, 'Bài đang khóa.');
+    if (!raw?.length || raw.length > 5 * 1024 * 1024) fail(400, 'File tối đa 5 MB.');
+    const mime = raw.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10])) ? 'image/png' : raw.subarray(0,3).equals(Buffer.from([255,216,255])) ? 'image/jpeg' : raw.subarray(0,5).toString() === '%PDF-' ? 'application/pdf' : null;
+    if (!mime) fail(400, 'Chỉ nhận PDF, JPG hoặc PNG.');
+    const old = db.get('SELECT graded_at FROM written_work_submissions WHERE assignment_id=? AND student_id=?', a.id, user.id);
+    if (old?.graded_at) fail(409, 'Bài đã được chấm, không thể thay file.');
+    const extension = mime === 'image/png' ? '.png' : mime === 'image/jpeg' ? '.jpg' : '.pdf';
+    const filename = String(query.filename ?? 'bai-tu-luan').split(/[\\/]/).pop().replace(/[^\p{L}\p{N}._ -]/gu, '').slice(0, 100).replace(/\.[^.]+$/, '') + extension;
+    db.run('INSERT INTO written_work_submissions (assignment_id,student_id,school_id,filename,mime,data,submitted_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(assignment_id,student_id) DO UPDATE SET filename=excluded.filename,mime=excluded.mime,data=excluded.data,submitted_at=excluded.submitted_at', a.id, user.id, user.school_id, filename, mime, raw, now());
+    audit(user, 'written_work_submit', `#${a.id}`, ip);
+    return { ok: true };
+  });
+
   route('POST', '/api/attempts/start', ['student'], ({ user, body, ip }) => {
     const assignmentId = posInt(body?.assignmentId);
     if (!assignmentId) fail(400, 'Thiếu mã bài được giao.');

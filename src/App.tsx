@@ -95,6 +95,34 @@ class PageErrorBoundary extends Component<
   }
 }
 
+function PasswordRotation({ onChanged, onLogout }: { onChanged: () => void; onLogout: () => void }) {
+  const [oldPassword, setOld] = useState('');
+  const [newPassword, setNew] = useState('');
+  const [confirmPassword, setConfirm] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  return <main className="main" style={{ maxWidth: 480, margin: '8vh auto', padding: 20 }}>
+    <form className="card stack" onSubmit={async (event) => {
+      event.preventDefault();
+      if (busy) return;
+      if (newPassword !== confirmPassword) { setError('Hai mật khẩu mới không khớp.'); return; }
+      setError(''); setBusy(true);
+      try { await post('/api/me/password', { oldPassword, newPassword }); onChanged(); }
+      catch (e) { setError(e instanceof Error ? e.message : 'Không đổi được mật khẩu.'); }
+      finally { setBusy(false); }
+    }}>
+      <h1>Đổi mật khẩu tạm</h1>
+      <p>Mật khẩu được giáo viên cấp chỉ dùng để đăng nhập lần đầu. Hãy đặt mật khẩu riêng trước khi học.</p>
+      {error && <ErrorBox error={error} />}
+      <label className="field">Mật khẩu tạm<input required className="input" type="password" autoComplete="current-password" value={oldPassword} onChange={e => setOld(e.target.value)} /></label>
+      <label className="field">Mật khẩu mới<input required minLength={6} maxLength={128} className="input" type="password" autoComplete="new-password" value={newPassword} onChange={e => setNew(e.target.value)} /></label>
+      <label className="field">Nhập lại mật khẩu mới<input required className="input" type="password" autoComplete="new-password" value={confirmPassword} onChange={e => setConfirm(e.target.value)} /></label>
+      <button className="btn primary" disabled={busy} type="submit">{busy ? 'Đang lưu…' : 'Đổi mật khẩu'}</button>
+      <button className="btn ghost" type="button" disabled={busy} onClick={onLogout}>Đăng xuất</button>
+    </form>
+  </main>;
+}
+
 export function App() {
   const [meta, setMeta] = useState<Meta | null>(null);
   const [user, setUser] = useState<User | null | undefined>(undefined);
@@ -215,6 +243,8 @@ export function App() {
     setUser(null);
     go('/');
   };
+
+  if (user.mustChangePassword) return <PasswordRotation onChanged={refreshUser} onLogout={logout} />;
 
   const routes = buildRoutes(user.role, logout);
   let page: JSX.Element | null = null;

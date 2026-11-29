@@ -36,9 +36,62 @@ export function registerImportAndLessonRoutes(ctx) {
     const buf = Buffer.from(im.data);
     const sha = crypto.createHash('sha256').update(buf).digest('hex');
     const hit = db.get('SELECT id FROM images WHERE school_id = ? AND sha = ?', user.school_id, sha);
-    if (hit) return hit.id;
+    if (hit) {
+      db.run('INSERT OR IGNORE INTO image_owners (image_id, user_id) VALUES (?,?)', hit.id, user.id);
+      return hit.id;
+    }
     return Number(db.run('INSERT INTO images (school_id, sha, mime, data, cx, cy, created_by, created_at) VALUES (?,?,?,?,?,?,?,?)', user.school_id, sha, im.mime, buf, im.cx ?? 0, im.cy ?? 0, user.id, now()).lastInsertRowid);
   }
+
+  // The file's school is necessary but not sufficient. Grant access through an upload
+  // or through an actual visible content reference. Do not expose a private draft by ID.
+  function canReadImage(user, id) {
+    const image = db.get('SELECT id, created_by FROM images WHERE id = ? AND school_id = ?', id, user.school_id);
+    if (!image) return false;
+    if (user.role === 'admin' || image.created_by === user.id ||
+        db.get('SELECT 1 n FROM image_owners WHERE image_id = ? AND user_id = ?', id, user.id)) return true;
+    const marker = `[[img:${id}]]`;
+    const has = (value) => JSON.stringify(value ?? '').includes(marker);
+    // Published self-study lessons and approved common bank questions are learning resources.
+    if (db.get('SELECT 1 n FROM lessons WHERE school_id = ? AND instr(data_json, ?) > 0 LIMIT 1', user.school_id, marker)) return true;
+    if (db.get(`SELECT 1 n FROM questions WHERE school_id = ?
+      AND ((status = 'approved' AND (scope IS NULL OR scope != 'private')) OR (? = 1 AND created_by = ?))
+      AND (instr(stem, ?) > 0 OR instr(options_json, ?) > 0 OR instr(explanation, ?) > 0)
+      LIMIT 1`, user.school_id, user.role === 'teacher' ? 1 : 0, user.id, marker, marker, marker)) return true;
+    if (user.role === 'teacher') {
+      return Boolean(db.get(`SELECT 1 n FROM exam_items i
+        JOIN question_contents q ON q.id = i.content_id JOIN exams e ON e.id = i.exam_id
+        WHERE e.school_id = ? AND instr(q.body, ?) > 0
+        AND (e.visibility = 'school' OR e.created_by = ? OR EXISTS (
+          SELECT 1 FROM assignments a JOIN classes c ON c.id = a.class_id
+          WHERE a.exam_id = e.id AND c.teacher_id = ?))
+        LIMIT 1`, user.school_id, marker, user.id, user.id));
+    }
+    // Student access to private exam images comes from their own actual attempts,
+    // not merely membership of the same school. Check answer release per attempt.
+    const attempts = db.all(`SELECT t.* FROM attempts t
+      LEFT JOIN assignments a ON a.id = t.assignment_id
+      WHERE t.school_id = ? AND t.student_id = ? AND (
+        instr(t.snapshot_json, ?) > 0 OR EXISTS (
+          SELECT 1 FROM exam_items i JOIN question_contents q ON q.id = i.content_id
+          WHERE i.exam_id = COALESCE(a.exam_id, t.exam_id) AND instr(q.body, ?) > 0))
+      `, user.school_id, user.id, marker, marker);
+    return attempts.some((attempt) => {
+      const questions = ctx.attemptQuestions(attempt);
+      const released = ctx.visibilityFor(attempt).answersVisible;
+      return (attempt.layout ?? []).some(({ qid }) => {
+        const q = questions?.[qid];
+        return q && (has(q.stem) || has(q.options) || (released && has(q.explanation)));
+      });
+    });
+  }
+
+  ctx.assertImageReferences = (user, question) => {
+    if (user.role === 'admin') return;
+    const fields = JSON.stringify([question.stem, question.options, question.explanation, question.sourceStem]);
+    const ids = new Set([...fields.matchAll(/\[\[img:(\d+)\]\]/g)].map((match) => Number(match[1])));
+    for (const id of ids) if (!canReadImage(user, id)) fail(403, 'Hình ảnh không thuộc tài nguyên được phép sử dụng.');
+  };
 
   function imageResolver(schoolId) {
     return (id) => {
@@ -101,10 +154,12 @@ export function registerImportAndLessonRoutes(ctx) {
     const result = await importFile(name, raw);
     if (!result.questions.length) fail(400, 'Không tìm thấy câu hỏi trong file Word.');
     if (result.questions.length > 100) fail(400, 'Mỗi đề hỗ trợ tối đa 100 câu.');
-    return storeImportedImages(user, result);
+    const documentId = saveDocument(user, { name: name.split(/[\\/]/).pop().slice(0, 200), mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', data: raw });
+    return { ...storeImportedImages(user, result), documentId };
   });
 
   route('GET', '/api/images/:id', ['admin', 'teacher', 'student'], ({ user, params }) => {
+    if (!canReadImage(user, Number(params.id))) fail(404, 'Không tìm thấy hình.');
     const r = db.get('SELECT mime, data FROM images WHERE id = ? AND school_id = ?', params.id, user.school_id);
     if (!r) fail(404, 'Không tìm thấy hình.');
     return { __file: { name: `hinh-${params.id}`, type: r.mime, data: Buffer.from(r.data), inline: true } };
@@ -169,6 +224,12 @@ export function registerImportAndLessonRoutes(ctx) {
     const origin = String(body.origin ?? '').slice(0, 200);
     const ce = body.createExam && typeof body.createExam === 'object' ? body.createExam : null;
 
+    let documentId = null;
+    if (privateExam && body.documentId != null) {
+      const d = db.get('SELECT id FROM documents WHERE id = ? AND school_id = ? AND uploaded_by = ?', Number(body.documentId), user.school_id, user.id);
+      if (!d) fail(404, 'Không tìm thấy file đề gốc thuộc tài khoản.');
+      documentId = d.id;
+    }
     if (privateExam) {
       if (!ce || !String(ce.title ?? '').trim()) fail(400, 'Nhập tên đề.');
       if (qs.length > 100) fail(400, 'Mỗi đề hỗ trợ tối đa 100 câu.');
@@ -187,7 +248,9 @@ export function registerImportAndLessonRoutes(ctx) {
         const st = canApprove ? 'approved' : 'draft';
         if (canApprove) approved++;
         else drafts++;
-        return ctx.insertQuestion(user, q, q.fromAi ? 'ai_modified' : 'imported', st, { origin, private: privateExam });
+        const id = ctx.insertQuestion(user, q, q.fromAi ? 'ai_modified' : 'imported', st, { origin, private: privateExam });
+        if (documentId) db.run('UPDATE questions SET document_id = ? WHERE id = ?', documentId, id);
+        return id;
       });
       if (job) db.run('UPDATE import_jobs SET saved_ids_json=? WHERE id=?', JSON.stringify(ids), job.id);
 
@@ -227,7 +290,9 @@ export function registerImportAndLessonRoutes(ctx) {
           cleanCategory(ce.category),
           publicPractice ? 1 : 0,
         );
-        exam = { id: Number(r.lastInsertRowid), title, count: readyIds.length, official: publicPractice };
+        const examId = Number(r.lastInsertRowid);
+        if (documentId) db.run('UPDATE exams SET document_id = ? WHERE id = ?', documentId, examId);
+        exam = { id: examId, title, count: readyIds.length, official: publicPractice };
       }
       return { ids, approved, drafts, exam };
     });

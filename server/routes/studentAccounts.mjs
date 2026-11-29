@@ -23,7 +23,9 @@ export function registerStudentAccountRoutes(ctx) {
   function ownedClass(user, id) {
     const classId = Number(id);
     if (!Number.isSafeInteger(classId) || !teacherClassIds(user).includes(classId)) fail(403, 'Bạn không phụ trách lớp này.');
-    return db.get('SELECT id, name FROM classes WHERE id = ? AND school_id = ?', classId, user.school_id);
+    const cls = db.get('SELECT id, name, archived_at FROM classes WHERE id = ? AND school_id = ?', classId, user.school_id);
+    if (cls?.archived_at) fail(409, 'Lớp đã lưu trữ. Mở lại lớp để cấp tài khoản.');
+    return cls;
   }
 
   function checkRate(user) {
@@ -126,7 +128,7 @@ export function registerStudentAccountRoutes(ctx) {
         if (rows.some((row) => row.errors.length)) fail(409, 'Tài khoản đã thay đổi. Hãy xem trước lại danh sách.');
         const accounts = created.map((row) => {
           const id = Number(db.run(
-            "INSERT INTO users (school_id, role, username, display_name, pass_hash, class_id, created_at) VALUES (?, 'student', ?, ?, ?, ?, ?)",
+            "INSERT INTO users (school_id, role, username, display_name, pass_hash, class_id, created_at, must_change_password) VALUES (?, 'student', ?, ?, ?, ?, ?, 1)",
             user.school_id, row.username, row.name, row.hash, cls.id, now(),
           ).lastInsertRowid);
           db.run('INSERT INTO class_members (class_id, student_id, joined_at) VALUES (?,?,?)', cls.id, id, now());
@@ -169,7 +171,7 @@ export function registerStudentAccountRoutes(ctx) {
         const ids = new Set(classStudents(cls.id).map((member) => member.id));
         if (prepared.some((row) => !ids.has(row.id))) fail(409, 'Danh sách lớp đã thay đổi. Hãy kiểm tra lại.');
         for (const row of prepared) {
-          db.run('UPDATE users SET pass_hash = ? WHERE id = ? AND school_id = ?', row.hash, row.id, user.school_id);
+          db.run('UPDATE users SET pass_hash = ?, must_change_password = 1 WHERE id = ? AND school_id = ?', row.hash, row.id, user.school_id);
           db.run('DELETE FROM sessions WHERE user_id = ?', row.id);
           audit(user, 'student_password_reset', `Học sinh #${row.id} tại lớp #${cls.id}`, ip, {
             target: `user:${row.id}`, reason: batch.data.reason,

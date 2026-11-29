@@ -49,6 +49,8 @@ jobs:
             tests/duplicate-detector.test.mjs \
             tests/editor-document.test.mjs \
             tests/exam-catalog.test.mjs \
+            tests/exam-storage.test.mjs \
+            tests/security-rbac.test.mjs \
             tests/classroom-modules.test.mjs \
             tests/import.test.mjs \
             tests/import-jobs.test.mjs \
@@ -61,6 +63,7 @@ jobs:
             tests/startup.test.mjs \
             tests/student-features.test.mjs \
             tests/student-accounts.test.mjs \
+            tests/teacher-asset-security.test.mjs \
             tests/word.test.mjs \
             tests/bench.test.mjs \
             tests/reliability.test.mjs \
@@ -72,6 +75,12 @@ jobs:
 
       - name: Verify production bundle output
         run: test -f dist/index.html && ls -lh dist/assets/index-*.js dist/assets/index-*.css
+
+      - name: Install Chromium for UI regression
+        run: npx playwright install --with-deps chromium
+
+      - name: Teacher workspace browser smoke (desktop and mobile)
+        run: node tests/teacher-browser-smoke.mjs
 
       - name: Dependency audit (high/critical gate)
         run: npm audit --omit=dev --audit-level=high

@@ -22,6 +22,7 @@ import { CATEGORY_SHORT, EXAM_CATEGORIES } from '../../../shared/examCategory.mj
 import { TERM_LABEL } from '../../../shared/examMeta.mjs';
 import { ErrorBox, fmtScore, go, Loading, scoreColor, useApp, useAsync, useRoute } from '../../ui/kit';
 import { AssignExamDrawer } from '../../ui/AssignExamDrawer';
+import { matchesViSearch } from '../../utils/vietnameseSearch';
 
 type ExamRow = {
   id: number;
@@ -53,7 +54,7 @@ type ExamRow = {
   variantCount: number;
   uses: number;
 };
-type FolderRow = { id: number; name: string; n: number };
+type FolderRow = { id: number; name: string; n: number; parent_id?: number | null };
 type TeacherViewMode = 'list' | 'grid';
 
 const TEACHER_VIEW_STORAGE_KEY = 'smartexam_teacher_exams_view';
@@ -81,6 +82,8 @@ export function ExamLibrary() {
   const editSuffix = defaultClassId ? `&classId=${defaultClassId}` : '';
 
   const { data, error, loading, reload } = useAsync(() => get<{ exams: ExamRow[] }>('/api/exams'), []);
+  const [trashOpen, setTrashOpen] = useState(false);
+  const trash = useAsync(() => trashOpen ? get<{ exams: { id: number; title: string; trashed_at: number }[] }>('/api/teacher/exam-trash') : Promise.resolve({ exams: [] }), [trashOpen]);
   const folders = useAsync(() => get<{ folders: FolderRow[] }>('/api/exam-folders'), []);
 
   const [scope, setScope] = useState<'all' | 'mine' | 'official' | 'shared'>('all');
@@ -144,7 +147,7 @@ export function ExamLibrary() {
   );
 
   const shown = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = search.trim();
     const selFolderNum = folderId ? Number(folderId) : null;
     const selGradeNum = grade ? Number(grade) : null;
 
@@ -158,7 +161,7 @@ export function ExamLibrary() {
       if (category && e.category !== category) return false;
       if (status === 'ready' && e.locked) return false;
       if (status === 'locked' && !e.locked) return false;
-      if (q && !`${e.title} ${e.author} ${e.source ?? ''} ${e.session ?? ''} ${e.tags.join(' ')}`.toLowerCase().includes(q)) return false;
+      if (q && !matchesViSearch(`${e.title} ${e.author} ${e.source ?? ''} ${e.session ?? ''} ${e.tags.join(' ')}`, q)) return false;
       return true;
     });
     list = [...list].sort((a, b) =>
@@ -190,14 +193,21 @@ export function ExamLibrary() {
     setSearch('');
   };
 
-  const folderList = folders.data?.folders ?? [];
+  const rawFolders = folders.data?.folders ?? [];
+  const folderPath = (folder: FolderRow) => {
+    const parts = [folder.name], seen = new Set([folder.id]);
+    let parent = rawFolders.find(f => f.id === folder.parent_id);
+    while (parent && !seen.has(parent.id)) { parts.unshift(parent.name); seen.add(parent.id); const parentId = parent.parent_id; parent = rawFolders.find(f => f.id === parentId); }
+    return parts.join(' / ');
+  };
+  const folderList = rawFolders.map(f => ({ ...f, label: folderPath(f) })).sort((a, b) => a.label.localeCompare(b.label, 'vi'));
   const activeFolder = folderId ? folderList.find((f) => String(f.id) === folderId) ?? null : null;
 
-  const newFolder = async () => {
+  const newFolder = async (parentId: number | null = null) => {
     const name = window.prompt('Tên thư mục mới (vd "Ôn thi HK2 – 12A1"):', '');
     if (!name?.trim()) return;
     try {
-      const r = await post<{ id: number }>('/api/exam-folders', { name });
+      const r = await post<{ id: number }>('/api/exam-folders', { name, parentId });
       await folders.reload();
       setFolderId(String(r.id));
       toast(`Đã tạo thư mục "${name.trim()}".`);
@@ -243,14 +253,8 @@ export function ExamLibrary() {
     setCloningId(exam.id);
     setActionMenu(null);
     try {
-      const detail = await get<{ exam: any }>(`/api/exams/${exam.id}`);
-      const items = (detail.exam?.items ?? []).map((it: any) => ({ qid: it.qid }));
-      if (!items.length) throw new Error('Đề gốc chưa có câu hỏi để nhân bản.');
-      const res = await post<{ id: number }>('/api/exams', {
+      const res = await post<{ id: number }>(`/api/exams/${exam.id}/clone`, {
         title: `${exam.title} (Bản sao)`,
-        items,
-        durationMin: exam.durationMin || 90,
-        variants: Math.max(2, exam.variantCount || 4),
       });
       toast(`Đã nhân bản đề #${res.id}.`);
       reload();
@@ -259,6 +263,23 @@ export function ExamLibrary() {
     } finally {
       setCloningId(null);
     }
+  };
+
+  const trashExam = async (e: ExamRow) => {
+    if (!window.confirm(`Chuyển "${e.title}" vào thùng rác? Có thể khôi phục sau.`)) return;
+    setActionMenu(null);
+    try {
+      await post(`/api/exams/${e.id}/trash`, {});
+      await Promise.all([reload(), folders.reload(), trash.reload()]);
+      toast('Đã chuyển đề vào thùng rác.');
+    } catch (err: any) { toast(err.message); }
+  };
+  const restoreExam = async (id: number) => {
+    try {
+      await post(`/api/exams/${id}/restore`, {});
+      await Promise.all([reload(), folders.reload(), trash.reload()]);
+      toast('Đã khôi phục đề.');
+    } catch (err: any) { toast(err.message); }
   };
 
   const renderMoreMenu = (e: ExamRow) => (
@@ -312,6 +333,9 @@ export function ExamLibrary() {
           >
             <Download size={14} aria-hidden="true" /> Tải PDF (.pdf)
           </button>
+          {e.mine && !e.locked && !e.official && e.visibility === 'private' && (
+            <button type="button" role="menuitem" className="nx-more-item" onClick={() => trashExam(e)}><Trash2 size={14} /> Chuyển vào thùng rác</button>
+          )}
           <div className="nx-more-divider" />
           <div style={{ padding: '4px 10px', fontSize: 11, fontWeight: 700, color: 'var(--ink-3)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
             Thư mục
@@ -326,7 +350,7 @@ export function ExamLibrary() {
                   checked={e.folderIds.includes(f.id)}
                   onChange={() => toggleInFolder(e, f.id)}
                 />
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</span>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.label}</span>
               </label>
             ))
           )}
@@ -394,12 +418,19 @@ export function ExamLibrary() {
               {officialBusy ? 'Đang ghép…' : 'Ghép chuẩn Bộ'}
             </button>
           )}
+          <button className="btn sm" type="button" aria-expanded={trashOpen} onClick={() => setTrashOpen(v => !v)}><Trash2 size={14} /> Thùng rác</button>
           <a className="btn primary" href={`#/ra-de${suffix}`}>
             <Plus size={15} aria-hidden="true" /> {isAdmin ? 'Soạn đề có sẵn' : 'Tạo đề mới'}
           </a>
         </div>
       </header>
 
+      {trashOpen && <section className="card stack">
+        <div className="row between"><h2>Thùng rác đề cá nhân</h2><button className="btn ghost sm" onClick={() => setTrashOpen(false)}>Đóng</button></div>
+        {trash.loading ? <Loading /> : trash.error ? <ErrorBox error={trash.error} onRetry={trash.reload} /> : !(trash.data?.exams.length) ? <p className="muted">Thùng rác trống.</p> : trash.data.exams.map(e =>
+          <div className="row between wrap" key={e.id}><span>{e.title}</span><button className="btn sm" onClick={() => restoreExam(e.id)}>Khôi phục</button></div>)}
+        <small className="muted">Chỉ đề riêng chưa sử dụng được đưa vào thùng rác. Đề đã giao, đã in và đề hệ thống luôn được bảo toàn.</small>
+      </section>}
       {loading ? (
         <Loading text="Đang mở kho đề…" />
       ) : error ? (
@@ -431,7 +462,7 @@ export function ExamLibrary() {
                 ...(!isAdmin ? [{ key: 'mine', label: `Của tôi (${counts.mine})`, onClick: () => { setScope('mine'); setGrade(''); } }] : []),
                 { key: '12', label: 'Lớp 12', onClick: () => { setScope('all'); setGrade('12'); } },
                 { key: '11', label: 'Lớp 11', onClick: () => { setScope('all'); setGrade('11'); } },
-                ...(isAdmin ? [{ key: '10', label: 'Lớp 10', onClick: () => { setScope('all'); setGrade('10'); } }] : []),
+                { key: '10', label: 'Lớp 10', onClick: () => { setScope('all'); setGrade('10'); } },
               ].map((t) => (
                 <button
                   key={t.key}
@@ -507,14 +538,15 @@ export function ExamLibrary() {
                       <select className="nx-select" style={{ flex: 1 }} value={folderId} onChange={(e) => setFolderId(e.target.value)}>
                         <option value="">Mọi thư mục</option>
                         {folderList.map((f) => (
-                          <option key={f.id} value={String(f.id)}>{f.name} ({f.n})</option>
+                          <option key={f.id} value={String(f.id)}>{f.label} ({f.n})</option>
                         ))}
                       </select>
-                      <button type="button" className="btn sm" onClick={newFolder} title="Tạo thư mục mới" aria-label="Tạo thư mục mới" style={{ padding: '0 8px' }}>
+                      <button type="button" className="btn sm" onClick={() => newFolder()} title="Tạo thư mục mới" aria-label="Tạo thư mục mới" style={{ padding: '0 8px' }}>
                         <FolderPlus size={14} />
                       </button>
                       {activeFolder && (
                         <>
+                          <button type="button" className="btn sm" onClick={() => newFolder(activeFolder.id)} title="Tạo thư mục con" aria-label="Tạo thư mục con"><FolderPlus size={13} /> Con</button>
                           <button type="button" className="btn sm" onClick={() => renameFolder(activeFolder)} title="Đổi tên thư mục" style={{ padding: '0 8px' }}>
                             <Pencil size={13} />
                           </button>

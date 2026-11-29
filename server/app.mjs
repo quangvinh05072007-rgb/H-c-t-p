@@ -142,7 +142,7 @@ export function createApp(config = {}) {
   /** Đề xem được: quản trị thấy toàn bộ đề hệ thống; giáo viên thấy đề dùng chung (có sẵn) hoặc đề mình tạo. */
   function visibleExam(user, id) {
     const e = db.get('SELECT * FROM exams WHERE id = ?', id);
-    if (!e || e.school_id !== user.school_id) fail(404, 'Không tìm thấy đề.');
+    if (!e || e.school_id !== user.school_id || e.trashed_at) fail(404, 'Không tìm thấy đề.');
     if (user.role !== 'admin' && e.visibility === 'private' && e.created_by !== user.id) fail(404, 'Không tìm thấy đề.');
     return e;
   }
@@ -200,10 +200,10 @@ export function createApp(config = {}) {
     return { classes, avgScore: s.avg === null ? null : Math.round(s.avg * 100) / 100, submissions: s.n };
   }
 
-  /** Lưu file đề gốc (không lưu trùng: cùng nội dung trong trường thì dùng lại). */
+  /** Lưu file đề gốc (cùng người tải và nội dung thì dùng lại, không gộp quyền giữa các chủ sở hữu). */
   function saveDocument(user, doc) {
     const sha = crypto.createHash('sha256').update(doc.data).digest('hex');
-    const found = db.get('SELECT id FROM documents WHERE school_id = ? AND sha = ?', user.school_id, sha);
+    const found = db.get('SELECT id FROM documents WHERE school_id = ? AND sha = ? AND uploaded_by = ?', user.school_id, sha, user.id);
     if (found) return found.id;
     return Number(db.run('INSERT INTO documents (school_id, sha, name, mime, size, data, uploaded_by, created_at) VALUES (?,?,?,?,?,?,?,?)',
       user.school_id, sha, doc.name, doc.mime, doc.data.length, doc.data, user.id, now()).lastInsertRowid);
@@ -271,7 +271,7 @@ export function createApp(config = {}) {
     if (u.role === 'student' && cls && !enrolled.some((c) => c.id === cls.id)) {
       enrolled.unshift({ ...cls, teacher_name: null });
     }
-    return { id: u.id, role: u.role, username: u.username, displayName: u.display_name, class: cls, classes: enrolled, xp: u.xp, streak: u.streak };
+    return { id: u.id, role: u.role, username: u.username, displayName: u.display_name, class: cls, classes: enrolled, xp: u.xp, streak: u.streak, mustChangePassword: Boolean(u.must_change_password) };
   }
 
   function questionsMap(schoolId, ids) {
@@ -1004,6 +1004,9 @@ export function createApp(config = {}) {
         audit(user, 'denied', `${req.method} ${r.pattern}`, req.socket?.remoteAddress, { target: url.pathname, outcome: 'denied' });
         fail(403, 'Bạn không có quyền làm việc này.');
       }
+      if (r.roles && user?.must_change_password && !['/api/me', '/api/me/password', '/api/logout'].includes(url.pathname)) {
+        fail(403, 'Vui lòng đổi mật khẩu tạm trước khi tiếp tục.');
+      }
       let raw = null;
       let body = {};
       if (req.method !== 'GET') {
@@ -1014,7 +1017,7 @@ export function createApp(config = {}) {
             ? 26 * 1024 * 1024
             : /^\/api\/(admin\/)?lessons\/[^/]+\/material$/.test(url.pathname)
             ? 22 * 1024 * 1024
-            : url.pathname === '/api/images' || url.pathname === '/api/omr/scan'
+            : url.pathname === '/api/images' || url.pathname === '/api/omr/scan' || /^\/api\/student\/written-work\/\d+$/.test(url.pathname)
               ? 8 * 1024 * 1024
               : 3 * 1024 * 1024;
         raw = await readBody(req, bodyLimit);
@@ -1045,7 +1048,7 @@ export function createApp(config = {}) {
         const f = result.__file;
         const isHtml = (f.type ?? '').includes('html');
         const safeName = sanitizeFilename(f.name);
-        res.writeHead(200, f.inline ? { ...headers, 'content-type': f.type, 'content-disposition': 'inline', 'cache-control': 'private, max-age=86400', ...(isHtml ? {} : { 'content-security-policy': "default-src 'none'; sandbox" }) } : { ...headers, 'content-type': f.type, 'content-disposition': `attachment; filename="${safeName}"`, 'cache-control': 'no-store' });
+        res.writeHead(200, f.inline ? { ...headers, 'content-type': f.type, 'content-disposition': 'inline', 'cache-control': 'private, no-store', ...(isHtml ? {} : { 'content-security-policy': "default-src 'none'; sandbox" }) } : { ...headers, 'content-type': f.type, 'content-disposition': `attachment; filename="${safeName}"`, 'cache-control': 'no-store' });
         res.end(f.data);
         return;
       }

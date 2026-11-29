@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import path from 'node:path';
+import { chromium } from 'playwright';
+import { createApp } from '../server/app.mjs';
+import { seedSample, SAMPLE_PASSWORD } from '../server/seed.mjs';
+
+const app = createApp({ dbFile: ':memory:', distDir: path.resolve('dist') });
+seedSample(app);
+const server = http.createServer(app.handle);
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+const base = 'http://127.0.0.1:' + server.address().port;
+let browser;
+try {
+  browser = await chromium.launch({ headless: true });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const login = await context.request.post(base + '/api/login', { data: { username: 'gv.lan', password: SAMPLE_PASSWORD } });
+  assert.equal(login.status(), 200);
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', err => errors.push(err.message));
+  const navigate = async route => page.goto(base + '/#' + route);
+  await navigate('/');
+  await page.getByRole('heading', { name: /Chào buổi/ }).waitFor();
+  await page.locator('.teacher-start-grid').getByText('Kho đề', { exact: true }).waitFor();
+  await navigate('/thu-vien');
+  await page.getByRole('heading', { name: 'Kho đề & Ra bài' }).waitFor();
+  await page.getByRole('button', { name: 'Thùng rác', exact: true }).click();
+  await page.getByText('Thùng rác trống.').waitFor();
+  await navigate('/ra-de');
+  await page.getByRole('button', { name: /Tạo từ ngân hàng chung/ }).waitFor();
+  await page.getByRole('button', { name: /Tải đề Word của tôi lên/ }).waitFor();
+  await navigate('/lop/1');
+  await page.locator('.cc-overview').waitFor();
+  await navigate('/lop/1/cai-dat');
+  await page.getByRole('heading', { name: 'Lưu trữ năm học' }).waitFor();
+  const exams = await (await context.request.get(base + '/api/exams')).json();
+  const exam = exams.exams.find(e => e.mine || e.visibility === 'school');
+  assert.ok(exam);
+  await navigate('/de-thi/' + exam.id + '?tab=assign');
+  await page.locator('#drawer-variants').waitFor();
+  await page.locator('#drawer-variants').selectOption('list');
+  await page.getByText('Những học sinh chưa chỉ định mã sẽ được chia tự động.').waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await navigate('/');
+  await page.getByRole('heading', { name: /Chào buổi/ }).waitFor();
+  assert.deepEqual(errors, [], 'No uncaught browser JavaScript errors');
+  console.log('Teacher desktop/mobile browser smoke: PASS');
+} finally {
+  await browser?.close();
+  await new Promise(resolve => server.close(resolve));
+  await app.importJobs.close();
+  app.db.close();
+}

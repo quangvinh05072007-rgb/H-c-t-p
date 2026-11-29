@@ -76,6 +76,23 @@ CREATE TABLE IF NOT EXISTS images (
   cx INTEGER NOT NULL DEFAULT 0, cy INTEGER NOT NULL DEFAULT 0, created_by INTEGER, created_at INTEGER NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS img_sha ON images(school_id, sha);
+CREATE TABLE IF NOT EXISTS written_work_submissions (
+  assignment_id INTEGER NOT NULL REFERENCES assignments(id),
+  student_id INTEGER NOT NULL REFERENCES users(id), school_id INTEGER NOT NULL,
+  filename TEXT NOT NULL, mime TEXT NOT NULL, data BLOB NOT NULL,
+  submitted_at INTEGER NOT NULL, score REAL, feedback TEXT, graded_by INTEGER, graded_at INTEGER,
+  PRIMARY KEY (assignment_id, student_id)
+);
+CREATE TABLE IF NOT EXISTS teacher_exam_drafts (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  draft_key TEXT NOT NULL, body_json TEXT NOT NULL, updated_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, draft_key)
+);
+CREATE TABLE IF NOT EXISTS image_owners (
+  image_id INTEGER NOT NULL REFERENCES images(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  PRIMARY KEY (image_id, user_id)
+);
 CREATE TABLE IF NOT EXISTS blueprint_templates (
   id INTEGER PRIMARY KEY, school_id INTEGER NOT NULL, owner_id INTEGER NOT NULL, name TEXT NOT NULL,
   blueprint_json TEXT NOT NULL, shared INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL
@@ -147,6 +164,11 @@ CREATE INDEX IF NOT EXISTS cann_class ON class_announcements(class_id, pinned DE
 
 /** Cột thêm sau bản đầu: thêm vào CSDL cũ mà không mất dữ liệu (chạy lại nhiều lần vẫn an toàn). */
 const ADDED_COLUMNS = [
+  ['assignments', 'written_work', 'INTEGER NOT NULL DEFAULT 0'],
+  ['classes', 'academic_year', "TEXT NOT NULL DEFAULT '2026–2027'"],
+  ['classes', 'archived_at', 'INTEGER'],
+  ['exams', 'trashed_at', 'INTEGER'],
+  ['users', 'must_change_password', 'INTEGER NOT NULL DEFAULT 0'],
   ['questions', 'ocr_text', 'TEXT'],
   ['questions', 'source_stem', 'TEXT'],
   ['questions', 'group_id', 'TEXT'],
@@ -279,6 +301,7 @@ export function migrate(db) {
     CREATE TABLE IF NOT EXISTS exam_folder_items (
       folder_id INTEGER NOT NULL, exam_id INTEGER NOT NULL, added_at INTEGER NOT NULL, PRIMARY KEY (folder_id, exam_id));
     CREATE INDEX IF NOT EXISTS ef_owner ON exam_folders(owner_id);`);
+  if (!db.prepare('PRAGMA table_info(exam_folders)').all().some(c => c.name === 'parent_id')) db.exec('ALTER TABLE exam_folders ADD COLUMN parent_id INTEGER');
   // Lần đầu có "đề chính thức": giữ nguyên những gì học sinh đang thấy (đề dùng chung của trường)
   if (added.has('exams.official')) db.exec("UPDATE exams SET official = 1 WHERE visibility = 'school'");
   // Đề đã giao hoặc đã có người làm thì khóa ngay

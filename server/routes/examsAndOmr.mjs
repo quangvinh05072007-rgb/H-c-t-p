@@ -84,8 +84,12 @@ export function registerExamAndOmrRoutes(ctx) {
   });
 
   // ---- nhân bản & tạo đề ----
-  function saveNewExam(user, { title, qids, durationMin, variantCount, blueprint, parentId = null }) {
+  function saveNewExam(user, { title, qids, durationMin, variantCount, blueprint, parentId = null, sourceSnapshot = {} }) {
     const qmap = questionsMap(user.school_id, qids);
+    for (const qid of qids) {
+      if (sourceSnapshot[qid]) qmap[qid] = sourceSnapshot[qid];
+      else if (!qmap[qid] || !canSeeQuestion(user, qmap[qid])) fail(400, 'Câu hỏi không thuộc nguồn được phép sử dụng.');
+    }
     const items = qids.map((qid) => ({ qid, type: qmap[qid].type, topic: qmap[qid].topic, form: qmap[qid].form ?? null, level: qmap[qid].level, group: qmap[qid].group_id ?? null, fixedOptions: imageOptions(qmap[qid]) }));
     const variants = makeVariants(items, variantCount, `${user.id}-${now()}-${title}`);
     return Number(
@@ -128,7 +132,7 @@ export function registerExamAndOmrRoutes(ctx) {
       qids.push(id);
     }
     if (kept === e.items.length) fail(400, 'Ngân hàng chưa có câu thay thế nào phù hợp. Bổ sung câu cùng chuyên đề và mức độ (xem tab Độ phủ).');
-    const id = saveNewExam(user, { title: `${e.title} – đề tương đương`, qids, durationMin: e.duration_min, variantCount: e.variants.length || 4, blueprint: e.blueprint, parentId: e.id });
+    const id = saveNewExam(user, { title: `${e.title} – đề tương đương`, qids, durationMin: e.duration_min, variantCount: e.variants.length || 4, blueprint: e.blueprint, parentId: e.id, sourceSnapshot: e.snapshot });
     const warnings = [];
     if (relaxed) warnings.push(`${relaxed} câu không có câu cùng chuyên đề và mức độ, đã lấy câu gần nhất (cùng chuyên đề hoặc cùng mức độ).`);
     if (kept) warnings.push(`${kept} câu giữ nguyên vì không có câu thay thế${e.items.some((x) => x.group) ? ' hoặc là câu chùm' : ''}.`);
@@ -158,7 +162,7 @@ export function registerExamAndOmrRoutes(ctx) {
     const e = visibleExam(user, params.id);
     const fresh = questionsMap(user.school_id, e.items.map((x) => x.qid));
     const snapshot = {};
-    for (const it of e.items) snapshot[it.qid] = fresh[it.qid] && fresh[it.qid].status === 'approved' ? fresh[it.qid] : e.snapshot[it.qid];
+    for (const it of e.items) snapshot[it.qid] = fresh[it.qid] && fresh[it.qid].status === 'approved' && canSeeQuestion(user, fresh[it.qid]) ? fresh[it.qid] : e.snapshot[it.qid];
     const items = e.items.map((x) => ({ ...x, group: snapshot[x.qid]?.group_id ?? x.group ?? null, fixedOptions: imageOptions(snapshot[x.qid]) }));
     const variants = makeVariants(items, e.variants.length, `${user.id}-${now()}`);
     const title = String(body.title ?? '').trim() || `${e.title} (bản sao)`;
@@ -209,8 +213,8 @@ export function registerExamAndOmrRoutes(ctx) {
   });
 
   route('POST', '/api/exams/:id/official', ADMIN, ({ user, params, body, ip }) => {
-    const e = db.get('SELECT id, school_id, created_by, visibility, superseded_by FROM exams WHERE id = ?', params.id);
-    if (!e || e.school_id !== user.school_id) fail(404, 'Không tìm thấy đề.');
+    const e = db.get('SELECT id, school_id, created_by, visibility, superseded_by, trashed_at FROM exams WHERE id = ?', params.id);
+    if (!e || e.school_id !== user.school_id || e.trashed_at) fail(404, 'Không tìm thấy đề.');
     const on = Boolean(body.official ?? body.publicPractice);
     db.run("UPDATE exams SET official = ?, visibility = CASE WHEN ? = 1 THEN 'school' ELSE visibility END WHERE id = ?", on ? 1 : 0, on ? 1 : 0, e.id);
     audit(user, 'exam_official', `#${e.id} → ${on ? 'mở tự luyện' : 'ẩn tự luyện'}`, ip, { target: `exam:${e.id}` });
@@ -218,8 +222,8 @@ export function registerExamAndOmrRoutes(ctx) {
   });
 
   route('PUT', '/api/exams/:id/meta', STAFF, ({ user, params, body, ip }) => {
-    const e = db.get('SELECT id, school_id, created_by, title FROM exams WHERE id = ?', params.id);
-    if (!e || e.school_id !== user.school_id) fail(404, 'Không tìm thấy đề.');
+    const e = db.get('SELECT id, school_id, created_by, title, trashed_at FROM exams WHERE id = ?', params.id);
+    if (!e || e.school_id !== user.school_id || e.trashed_at) fail(404, 'Không tìm thấy đề.');
     if (user.role !== 'admin' && e.created_by !== user.id) deny(user, 'exam_meta', `exam:${e.id}`, 'Chỉ tác giả đề hoặc quản trị nội dung mới sửa thông tin đề.', ip);
     const { value, errors } = cleanExamMeta(body ?? {});
     if (errors.length) fail(400, errors.join(' '));
@@ -241,14 +245,56 @@ export function registerExamAndOmrRoutes(ctx) {
 
   route('GET', '/api/documents/:id', STAFF, ({ user, params }) => {
     const d = db.get('SELECT * FROM documents WHERE id = ? AND school_id = ?', params.id, user.school_id);
-    if (!d) fail(404, 'Không tìm thấy file đề gốc.');
+    if (!d || (user.role !== 'admin' && d.uploaded_by !== user.id)) fail(404, 'Không tìm thấy file đề gốc.');
     return { __file: { name: d.name, type: d.mime, data: Buffer.from(d.data) } };
+  });
+
+  // Only unused private exams may enter the trash; retain all data and links.
+  route('POST', '/api/exams/:id/trash', STAFF, ({ user, params, ip }) => {
+    const e = visibleExam(user, params.id);
+    if (e.created_by !== user.id || e.official || e.visibility !== 'private' || examLocked(e)) fail(409, 'Chỉ chuyển đề riêng chưa sử dụng của mình vào thùng rác.');
+    db.run('UPDATE exams SET trashed_at = ? WHERE id = ?', now(), e.id);
+    audit(user, 'exam_trash', `#${e.id}`, ip);
+    return { ok: true };
+  });
+  route('POST', '/api/exams/:id/restore', STAFF, ({ user, params, ip }) => {
+    const e = db.get('SELECT id FROM exams WHERE id = ? AND school_id = ? AND created_by = ? AND trashed_at IS NOT NULL', params.id, user.school_id, user.id);
+    if (!e) fail(404, 'Không tìm thấy đề trong thùng rác.');
+    db.run('UPDATE exams SET trashed_at = NULL WHERE id = ?', e.id);
+    audit(user, 'exam_restore', `#${e.id}`, ip);
+    return { ok: true };
+  });
+  route('GET', '/api/teacher/exam-trash', STAFF, ({ user }) => ({
+    exams: db.all('SELECT id, title, trashed_at FROM exams WHERE school_id = ? AND created_by = ? AND trashed_at IS NOT NULL ORDER BY trashed_at DESC', user.school_id, user.id),
+  }));
+  const draftKey = (raw) => {
+    const key = String(raw ?? '');
+    if (!/^(word|bank|bank-\d+)$/.test(key)) fail(400, 'Mã bản nháp không hợp lệ.');
+    return key;
+  };
+  route('GET', '/api/teacher/exam-drafts/:key', STAFF, ({ user, params }) => {
+    const row = db.get('SELECT body_json, updated_at FROM teacher_exam_drafts WHERE user_id = ? AND draft_key = ?', user.id, draftKey(params.key));
+    return { draft: row?.body ?? null, updatedAt: row?.updated_at ?? null };
+  });
+  route('PUT', '/api/teacher/exam-drafts/:key', STAFF, ({ user, params, body }) => {
+    const key = draftKey(params.key);
+    if (!body || typeof body !== 'object' || Array.isArray(body)) fail(400, 'Bản nháp không hợp lệ.');
+    const json = JSON.stringify(body);
+    if (Buffer.byteLength(json) > 1024 * 1024) fail(413, 'Bản nháp vượt quá 1 MB.');
+    if (!db.get('SELECT 1 n FROM teacher_exam_drafts WHERE user_id = ? AND draft_key = ?', user.id, key) &&
+        db.get('SELECT COUNT(*) n FROM teacher_exam_drafts WHERE user_id = ?', user.id).n >= 50) fail(409, 'Tối đa 50 bản nháp.');
+    db.run('INSERT INTO teacher_exam_drafts (user_id, draft_key, body_json, updated_at) VALUES (?,?,?,?) ON CONFLICT(user_id,draft_key) DO UPDATE SET body_json=excluded.body_json, updated_at=excluded.updated_at', user.id, key, json, now());
+    return { ok: true };
+  });
+  route('DELETE', '/api/teacher/exam-drafts/:key', STAFF, ({ user, params }) => {
+    db.run('DELETE FROM teacher_exam_drafts WHERE user_id = ? AND draft_key = ?', user.id, draftKey(params.key));
+    return { ok: true };
   });
 
   // Thư mục riêng của giáo viên
   route('GET', '/api/exam-folders', STAFF, ({ user }) => ({
     folders: db.all(
-      'SELECT f.id, f.name, (SELECT COUNT(*) FROM exam_folder_items i JOIN exams e ON e.id = i.exam_id WHERE i.folder_id = f.id AND e.superseded_by IS NULL) n FROM exam_folders f WHERE f.owner_id = ? ORDER BY f.name',
+      'SELECT f.id, f.name, f.parent_id, (SELECT COUNT(*) FROM exam_folder_items i JOIN exams e ON e.id = i.exam_id WHERE i.folder_id = f.id AND e.superseded_by IS NULL AND e.trashed_at IS NULL) n FROM exam_folders f WHERE f.owner_id = ? ORDER BY f.name',
       user.id,
     ),
   }));
@@ -257,12 +303,13 @@ export function registerExamAndOmrRoutes(ctx) {
     const name = String(body?.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
     if (!name) fail(400, 'Đặt tên thư mục.');
     if (db.get('SELECT COUNT(*) n FROM exam_folders WHERE owner_id = ?', user.id).n >= 100) fail(400, 'Tối đa 100 thư mục.');
-    const r = db.run('INSERT INTO exam_folders (school_id, owner_id, name, created_at) VALUES (?,?,?,?)', user.school_id, user.id, name, now());
+    const parentId = body.parentId == null ? null : ownFolder(user, Number(body.parentId)).id;
+    const r = db.run('INSERT INTO exam_folders (school_id, owner_id, name, created_at, parent_id) VALUES (?,?,?,?,?)', user.school_id, user.id, name, now(), parentId);
     return { id: Number(r.lastInsertRowid), name };
   });
 
   const ownFolder = (user, id) => {
-    const f = db.get('SELECT * FROM exam_folders WHERE id = ? AND owner_id = ?', id, user.id);
+    const f = db.get('SELECT * FROM exam_folders WHERE id = ? AND owner_id = ? AND school_id = ?', id, user.id, user.school_id);
     if (!f) fail(404, 'Không tìm thấy thư mục.');
     return f;
   };
@@ -277,8 +324,11 @@ export function registerExamAndOmrRoutes(ctx) {
 
   route('DELETE', '/api/exam-folders/:id', STAFF, ({ user, params }) => {
     const f = ownFolder(user, params.id);
-    db.run('DELETE FROM exam_folder_items WHERE folder_id = ?', f.id);
-    db.run('DELETE FROM exam_folders WHERE id = ?', f.id);
+    db.tx(() => {
+      db.run('UPDATE exam_folders SET parent_id = ? WHERE parent_id = ? AND owner_id = ?', f.parent_id ?? null, f.id, user.id);
+      db.run('DELETE FROM exam_folder_items WHERE folder_id = ?', f.id);
+      db.run('DELETE FROM exam_folders WHERE id = ?', f.id);
+    });
     return { ok: true };
   });
 
@@ -291,8 +341,8 @@ export function registerExamAndOmrRoutes(ctx) {
   });
 
   route('PUT', '/api/exams/:id/category', STAFF, ({ user, params, body, ip }) => {
-    const e = db.get('SELECT id, school_id, created_by, title FROM exams WHERE id = ?', params.id);
-    if (!e || e.school_id !== user.school_id) fail(404, 'Không tìm thấy đề.');
+    const e = db.get('SELECT id, school_id, created_by, title, trashed_at FROM exams WHERE id = ?', params.id);
+    if (!e || e.school_id !== user.school_id || e.trashed_at) fail(404, 'Không tìm thấy đề.');
     if (user.role !== 'admin' && e.created_by !== user.id) deny(user, 'exam_edit', `exam:${e.id}`, 'Chỉ tác giả đề hoặc quản trị nội dung mới đổi được loại đề.', ip);
     const category = cleanCategory(body.category);
     if (body.category && !category) fail(400, 'Loại đề không hợp lệ.');
@@ -303,7 +353,7 @@ export function registerExamAndOmrRoutes(ctx) {
 
   route('PUT', '/api/exams/:id', STAFF, ({ user, params, body, ip }) => {
     const e = db.get('SELECT * FROM exams WHERE id = ?', params.id);
-    if (!e || e.school_id !== user.school_id) fail(404, 'Không tìm thấy đề.');
+    if (!e || e.school_id !== user.school_id || e.trashed_at) fail(404, 'Không tìm thấy đề.');
     if (user.role !== 'admin' && e.created_by !== user.id) deny(user, 'exam_edit', `exam:${e.id}`, 'Chỉ tác giả đề hoặc quản trị nội dung mới chỉnh sửa được đề này.', ip);
     const items = Array.isArray(body.items) ? body.items : [];
     if (!items.length) fail(400, 'Đề chưa có câu nào.');
@@ -336,8 +386,8 @@ export function registerExamAndOmrRoutes(ctx) {
       );
       const newId = Number(r.lastInsertRowid);
       db.run('UPDATE exams SET superseded_by = ? WHERE id = ?', newId, e.id);
-      db.run('UPDATE exams SET school_year = ?, grade = ?, term = ?, session = ?, source = ?, exam_date = ?, tags_json = ? WHERE id = ?',
-        e.school_year, e.grade, e.term, e.session, e.source, e.exam_date, e.tags ? JSON.stringify(e.tags) : null, newId);
+      db.run('UPDATE exams SET school_year = ?, grade = ?, term = ?, session = ?, source = ?, exam_date = ?, tags_json = ?, document_id = ? WHERE id = ?',
+        e.school_year, e.grade, e.term, e.session, e.source, e.exam_date, e.tags ? JSON.stringify(e.tags) : null, e.document_id ?? null, newId);
       db.run('UPDATE OR IGNORE exam_folder_items SET exam_id = ? WHERE exam_id = ?', newId, e.id);
       audit(user, 'exam_new_version', `#${e.id} → #${newId} (v${(e.version ?? 1) + 1})`, ip, { target: `exam:${newId}`, old: { from: e.id, reason: lockReason(e) } });
       return { id: newId, ok: true, newVersion: true, version: (e.version ?? 1) + 1, previousId: e.id, reason: lockReason(e) };
@@ -366,7 +416,7 @@ export function registerExamAndOmrRoutes(ctx) {
          (SELECT AVG(stars) FROM exam_ratings r WHERE r.exam_id = e.id) stars,
          (SELECT COUNT(*) FROM exam_ratings r WHERE r.exam_id = e.id) rated
        FROM exams e JOIN users u ON u.id = e.created_by
-       WHERE e.school_id = ? AND e.superseded_by IS NULL AND (? = 1 OR e.visibility != 'private' OR e.created_by = ?) ORDER BY e.created_at DESC`,
+       WHERE e.school_id = ? AND e.superseded_by IS NULL AND e.trashed_at IS NULL AND (? = 1 OR e.visibility != 'private' OR e.created_by = ?) ORDER BY e.created_at DESC`,
       user.school_id,
       user.role === 'admin' ? 1 : 0,
       user.id,
@@ -411,7 +461,7 @@ export function registerExamAndOmrRoutes(ctx) {
 
   route('POST', '/api/exams/:id/share', STAFF, ({ user, params, body, ip }) => {
     const e = db.get('SELECT * FROM exams WHERE id = ?', params.id);
-    if (!e || e.school_id !== user.school_id) fail(404, 'Không tìm thấy đề.');
+    if (!e || e.school_id !== user.school_id || e.trashed_at) fail(404, 'Không tìm thấy đề.');
     const target = `exam:${e.id}`;
     if (user.role !== 'admin' && e.created_by !== user.id) deny(user, 'exam_share', target, 'Chỉ tác giả đề hoặc quản trị nội dung mới đổi phạm vi chia sẻ.', ip);
     const visibility = body.visibility === 'school' ? 'school' : 'private';
@@ -464,7 +514,7 @@ export function registerExamAndOmrRoutes(ctx) {
     return { exam: { id: e.id, title: e.title, durationMin: e.duration_min, items: e.items, variants: e.variants.map((v) => v.code), blueprint: e.blueprint,
       mine: e.created_by === user.id, canEdit, isSystem: authorRow?.role === 'admin' || Boolean(e.official), visibility: e.visibility, dept: e.dept, category: examCategory(e.category, e.title, e.duration_min), categorySet: Boolean(cleanCategory(e.category)),
       version: e.version ?? 1, official: Boolean(e.official), locked: examLocked(e), lockReason: lockReason(e), supersededBy: e.superseded_by ?? null,
-      meta: examMetaView(e), stats: examStats(e), canEditMeta: canEdit, document: documentInfo(e.document_id),
+      meta: examMetaView(e), stats: examStats(e), canEditMeta: canEdit, document: e.document_id && (user.role === 'admin' || db.get('SELECT id FROM documents WHERE id = ? AND school_id = ? AND uploaded_by = ?', e.document_id, user.school_id, user.id)) ? documentInfo(e.document_id) : null,
       versions: db.all('SELECT id, version, created_at, superseded_by FROM exams WHERE school_id = ? AND (id = ? OR root_id = ?) ORDER BY version', e.school_id, e.root_id ?? e.id, e.root_id ?? e.id)
         .map((v) => ({ id: v.id, version: v.version ?? 1, createdAt: v.created_at, current: !v.superseded_by, assigned: db.get('SELECT COUNT(*) n FROM assignments WHERE exam_id = ?', v.id).n })),
       author: authorRow?.display_name,
@@ -640,7 +690,7 @@ export function registerExamAndOmrRoutes(ctx) {
   // ---- sửa đáp án của đề đã giao + chấm lại ----
   route('POST', '/api/exams/:id/fix-answer', STAFF, ({ user, params, body, ip }) => {
     const e = db.get('SELECT * FROM exams WHERE id = ?', params.id);
-    if (!e || e.school_id !== user.school_id) fail(404, 'Không tìm thấy đề.');
+    if (!e || e.school_id !== user.school_id || e.trashed_at) fail(404, 'Không tìm thấy đề.');
     const target = `exam:${e.id}`;
     if (user.role !== 'admin' && e.created_by !== user.id) deny(user, 'exam_answer_fix', target, 'Chỉ tác giả đề hoặc quản trị nội dung mới sửa đáp án đề đã giao.', ip);
     const qid = Number(body.qid);

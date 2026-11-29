@@ -30,6 +30,7 @@ import {
   useRoute,
 } from '../../ui/kit';
 import { WordExamComposer } from '../../ui/examBuilder/WordExamComposer';
+import { useServerDraft } from '../../ui/examBuilder/useServerDraft';
 import { ExamPrintModal } from '../../ui/ExamPrintModal';
 import { AssignExamDrawer } from '../../ui/AssignExamDrawer';
 import { ExamBuilderInspectorBank } from '../../ui/examBuilder/ExamBuilderInspectorBank';
@@ -110,6 +111,12 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
   const [templateName, setTemplateName] = useState('');
   const [templateShared, setTemplateShared] = useState(false);
 
+  const draftKey = /^\d+$/.test(query.get('examId') ?? '') ? 'bank-' + query.get('examId') : 'bank';
+  const draft = useServerDraft(draftKey, { title, bp, variants, gen, editingExamId }, source === 'bank' && !!gen?.items?.length && !busy);
+  const restoreDraft = () => draft.restore(d => {
+    setTitle(d.title); setBp(d.bp); setVariants(d.variants); setGen(d.gen); setEditingExamId(d.editingExamId);
+    setSource('bank'); setSelectedIdx(0);
+  });
   const questionRefs = useRef<Record<number, HTMLElement | null>>({});
 
   const applyItemsChange = (nextItems: any[], nextQuestions?: Record<number, any>) => {
@@ -485,6 +492,7 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
       };
       if (editingExamId) {
         const r = await put<{ id: number; newVersion?: boolean; version?: number; reason?: string }>(`/api/exams/${editingExamId}`, payload);
+        await draft.clear();
         if (r.newVersion) {
           // Đề đã dùng: máy chủ giữ bản cũ cho lớp đã làm / phiếu đã in, lưu chỉnh sửa thành phiên bản mới
           setEditingExamId(r.id);
@@ -494,6 +502,7 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
         return r.id;
       } else {
         const r = await post<{ id: number }>('/api/exams', payload);
+        await draft.clear();
         setEditingExamId(r.id);
         toast('Đã lưu đề thi mới vào Kho đề!');
         return r.id;
@@ -669,6 +678,7 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
           <h1>{source === 'word' ? 'Tải đề Word' : 'Soạn đề'}</h1>
         </div>
       </header>
+      {source === null && draft.recovered && <div className="row wrap card"><span>Có bản nháp xưởng A4.</span><button className="btn sm" onClick={restoreDraft}>Khôi phục</button><button className="btn sm ghost" onClick={() => void draft.clear()}>Bỏ bản nháp</button></div>}
       {source === 'word' ? <WordExamComposer classId={defaultClassId} /> : (
         <div className="composer-source-grid">
           <button type="button" className="card composer-source" onClick={() => setSource('bank')}>
@@ -688,6 +698,9 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
 
   return (
     <div className="exam-builder-studio stack" style={{ gap: 14 }}>
+      <div className="row wrap no-print" role="status"><span className="small muted">{draft.status}</span>
+        {draft.recovered && <><button className="btn sm" disabled={busy} onClick={restoreDraft}>Khôi phục bản nháp</button><button className="btn sm ghost" onClick={() => void draft.clear()}>Bỏ bản nháp</button></>}
+      </div>
       {lockInfo && (
         <div className="no-print su-card" role="status" style={{ background: 'var(--warn-soft)', borderColor: 'transparent', fontSize: 13 }}>
           <b>Đề này {lockInfo.reason} (phiên bản v{lockInfo.version}).</b> Khi lưu, app giữ nguyên bản cũ cho lớp đã làm và phiếu đã in,
