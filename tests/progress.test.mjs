@@ -110,6 +110,8 @@ let app;
 before(async () => {
   app = createApp({ dbFile: ':memory:', clock: () => clock, aiImpl: { enabled: false } });
   seedSample(app);
+  // Progress totals here describe released historical work, not embargoed exams.
+  app.db.run('UPDATE assignments SET close_at=?', clock - 1000);
   server = http.createServer(app.handle);
   await new Promise((r) => server.listen(0, r));
   url = `http://127.0.0.1:${server.address().port}`;

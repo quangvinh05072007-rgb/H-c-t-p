@@ -23,10 +23,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-          # npm lockfile is not committed; do not enable setup-node npm cache.
+          cache: npm
 
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: TypeScript typecheck & lint
         run: npm run typecheck
@@ -37,6 +37,7 @@ jobs:
       - name: Run core security, math, grading & reliability tests
         run: |
           node --test \
+            tests/audit-regressions.test.mjs \
             tests/security-hardening.test.mjs \
             tests/breakthrough-core.test.mjs \
             tests/grading.test.mjs \

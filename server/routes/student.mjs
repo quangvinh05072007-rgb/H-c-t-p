@@ -508,6 +508,7 @@ export function registerStudentRoutes(ctx) {
     if (!exam) fail(404, 'Không tìm thấy đề thi.');
     const items = exam.items && exam.items.length ? exam.items : [];
     if (!items.length) fail(400, 'Đề thi chưa có câu hỏi.');
+    assertPracticeUnlocked(user, items);
     const open = db.get("SELECT * FROM attempts WHERE student_id = ? AND exam_id = ? AND kind = 'practice' AND status = 'in_progress' AND COALESCE(mode, 'practice') = ? ORDER BY id DESC LIMIT 1", user.id, exam.id, mode === 'timed' ? 'timed' : 'practice');
     if (open) {
       const cur = finalizeIfExpired(open);
@@ -847,7 +848,7 @@ export function registerStudentRoutes(ctx) {
 
     const category = classifyAttempt(att);
     const pdfAccess = evaluateAttemptPdfAccess(att, user, vis, { loadQuestions: false });
-    const canRetake = att.kind === 'practice' || (att.kind === 'assignment' && vis.answersVisible);
+    const canRetake = !hasLockedPracticeQuestions(user, att.layout) && (att.kind === 'practice' || (att.kind === 'assignment' && vis.answersVisible));
     const canAppeal = Boolean(
       att.kind === 'assignment' &&
       vis.answersVisible &&
@@ -894,6 +895,7 @@ export function registerStudentRoutes(ctx) {
     if (old.kind === 'assignment' && (old.status === 'in_progress' || !visibilityFor(old).answersVisible)) {
       fail(403, 'Chưa thể làm lại khi bài kiểm tra chưa công bố đáp án.');
     }
+    assertPracticeUnlocked(user, old.layout);
     const t = now();
     const rawItems = Array.isArray(old.layout) ? old.layout : (old.layout?.items || []);
     if (!rawItems.length) fail(400, 'Bài thi không có câu hỏi để làm lại.');
@@ -1616,7 +1618,38 @@ export function registerStudentRoutes(ctx) {
     };
   }
 
-  function handleInstantCheck({ user, body }) {
+  function hasLockedPracticeQuestions(user, items) {
+    const locked = lockedAnswerData(user.id).questionIds;
+    return (items ?? []).some(it => locked.has(Number(it.qid)));
+  }
+  function assertPracticeUnlocked(user, items) {
+    if (hasLockedPracticeQuestions(user, items)) fail(403, 'Câu hỏi đang thuộc bài kiểm tra chưa công bố đáp án. Hãy luyện câu khác.');
+  }
+
+  function handleInstantCheck(request) {
+    const { user, body } = request;
+    const qid = posInt(body.qid ?? body.questionId);
+    const genId = body.genId ? String(body.genId) : null;
+    if (genId) {
+      if (!getGeneratedQuestion(genId, user.id)) fail(404, 'Biến thể câu hỏi đã hết hạn.');
+    } else {
+      assertPracticeUnlocked(user, [{ qid }]);
+      const q = qid && db.get("SELECT id FROM questions WHERE id = ? AND school_id = ? AND status = 'approved' AND (scope IS NULL OR scope != 'private')", qid, user.school_id);
+      if (!q) fail(404, 'Không tìm thấy câu hỏi.');
+    }
+    const key = genId ? `generated:${genId}` : `bank:${qid}`;
+    const day = dayKey(now());
+    return db.tx(() => {
+      const prior = db.get('SELECT result_json FROM instant_checks WHERE student_id = ? AND question_key = ? AND day = ?', user.id, key, day);
+      if (prior) return prior.result;
+      const result = gradeInstantQuestion(request);
+      db.run('INSERT INTO instant_checks(student_id, question_key, day, result_json) VALUES (?,?,?,?)', user.id, key, day, JSON.stringify(result));
+      db.run('DELETE FROM instant_checks WHERE day < ?', dayKey(now() - 7 * 86400000));
+      return result;
+    });
+  }
+
+  function gradeInstantQuestion({ user, body }) {
     const resp = body.response;
     const seconds = Math.max(1, Math.round(Number(body.seconds) || 15));
     const genId = body.genId ? String(body.genId) : null;
@@ -1636,23 +1669,21 @@ export function registerStudentRoutes(ctx) {
       const d = diagnoseItem(genQ, resp, seconds);
       const t = now();
 
-      db.tx(() => {
-        db.run(
-          'INSERT INTO evidence (school_id, student_id, qid, topic, form, level, score, correct, error_type, attempt_id, at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-          user.school_id,
-          user.id,
-          0,
-          genQ.topic,
-          genQ.form ?? null,
-          genQ.level,
-          g.points / g.max,
-          g.correct ? 1 : 0,
-          d?.errors?.[0]?.type ?? (d?.kind === 'blank' ? 'blank' : null),
-          null,
-          t,
-        );
-        bumpActivity(user.id, 1, g.correct ? 1 : 0, g.correct ? 18 : 4);
-      });
+      db.run(
+        'INSERT INTO evidence (school_id, student_id, qid, topic, form, level, score, correct, error_type, attempt_id, at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+        user.school_id,
+        user.id,
+        0,
+        genQ.topic,
+        genQ.form ?? null,
+        genQ.level,
+        g.points / g.max,
+        g.correct ? 1 : 0,
+        d?.errors?.[0]?.type ?? (d?.kind === 'blank' ? 'blank' : null),
+        null,
+        t,
+      );
+      bumpActivity(user.id, 1, g.correct ? 1 : 0, g.correct ? 18 : 4);
 
       const freshUser = db.get('SELECT xp, streak, last_active_day FROM users WHERE id = ?', user.id);
       const today = db.get('SELECT questions, correct FROM activity WHERE student_id = ? AND day = ?', user.id, dayKey(t)) ?? { questions: 0, correct: 0 };
@@ -1685,11 +1716,8 @@ export function registerStudentRoutes(ctx) {
     if (!row) fail(404, 'Không tìm thấy câu hỏi.');
     const q = toQuestion(row);
 
-    const { g, d } = db.tx(() => {
-      const res = recordEvidence({ id: null, school_id: user.school_id, student_id: user.id }, q, resp, seconds);
-      bumpActivity(user.id, 1, res.g.correct ? 1 : 0, res.g.correct ? 15 : 3);
-      return res;
-    });
+    const { g, d } = recordEvidence({ id: null, school_id: user.school_id, student_id: user.id }, q, resp, seconds);
+    bumpActivity(user.id, 1, g.correct ? 1 : 0, g.correct ? 15 : 3);
 
     const freshUser = db.get('SELECT xp, streak, last_active_day FROM users WHERE id = ?', user.id);
     const today = db.get('SELECT questions, correct FROM activity WHERE student_id = ? AND day = ?', user.id, dayKey(now())) ?? { questions: 0, correct: 0 };
@@ -1730,6 +1758,7 @@ export function registerStudentRoutes(ctx) {
     const qid = Number(body.qid);
     const it = att.layout.find((x) => x.qid === qid);
     if (!it) fail(400, 'Câu không thuộc bài này.');
+    assertPracticeUnlocked(user, [{ qid }]);
     const q = attemptQuestions(att)[qid];
     let checked = att.checked ?? {};
     if (!checked[qid]) {
