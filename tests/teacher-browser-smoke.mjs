@@ -132,6 +132,8 @@ try {
   const croppedImage = await cropQuestion.locator('img').first().getAttribute('src');
   assert.ok(croppedImage && croppedImage !== previousImage);
   assert.equal((await context.request.get(base + croppedImage)).status(), 200);
+  const cropSize = app.db.get('SELECT cx, cy FROM images WHERE id = ?', Number(croppedImage.split('/').at(-1)));
+  assert.ok(cropSize.cx / cropSize.cy > 4, 'the Word layout retains the wide crop proportions');
   await cropQuestion.getByRole('button', { name: 'Mở trang gốc và cắt lại' }).click();
   await selectRegion(36, 7);
   await sourcePage.getByRole('button', { name: 'Tạo câu mới từ vùng chọn' }).click();
