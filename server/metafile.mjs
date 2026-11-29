@@ -1,21 +1,21 @@
-// Chuyển đổi hình/công thức xem trước dạng WMF/EMF trong file Word (.docx) sang PNG an toàn.
-import { convertMetafile } from 'emf-converter';
 import { MAX_IMAGE_BYTES, sniffImage } from '../shared/docx.mjs';
 
-/**
- * Chuyển buffer WMF/EMF sang PNG (Uint8Array). Trả về null nếu không chuyển được
- * để bộ đọc Word giữ nguyên dấu [hình] / [công thức MathType chưa đọc được].
- * @param {Uint8Array | Buffer} bytes
- * @returns {Promise<Uint8Array | null>}
- */
+/** Convert Office previews to passive PNG; never execute embedded OLE objects. */
 export async function convertOfficePreview(bytes) {
-  if (!bytes || !bytes.length || bytes.length > MAX_IMAGE_BYTES) return null;
+  if (!bytes?.length || bytes.length > MAX_IMAGE_BYTES) return null;
   try {
-    const converted = await convertMetafile(bytes, { format: 'png' });
-    if (!converted?.data?.length || converted.data.length > MAX_IMAGE_BYTES) return null;
-    if (sniffImage(converted.data) !== 'image/png') return null;
-    return converted.data;
+    return await renderPreview(bytes);
   } catch {
     return null;
   }
+}
+
+async function renderPreview(bytes) {
+  const { convertMetafile, getMetafileInfo } = await import('emf-converter');
+  const info = await getMetafileInfo(bytes);
+  if (!info || info.width <= 0 || info.height <= 0 || info.width * info.height > 16_000_000) return null;
+  const result = await convertMetafile(bytes, { format: 'png', maxWidth: 1800, maxHeight: 1800,
+    dpiScale: 1, timeoutMs: 1500 });
+  const data = result?.data;
+  return data?.length <= MAX_IMAGE_BYTES && sniffImage(data) === 'image/png' ? data : null;
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { importProblems, hasUnresolvedImportMarkers } from '../shared/importQuality.mjs';
+import { importProblems } from '../shared/importQuality.mjs';
 import { convertOfficePreview } from '../server/metafile.mjs';
 import { importFile } from '../server/importers.mjs';
 import { makeScanFixture } from './helpers/scanFixture.mjs';
@@ -12,37 +12,37 @@ test('importProblems flags missing fields, unresolved markers, and unreviewed so
     options: ['2x', 'x', '2', '1'],
     answer: 0,
     topic: 'T11.DAOHAM',
+    level: 1,
   };
   assert.deepEqual(importProblems(valid), []);
 
-  assert.ok(importProblems({ ...valid, stem: '   ' }).includes('Thiếu đề bài'));
+  assert.ok(importProblems({ ...valid, stem: '   ' }).includes('Thiếu nội dung'));
   assert.ok(importProblems({ ...valid, topic: null }).includes('Thiếu chuyên đề'));
-  assert.ok(importProblems({ ...valid, options: ['a', '', 'c', 'd'] }).includes('Thiếu phương án A–D'));
+  assert.ok(importProblems({ ...valid, options: ['a', '', 'c', 'd'] }).includes('Thiếu phương án'));
   assert.ok(importProblems({ ...valid, answer: null }).includes('Thiếu đáp án'));
 
-  const tfBad = { type: 'tf', stem: 'Cho hàm số', options: ['a', 'b', 'c', 'd'], answer: [true, false, null, true], topic: 'T12.HAMSO' };
-  assert.ok(importProblems(tfBad).includes('Thiếu đáp án Đ/S'));
+  const tfBad = { type: 'tf', stem: 'Cho hàm số', options: ['a', 'b', 'c', 'd'], answer: [true, false, null, true], topic: 'T12.HAMSO', level: 1 };
+  assert.ok(importProblems(tfBad).includes('Thiếu đáp án'));
   assert.deepEqual(importProblems({ ...tfBad, answer: [true, false, true, false] }), []);
 
-  const shortBad = { type: 'short', stem: 'Tính 1+1', answer: '', topic: 'T10.MENHDE' };
+  const shortBad = { type: 'short', stem: 'Tính 1+1', answer: '', topic: 'T10.MENHDE', level: 1 };
   assert.ok(importProblems(shortBad).includes('Thiếu đáp án'));
   assert.deepEqual(importProblems({ ...shortBad, answer: '2' }), []);
 
   const withMarkers = { ...valid, stem: 'Xem [hình] và [công thức MathType chưa đọc được]' };
-  assert.deepEqual(hasUnresolvedImportMarkers(withMarkers), { image: true, mathType: true });
-  assert.ok(importProblems(withMarkers).includes('Còn [hình] chưa thay'));
-  assert.ok(importProblems(withMarkers).includes('Còn công thức MathType lỗi'));
+  assert.ok(importProblems(withMarkers).includes('Còn hình chưa nhập được'));
+  assert.ok(importProblems(withMarkers).includes('Còn công thức chưa đọc được'));
 
   const ocrUnreviewed = { ...valid, ocrText: 'Câu 1...' };
-  assert.ok(importProblems(ocrUnreviewed).includes('Chưa đối chiếu bản gốc'));
+  assert.ok(importProblems(ocrUnreviewed).includes('Cần đối chiếu ảnh gốc'));
   assert.deepEqual(importProblems({ ...ocrUnreviewed, sourceReviewed: true }), []);
 
   const visualMathUnreviewed = { ...valid, visualMath: true };
-  assert.ok(importProblems(visualMathUnreviewed).includes('Chưa đối chiếu bản gốc'));
+  assert.ok(importProblems(visualMathUnreviewed).includes('Cần đối chiếu ảnh gốc'));
   assert.deepEqual(importProblems({ ...visualMathUnreviewed, sourceReviewed: true }), []);
 
   const conflictUnreviewed = { ...valid, answerConflict: [{ label: 'A' }, { label: 'B' }] };
-  assert.ok(importProblems(conflictUnreviewed).includes('Chưa xác nhận đáp án mâu thuẫn'));
+  assert.ok(importProblems(conflictUnreviewed).includes('Đáp án mâu thuẫn cần xác nhận'));
   assert.deepEqual(importProblems({ ...conflictUnreviewed, answerReviewed: true }), []);
 });
 

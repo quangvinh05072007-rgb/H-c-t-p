@@ -53,6 +53,8 @@ jobs:
             tests/exam-storage.test.mjs \
             tests/security-rbac.test.mjs \
             tests/classroom-modules.test.mjs \
+            tests/import-upgrade.test.mjs \
+            tests/import-quality.test.mjs \
             tests/import.test.mjs \
             tests/import-jobs.test.mjs \
             tests/omr-api.test.mjs \

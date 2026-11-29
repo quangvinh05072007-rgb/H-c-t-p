@@ -206,14 +206,17 @@ export function App() {
     };
   }, []);
 
+  const authRevision = useRef(0);
   const refreshUser = useCallback(() => {
-    get('/api/me')
-      .then((r) => setUser(r.user))
-      .catch(() => setUser(null));
+    const revision = ++authRevision.current;
+    get('/api/me').then(
+      (r) => { if (revision === authRevision.current) setUser(r.user); },
+      () => { if (revision === authRevision.current) setUser(null); },
+    );
   }, []);
 
   useEffect(() => {
-    setUnauthorizedHandler(() => setUser(null));
+    setUnauthorizedHandler(() => { authRevision.current++; setUser(null); });
     get('/api/meta').then(setMeta).catch((e) => setBootError(e.message));
     refreshUser();
   }, [refreshUser]);
@@ -232,8 +235,9 @@ export function App() {
           meta={meta}
           theme={theme}
           onToggleTheme={toggleTheme}
-          onLogin={(u: User) => { setUser(u); go('/'); }}
+          onLogin={(u: User) => { authRevision.current++; setUser(u); go('/'); }}
         />
+        <InstallApp />
       </Suspense>
     );
   }
@@ -241,6 +245,7 @@ export function App() {
   const logout = async () => {
     setAccountOpen(false);
     await post('/api/logout').catch(() => {});
+    authRevision.current++;
     setSessionToken(null);
     setUser(null);
     go('/');

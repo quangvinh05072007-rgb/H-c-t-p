@@ -51,3 +51,25 @@ test('API caller explains a plain-text 403 and requests JSON with the applicatio
     await assert.rejects(api('POST', '/api/register', {}), (err: unknown) => err instanceof ApiError && err.status === 403 && /cổng truy cập chặn/.test(err.message));
   } finally { globalThis.fetch = originalFetch; }
 });
+
+test('a delayed 401 cannot clear a session established after the request began', async () => {
+  const { api, ApiError, getSessionToken, setSessionToken, setUnauthorizedHandler } = await import('../api');
+  const originalFetch = globalThis.fetch;
+  let respond!: (response: Response) => void;
+  let unauthorizedCalls = 0;
+  globalThis.fetch = () => new Promise<Response>(resolve => { respond = resolve; });
+  setUnauthorizedHandler(() => { unauthorizedCalls++; });
+  try {
+    setSessionToken(null);
+    const pending = api('GET', '/api/me');
+    setSessionToken('new-test-session');
+    respond(Response.json({ error: 'Phiên đăng nhập đã hết.' }, { status: 401 }));
+    await assert.rejects(pending, (error: unknown) => error instanceof ApiError && error.status === 401);
+    assert.equal(getSessionToken(), 'new-test-session');
+    assert.equal(unauthorizedCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+    setSessionToken(null);
+    setUnauthorizedHandler(() => {});
+  }
+});

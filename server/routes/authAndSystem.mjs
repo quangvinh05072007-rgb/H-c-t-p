@@ -48,7 +48,7 @@ export function registerAuthAndSystemRoutes(ctx) {
     }
   });
 
-  // ---- đăng ký tài khoản (Học sinh hoặc Giáo viên; tuyệt đối không tự đăng ký Quản trị) ----
+  // ---- Học sinh và Giáo viên tự đăng ký dùng ngay; không tự đăng ký Quản trị ----
   route('POST', '/api/register', null, async ({ req, body, ip, setCookie }) => {
     const regKey = `reg|${ip ?? 'local'}`;
     if (regLimiter.blocked(regKey, now())) fail(429, 'Thao tác đăng ký quá nhanh. Đợi một lát rồi thử lại.');
@@ -182,6 +182,7 @@ export function registerAuthAndSystemRoutes(ctx) {
     officialBlueprint: OFFICIAL_BLUEPRINT,
     mathVerifyAvailable: isMathVerifyAvailable(),
     omrAvailable: isOmrAvailable(),
+    teacherRegistrationRequiresInvite: false,
     coreEngines: {
       computeEngine: true,
       miniSearch: true,
@@ -231,7 +232,7 @@ export function registerAuthAndSystemRoutes(ctx) {
 
   // ---- tài khoản mẫu (3 vai trò: Quản trị nội dung, Giáo viên, Học sinh) ----
   route('GET', '/api/demo', null, () => {
-    const isSample = !!db.get("SELECT id FROM users WHERE username = 'hs.an.nm' AND school_id IN (SELECT id FROM schools WHERE sample = 1)");
+    const isSample = process.env.NODE_ENV !== 'production' && process.env.SMARTEXAM_DEMO === 'true' && !!db.get("SELECT id FROM users WHERE username = 'hs.an.nm' AND school_id IN (SELECT id FROM schools WHERE sample = 1)");
     return {
       sample: isSample,
       accounts: isSample

@@ -19,9 +19,10 @@ Sao chép `.env.example` và thiết lập các biến sau trước khi vận h�
 | Biến môi trường | Ý nghĩa | Giá trị khuyến nghị Production |
 |---|---|---|
 | `PORT` | Cổng lắng nghe của máy chủ HTTP | `4700` (mặc định Windows) hoặc cổng reverse proxy |
-| `TEACHER_INVITE_CODE` | Mã mời bí mật để cho phép đăng ký tài khoản Giáo viên mới | Chuỗi ngẫu nhiên mạnh ≥ 16 ký tự (hoặc để trống để tắt hẳn tự đăng ký Giáo viên) |
 | `ADMIN_PASSWORD` | Mật khẩu khởi tạo/đặt lại tài khoản `admin` (khi seed ban đầu) | Chuỗi mật khẩu mạnh ≥ 12 ký tự |
 | `VITE_ENABLE_DEMO` | Hiện nút đăng nhập nhanh tài khoản mẫu | **Để trống hoặc `false` trên production** |
+
+Giáo viên tự đăng ký và sử dụng ngay, không cần mã mời (từ 29/11/2026). Mật khẩu giáo viên tối thiểu 8 ký tự; không mở tự đăng ký Quản trị.
 
 > **Lưu ý:** Không có bất kỳ biến API Key AI nào — SmartExam chạy hoàn toàn nội bộ.
 
@@ -41,7 +42,7 @@ Sao chép `.env.example` và thiết lập các biến sau trước khi vận h�
 ```bash
 npm install
 npm run build
-TEACHER_INVITE_CODE="ma-moi-bi-mat-cua-truong" PORT=4700 npm start
+PORT=4700 npm start
 ```
 Khuyến nghị đặt sau **Nginx** hoặc **Caddy** có chứng chỉ HTTPS (Let's Encrypt) để bảo vệ phiên đăng nhập và kích hoạt cài đặt PWA cho học sinh.
 
