@@ -8,7 +8,6 @@ import {
   Compass,
   Database,
   FolderOpen,
-  FileUp,
   GraduationCap,
   History,
   Home,
@@ -313,8 +312,6 @@ export function App() {
           { path: '/', label: 'Trang chủ', icon: Home, active: isHomeActive },
           { path: '/lop-hoc', label: 'Lớp học', icon: GraduationCap, active: isTeacherClassesActive },
           { path: '/thu-vien', label: 'Kho đề', icon: FolderOpen, active: isTeacherExamsActive },
-          { path: '/tai-de', label: 'Tải đề của tôi', icon: FileUp, active: path === '/tai-de' },
-          { path: '/tao-de', label: 'Tạo đề từ SmartExam', icon: Database, active: path === '/tao-de' },
         ];
 
   const utilitySubItems: SubItem[] = [
@@ -464,11 +461,7 @@ export function App() {
 
             {/* Ultra-clean single-row Sidebar Footer: Account Trigger only */}
             <div className="sidebar-footer-group">
-              {user.role === 'teacher' && !sidebarCollapsed && (
-                <div style={{ padding: '0 4px 6px' }}>
-                  <TeacherNotifications variant="cockpit" />
-                </div>
-              )}
+              {user.role === 'teacher' && <TeacherNotifications variant="sidebar" collapsed={sidebarCollapsed} />}
               <div className="nav-item-group">
                 <button
                   type="button"
@@ -538,6 +531,7 @@ export function App() {
                 <span>SmartExam</span>
               </a>
               <div className="row" style={{ gap: 6 }}>
+                {user.role === 'teacher' && <TeacherNotifications variant="cockpit" />}
                 <button
                   type="button"
                   className="se-icon-btn"
