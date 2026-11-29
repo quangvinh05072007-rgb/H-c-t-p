@@ -70,14 +70,20 @@ export function ExamBuilderInspectorConfig({
   onApplySavedBlueprint,
   onDeleteBlueprint,
 }: ExamBuilderInspectorConfigProps) {
+  const total = Object.values(bp.counts).reduce((sum, count) => sum + count, 0);
+  const validCounts = total > 0 && (['mcq', 'tf', 'short'] as const).every((type, i) => Number.isInteger(bp.counts[type] ?? 0) && (bp.counts[type] ?? 0) >= 0 && (bp.counts[type] ?? 0) <= [60, 20, 20][i]);
+  const levelTotal = [1, 2, 3].reduce((sum, lv) => sum + (bp.levels[lv] ?? 0), 0);
+  const validLevels = levelTotal === 100 && [1, 2, 3].every(lv => Number.isFinite(bp.levels[lv] ?? 0) && (bp.levels[lv] ?? 0) >= 0 && (bp.levels[lv] ?? 0) <= 100);
+  const valid = validCounts && validLevels && Number.isInteger(bp.durationMin) && bp.durationMin >= 5 && bp.durationMin <= 300 && Number.isInteger(variants) && variants >= 1 && variants <= 12;
   return (
     <div className="inspector-body stack" style={{ gap: 14 }}>
       <div className="composer-generate row between wrap">
-        <span>{Object.values(bp.counts).reduce((sum, count) => sum + count, 0)} câu · {bp.durationMin} phút</span>
-        <button type="button" className="btn primary" disabled={busy} onClick={() => onGenerate()}>
+        <span>{total} câu · {bp.durationMin} phút</span>
+        <button type="button" className="btn primary" disabled={busy || !valid} onClick={() => onGenerate()}>
           {busy ? 'Đang sinh đề…' : 'Sinh đề từ cấu trúc này'}
         </button>
       </div>
+      {!valid && <p className="small" role="status" style={{ color: 'var(--warn)' }}>Kiểm tra cấu trúc: ít nhất 1 câu, tổng tỷ lệ mức độ 100%, thời gian 5–300 phút và 1–12 mã đề.</p>}
       <div>
         <h3 style={{ margin: '0 0 8px', fontSize: 13.5, fontWeight: 700 }}>
           Mẫu cấu trúc nhanh
@@ -190,6 +196,13 @@ export function ExamBuilderInspectorConfig({
             </button>
           )}
         </div>
+        <div className="row wrap" aria-label="Chọn nhanh phạm vi lớp">
+          {[10, 11, 12].map(grade => {
+            const codes = meta.topics.filter(t => Number(t.grade) === grade).map(t => t.code);
+            const active = codes.length > 0 && codes.length === bp.topics.length && codes.every(code => bp.topics.includes(code));
+            return <button key={grade} type="button" className={`btn sm ${active ? 'primary' : ''}`} aria-pressed={active} disabled={!codes.length} onClick={() => onChangeBp({ ...bp, topics: codes })}>Lớp {grade}</button>;
+          })}
+        </div>
         <div className="topic-chip-scroll">
           {meta.topics.map((t) => {
             const checked = bp.topics.includes(t.code);
@@ -223,6 +236,7 @@ export function ExamBuilderInspectorConfig({
             className="input sm tabular-nums"
             type="number"
             min={5}
+            max={300}
             value={bp.durationMin}
             onChange={(e) => onChangeBp({ ...bp, durationMin: Number(e.target.value) })}
           />
@@ -255,7 +269,7 @@ export function ExamBuilderInspectorConfig({
           <button
             type="button"
             className="btn sm"
-            disabled={busy || !templateName.trim()}
+            disabled={busy || !valid || !templateName.trim()}
             onClick={onSaveTemplate}
             title="Lưu cấu hình hiện tại thành mẫu"
           >
