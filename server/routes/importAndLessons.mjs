@@ -148,14 +148,26 @@ export function registerImportAndLessonRoutes(ctx) {
     return storeImportedImages(user, res);
   });
 
-  route('POST', '/api/exams/import-word', STAFF, async ({ user, raw, query }) => {
+  async function teacherImport({ user, raw, query }, wordOnly = false) {
     const name = String(query.filename ?? '');
-    if (!/\.docx$/i.test(name) || !raw?.length) fail(400, 'Chọn file Word .docx.');
+    const ext = name.split('.').pop()?.toLowerCase();
+    const mimes = { docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', pdf: 'application/pdf', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', csv: 'text/csv', txt: 'text/plain' };
+    if (!Object.hasOwn(mimes, ext) || (wordOnly && ext !== 'docx') || !raw?.length || raw.length > 25 * 1024 * 1024) fail(400, 'Chọn file hợp lệ, tối đa 25 MB.');
     const result = await importFile(name, raw);
-    if (!result.questions.length) fail(400, 'Không tìm thấy câu hỏi trong file Word.');
+    if (!result.questions.length) fail(400, 'Không tìm thấy câu hỏi trong file.');
     if (result.questions.length > 100) fail(400, 'Mỗi đề hỗ trợ tối đa 100 câu.');
-    const documentId = saveDocument(user, { name: name.split(/[\\/]/).pop().slice(0, 200), mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', data: raw });
+    const documentId = saveDocument(user, { name: name.split(/[\\/]/).pop().slice(0, 200), mime: mimes[ext], data: raw });
     return { ...storeImportedImages(user, result), documentId };
+  }
+  route('POST', '/api/exams/import-word', STAFF, request => teacherImport(request, true));
+  route('POST', '/api/exams/import-file', STAFF, request => teacherImport(request));
+  route('POST', '/api/exams/import-answers', STAFF, async ({ raw, query, body }) => {
+    if (raw?.length > 5 * 1024 * 1024) fail(400, 'Bảng đáp án tối đa 5 MB.');
+    const text = query.filename ? await answerFileToText(String(query.filename), raw) : body?.text;
+    if (typeof text !== 'string' || text.length > 200000) fail(400, 'Bảng đáp án không hợp lệ.');
+    const entries = answerEntriesFromText(text);
+    if (!entries.length || entries.length > 300) fail(400, 'Không đọc được bảng đáp án hoặc quá 300 mục.');
+    return { entries };
   });
 
   route('GET', '/api/images/:id', ['admin', 'teacher', 'student'], ({ user, params }) => {
