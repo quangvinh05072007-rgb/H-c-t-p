@@ -1,12 +1,12 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { hashPassword, verifyPasswordAsync, newToken } from '../security.mjs';
 import { STRANDS, TOPICS, FORMS, LEVELS, SOURCES, SOURCE_HINT, ERROR_TYPES, QUESTION_TYPES } from '../../shared/topics.mjs';
 import { OFFICIAL_BLUEPRINT } from '../../shared/generate.mjs';
 import { isMathVerifyAvailable, verifyMathEquivalence, validateMathExpression } from '../math-verify.mjs';
 import { isOmrAvailable } from '../omr.mjs';
+import { lanAddresses } from '../network.mjs';
 
 function timingSafeTextEqual(a, b) {
   const bufA = Buffer.from(String(a ?? ''), 'utf8');
@@ -212,7 +212,7 @@ export function registerAuthAndSystemRoutes(ctx) {
       docxExport: true,
     },
     lanIps: user && (user.role === 'teacher' || user.role === 'admin')
-      ? Object.values(os.networkInterfaces()).flat().filter((a) => a && a.family === 'IPv4' && !a.internal).map((a) => a.address)
+      ? lanAddresses()
       : [],
     serverNow: now(),
   }));

@@ -339,7 +339,8 @@ export function createApp(config = {}) {
 
   function visibilityFor(att) {
     if (att.kind === 'practice') {
-      const done = att.status !== 'in_progress';
+      const locked = lockedAnswerData(att.student_id).questionIds;
+      const done = att.status !== 'in_progress' && !(att.layout ?? []).some(it => locked.has(Number(it.qid)));
       return { scoreVisible: done, answersVisible: done, policy: 'after_submit', releaseAt: null };
     }
     if (att.status === 'in_progress') {
@@ -369,6 +370,7 @@ export function createApp(config = {}) {
       if (Array.isArray(v)) return v.some((x) => x !== null && x !== undefined);
       return true;
     }).length;
+    const locked = att.kind === 'practice' ? lockedAnswerData(att.student_id).questionIds : new Set();
     const view = {
       id: att.id,
       kind: att.kind,
@@ -382,7 +384,9 @@ export function createApp(config = {}) {
       version: att.version,
       responses: att.responses,
       times: att.times,
-      checked: att.checked,
+      checked: att.kind === 'practice'
+        ? Object.fromEntries(Object.entries(att.checked ?? {}).filter(([qid]) => !locked.has(Number(qid))))
+        : att.checked,
       items,
       answeredCount,
       resultVisible: vis.scoreVisible,
@@ -449,6 +453,26 @@ export function createApp(config = {}) {
         for (const it of layout) {
           if (it?.qid != null) questionIds.add(Number(it.qid));
         }
+      }
+    }
+    // Protect an open assignment even before the student opens the exam room.
+    const classes = studentClassIds(studentId);
+    if (classes.length) {
+      const pending = db.all(`SELECT a.* FROM assignments a
+        WHERE a.class_id IN (${classes.map(() => '?').join(',')}) AND a.open_at <= ? AND a.close_at >= ?
+        AND NOT EXISTS (SELECT 1 FROM attempts t WHERE t.assignment_id = a.id AND t.student_id = ?)`,
+        ...classes, tNow, tNow, studentId);
+      for (const assignment of pending) {
+        if (Array.isArray(assignment.target) && !assignment.target.includes(studentId)) continue;
+        const exam = db.get('SELECT items_json FROM exams WHERE id = ?', assignment.exam_id);
+        for (const it of exam?.items ?? []) questionIds.add(Number(it.qid));
+      }
+    }
+    // A practice attempt opened before the assignment must not bypass its release policy
+    // through results, history, mastery or mistake summaries after it is submitted.
+    if (questionIds.size) {
+      for (const practice of db.all("SELECT id, layout_json FROM attempts WHERE student_id = ? AND kind = 'practice'", studentId)) {
+        if ((practice.layout ?? []).some(it => questionIds.has(Number(it.qid)))) attemptIds.add(practice.id);
       }
     }
     return { attemptIds, questionIds };
@@ -947,8 +971,9 @@ export function createApp(config = {}) {
 
   function originMatchesHost(req) {
     const origin = req.headers.origin;
-    if (!origin || origin === 'null') return true;
-    const hostHeader = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim().toLowerCase();
+    if (!origin) return true; // non-browser API clients
+    if (origin === 'null') return false;
+    const hostHeader = String((config.trustProxy ? req.headers['x-forwarded-host'] : null) || req.headers.host || '').split(',')[0].trim().toLowerCase();
     if (!hostHeader) return true;
     try {
       const parsed = new URL(origin);
@@ -983,7 +1008,7 @@ export function createApp(config = {}) {
       if (!r) fail(404, 'Không có API này.');
       // Chống CSRF: yêu cầu ghi phải là JSON hoặc có header riêng, đồng thời Origin (nếu trình duyệt gửi) phải khớp Host.
       if (req.method !== 'GET') {
-        if (!(req.headers['content-type'] ?? '').includes('application/json') && !req.headers['x-smartexam']) {
+        if (String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase() !== 'application/json' && !req.headers['x-smartexam']) {
           fail(400, 'Yêu cầu không hợp lệ.');
         }
         if (!originMatchesHost(req)) {
@@ -1021,7 +1046,7 @@ export function createApp(config = {}) {
               ? 8 * 1024 * 1024
               : 3 * 1024 * 1024;
         raw = await readBody(req, bodyLimit);
-        if ((req.headers['content-type'] ?? '').includes('application/json') && raw.length) {
+        if (String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase() === 'application/json' && raw.length) {
           try {
             body = JSON.parse(raw.toString('utf8'));
           } catch {

@@ -99,6 +99,15 @@ export function answerEntriesFromText(text) {
  * Nhập một file (Word, PDF có chữ, Excel, CSV, văn bản). Không dùng AI. Trả về { questions, warnings, info, images }.
  */
 export async function importFile(name, buf, options = {}) {
+  try {
+    return await parseImportFile(name, buf, options);
+  } catch (error) {
+    if (error.status || options.signal?.aborted) throw error;
+    throw Object.assign(new Error('Không đọc được file đề. File có thể hỏng hoặc không đúng định dạng; hãy lưu lại rồi tải lên.'), { status: 400, cause: error });
+  }
+}
+
+async function parseImportFile(name, buf, options = {}) {
   const ext = (name.match(/\.([a-z0-9]+)$/i)?.[1] ?? '').toLowerCase();
   const info = { file: name, kind: ext };
   let parsed;

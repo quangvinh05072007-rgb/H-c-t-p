@@ -180,11 +180,12 @@ export function registerQuestionRoutes(ctx) {
     const stem = String(body.stem ?? '').trim();
     if (!stem) return { duplicates: [] };
     const currentId = body.currentId ? Number(body.currentId) : null;
-    const duplicates = getQuestionIndex(user.school_id).findDuplicates(stem, {
-      threshold: typeof body.threshold === 'number' ? body.threshold : 0.65,
-      limit: typeof body.limit === 'number' ? body.limit : 5,
-      excludeId: currentId,
-    });
+    // Filter before ranking: private questions must never enter another teacher's results.
+    const visible = db.all(`SELECT * FROM questions WHERE school_id = ? AND status != 'archived'`, user.school_id)
+      .filter(q => canSeeQuestion(user, q)).map(toQuestion);
+    const threshold = Number.isFinite(body.threshold) ? Math.min(1, Math.max(0.5, body.threshold)) : 0.65;
+    const limit = Number.isFinite(body.limit) ? Math.min(20, Math.max(1, Math.floor(body.limit))) : 5;
+    const duplicates = findDuplicates(stem, visible.filter(q => q.id !== currentId), { threshold, limit });
     return { duplicates };
   });
 

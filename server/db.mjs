@@ -232,6 +232,11 @@ const ADDED_COLUMNS = [
 ];
 
 export function migrate(db) {
+  db.exec(`CREATE TABLE IF NOT EXISTS instant_checks (
+    student_id INTEGER NOT NULL REFERENCES users(id), question_key TEXT NOT NULL,
+    day TEXT NOT NULL, result_json TEXT NOT NULL,
+    PRIMARY KEY (student_id, question_key, day)
+  );`);
   const added = new Set();
   for (const [table, col, def] of ADDED_COLUMNS) {
     const has = db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col);
