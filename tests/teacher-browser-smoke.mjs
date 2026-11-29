@@ -120,15 +120,27 @@ try {
   const previousImage = await cropQuestion.locator('img').first().getAttribute('src');
   await cropQuestion.getByRole('button', { name: 'Mở trang gốc và cắt lại' }).click();
   const sourcePage = cropQuestion.getByRole('region', { name: 'Trang PDF gốc' });
-  await sourcePage.getByLabel('Trái (%)').fill('3');
-  await sourcePage.getByLabel('Trên (%)').fill('16');
-  await sourcePage.getByLabel('Rộng (%)').fill('92');
-  await sourcePage.getByLabel('Cao (%)').fill('27');
+  async function selectRegion(top, height) {
+    await sourcePage.getByLabel('Trái (%)').fill('3');
+    await sourcePage.getByLabel('Trên (%)').fill(String(top));
+    await sourcePage.getByLabel('Rộng (%)').fill('92');
+    await sourcePage.getByLabel('Cao (%)').fill(String(height));
+  }
+  await selectRegion(16, 27);
   await sourcePage.getByRole('button', { name: 'Thay ảnh câu bằng vùng chọn' }).click();
   await sourcePage.waitFor({ state: 'hidden' });
   const croppedImage = await cropQuestion.locator('img').first().getAttribute('src');
   assert.ok(croppedImage && croppedImage !== previousImage);
   assert.equal((await context.request.get(base + croppedImage)).status(), 200);
+  await cropQuestion.getByRole('button', { name: 'Mở trang gốc và cắt lại' }).click();
+  await selectRegion(36, 7);
+  await sourcePage.getByRole('button', { name: 'Tạo câu mới từ vùng chọn' }).click();
+  await page.getByText('3 câu đã tách', { exact: true }).waitFor();
+  page.once('dialog', dialog => dialog.accept());
+  await cropQuestion.getByRole('button', { name: 'Gộp nội dung câu tiếp theo' }).click();
+  await page.getByText('2 câu đã tách', { exact: true }).waitFor();
+  await cropQuestion.getByRole('button', { name: 'Thu gọn', exact: true }).click();
+  assert.equal(await cropQuestion.locator('img').count(), 2);
   for (const check of await page.getByRole('checkbox', { name: /Tôi đã đối chiếu công thức/ }).all()) await check.check();
   await page.getByRole('button', { name: 'Chọn tất cả câu', exact: true }).click();
   await page.getByRole('combobox', { name: 'Chuyên đề hàng loạt' }).selectOption('T10.MENHDE');
