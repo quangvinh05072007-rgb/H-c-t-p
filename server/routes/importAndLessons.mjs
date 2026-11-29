@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
 import JSZip from 'jszip';
 import { ImportJobs } from '../import-jobs.mjs';
-import { importFile, importText, answerFileToText, answerEntriesFromText, tagDrafts } from '../importers.mjs';
+import { runImportFile } from '../import-runner.mjs';
+import { importProblems } from '../../shared/importQuality.mjs';
+import { importText, answerFileToText, answerEntriesFromText, tagDrafts } from '../importers.mjs';
 import { applyAnswerEntries } from '../../shared/parse.mjs';
 import { imageOptions, makeVariants } from '../../shared/generate.mjs';
 import { sniffImage, readDocx, assertSafeZip } from '../../shared/docx.mjs';
@@ -116,8 +118,14 @@ export function registerImportAndLessonRoutes(ctx) {
 
   const importJobs = new ImportJobs(db, async (job, options) => {
     const owner = db.get('SELECT * FROM users WHERE id=? AND school_id=? AND active=1', job.owner_id, job.school_id);
-    if (!owner || owner.role !== 'admin') fail(403, 'Tài khoản tạo tác vụ không còn quyền nhập đề.');
-    const result = await (config.importRunner ?? importFile)(job.name, Buffer.from(job.input), options);
+    const teacherJob = job.meta?.kind === 'teacher';
+    if (!owner || (owner.role !== 'admin' && !(teacherJob && owner.role === 'teacher'))) fail(403, 'Tài khoản tạo tác vụ không còn quyền nhập đề.');
+    const result = await (config.importRunner ?? runImportFile)(job.name, Buffer.from(job.input), { ...options, scanOcr: Boolean(job.meta?.scanOcr) });
+    options.signal.throwIfAborted();
+    if (teacherJob) {
+      if (!result.questions?.length || result.questions.length > 100) fail(400, 'Mỗi đề cần từ 1 đến 100 câu.');
+      result.documentId = saveDocument(owner, { name: job.name.split(/[\\/]/).pop().slice(0, 200), mime: mimeFor(job.name), data: Buffer.from(job.input) });
+    }
     options.signal.throwIfAborted();
     audit(owner, 'import_parse', `${job.name}: ${result.questions.length} câu (tác vụ #${job.id})`);
     return storeImportedImages(owner, result);
@@ -131,7 +139,37 @@ export function registerImportAndLessonRoutes(ctx) {
   ctx.lessonObjectives = lessonObjectives;
   ctx.importJobs = importJobs;
 
-  route('POST', '/api/import/jobs', ADMIN, ({ user, raw, query }) => { if (!query.filename) fail(400, 'Thiếu tên file.'); return { id: importJobs.add(user, query.filename, raw) }; });
+  function mimeFor(name) {
+    const types = ({ docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', pdf: 'application/pdf', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', csv: 'text/csv', txt: 'text/plain' });
+    const ext = String(name).split('.').pop().toLowerCase();
+    return Object.hasOwn(types, ext) ? types[ext] : null;
+  }
+  route('POST', '/api/exams/import-jobs', STAFF, ({ user, query, raw }) => {
+    const filename = String(query.filename ?? '');
+    if (!mimeFor(filename)) fail(400, 'Chỉ hỗ trợ Word, PDF, Excel, CSV hoặc TXT.');
+    return { id: importJobs.add(user, filename, raw, { kind: 'teacher', scanOcr: query.scan === '1' }) };
+  });
+  const teacherJob = (user, id) => {
+    const row = importJobs.row(user, id);
+    if (row.meta?.kind !== 'teacher') fail(404, 'Không tìm thấy tác vụ đọc đề.');
+    return row;
+  };
+  route('GET', '/api/exams/import-jobs', STAFF, ({ user }) => ({ jobs: db.all(
+    `SELECT id FROM import_jobs WHERE school_id=? AND owner_id=? AND json_extract(meta_json, '$.kind')='teacher'
+     AND saved_ids_json IS NULL ORDER BY id DESC LIMIT 5`, user.school_id, user.id).map(row => {
+      const job = importJobs.get(user, row.id);
+      return { id: job.id, name: job.name, state: job.state, error: job.error, errorCode: job.errorCode };
+    }) }));
+  route('POST', '/api/exams/import-jobs/:id/retry', STAFF, ({ user, params, query }) => {
+    const row = teacherJob(user, params.id);
+    if (!['failed', 'cancelled'].includes(row.state)) fail(409, 'Chỉ thử lại tác vụ lỗi hoặc đã hủy.');
+    if (query.scan === '1') db.run('UPDATE import_jobs SET meta_json=? WHERE id=?', JSON.stringify({ ...row.meta, scanOcr: true }), row.id);
+    return { job: importJobs.retry(user, params.id) };
+  });
+  route('GET', '/api/exams/import-jobs/:id', STAFF, ({ user, params }) => { teacherJob(user, params.id); return { job: importJobs.get(user, params.id) }; });
+  route('POST', '/api/exams/import-jobs/:id/cancel', STAFF, ({ user, params }) => { teacherJob(user, params.id); return { job: importJobs.cancel(user, params.id) }; });
+
+  route('POST', '/api/import/jobs', ADMIN, ({ user, raw, query }) => { if (!query.filename) fail(400, 'Thiếu tên file.'); return { id: importJobs.add(user, query.filename, raw, { scanOcr: query.scan === '1' }) }; });
   route('GET', '/api/import/jobs', ADMIN, ({ user }) => ({ jobs: importJobs.list(user) }));
   route('GET', '/api/import/jobs/:id', ADMIN, ({ user, params }) => ({ job: importJobs.get(user, params.id) }));
   route('PUT', '/api/import/jobs/:id/draft', ADMIN, ({ user, params, body }) => ({ job: importJobs.saveDraft(user, params.id, body?.questions) }));
@@ -141,7 +179,7 @@ export function registerImportAndLessonRoutes(ctx) {
 
   route('POST', '/api/import', ADMIN, async ({ user, raw, query, body, ip }) => {
     let res;
-    if (query.filename) res = await importFile(String(query.filename), raw);
+    if (query.filename) res = await runImportFile(String(query.filename), raw);
     else if (typeof body?.text === 'string') res = importText(body.text);
     else fail(400, 'Gửi file hoặc dán văn bản đề.');
     audit(user, 'import_parse', `${query.filename ?? 'văn bản dán'}: ${res.questions.length} câu, ${(res.images ?? []).length} hình`, ip);
@@ -153,7 +191,7 @@ export function registerImportAndLessonRoutes(ctx) {
     const ext = name.split('.').pop()?.toLowerCase();
     const mimes = { docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', pdf: 'application/pdf', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', csv: 'text/csv', txt: 'text/plain' };
     if (!Object.hasOwn(mimes, ext) || (wordOnly && ext !== 'docx') || !raw?.length || raw.length > 25 * 1024 * 1024) fail(400, 'Chọn file hợp lệ, tối đa 25 MB.');
-    const result = await importFile(name, raw);
+    const result = await runImportFile(name, raw);
     if (!result.questions.length) fail(400, 'Không tìm thấy câu hỏi trong file.');
     if (result.questions.length > 100) fail(400, 'Mỗi đề hỗ trợ tối đa 100 câu.');
     const documentId = saveDocument(user, { name: name.split(/[\\/]/).pop().slice(0, 200), mime: mimes[ext], data: raw });
@@ -216,7 +254,7 @@ export function registerImportAndLessonRoutes(ctx) {
     const autoApprove = body.autoApprove === true;
     const ids = db.tx(() => {
       const saved = qs.map((q) => {
-        const st = autoApprove && ctx.validateQuestion(q).length === 0 ? 'approved' : 'draft';
+        const st = autoApprove && ctx.validateQuestion(q).length === 0 && importProblems(q).length === 0 ? 'approved' : 'draft';
         return ctx.insertQuestion(user, q, q.fromAi ? 'ai_modified' : 'imported', st, { origin: String(body.origin ?? '').slice(0, 200) });
       });
       if (job) db.run('UPDATE import_jobs SET saved_ids_json=? WHERE id=?', JSON.stringify(saved), job.id);
@@ -228,13 +266,20 @@ export function registerImportAndLessonRoutes(ctx) {
 
   // ---- NHẬP 1 BƯỚC: Lưu vào Ngân hàng + (tùy chọn) Tạo đề thi ngay ----
   function commitImport({ user, body, ip }, privateExam = false) {
-    const job = !privateExam && body.jobId ? importJobs.row(user, body.jobId) : null;
+    const job = body.jobId ? importJobs.row(user, body.jobId) : null;
+    if (privateExam && job && job.meta?.kind !== 'teacher') fail(404, 'Không tìm thấy tác vụ đọc đề.');
+    if (privateExam && job?.result?.documentId !== undefined && Number(body.documentId) !== job.result.documentId) fail(400, 'File gốc không khớp với tác vụ đọc đề.');
     if (job && job.state !== 'completed') fail(409, 'Tác vụ chưa hoàn tất.');
     const qs = Array.isArray(body.questions) ? body.questions : [];
     if (!qs.length) fail(400, 'Không có câu hỏi nào để lưu.');
     const autoApprove = privateExam || body.autoApprove !== false;
     const origin = String(body.origin ?? '').slice(0, 200);
     const ce = body.createExam && typeof body.createExam === 'object' ? body.createExam : null;
+    const commitHash = crypto.createHash('sha256').update(JSON.stringify({ qs, ce, origin, privateExam, documentId: body.documentId ?? null, autoApprove })).digest('hex');
+    if (job?.saved_ids) {
+      if (job.meta?.commitHash === commitHash && job.meta?.commitResult) return job.meta.commitResult;
+      fail(409, 'Tác vụ này đã được lưu. Hãy mở đề đã tạo hoặc nhân bản đề để chỉnh sửa.');
+    }
 
     let documentId = null;
     if (privateExam && body.documentId != null) {
@@ -248,7 +293,7 @@ export function registerImportAndLessonRoutes(ctx) {
       const duration = Number(ce.durationMin);
       if (!Number.isInteger(duration) || duration < 5 || duration > 300) fail(400, 'Thời gian làm bài từ 5 đến 300 phút.');
       for (const [index, question] of qs.entries()) {
-        const errors = ctx.validateQuestion(question ?? {});
+        const errors = [...ctx.validateQuestion(question ?? {}), ...importProblems(question ?? {})];
         if (errors.length) fail(400, `Câu ${index + 1}. ${errors.join(' ')}`);
       }
     }
@@ -256,7 +301,7 @@ export function registerImportAndLessonRoutes(ctx) {
       let approved = 0;
       let drafts = 0;
       const ids = qs.map((q) => {
-        const canApprove = autoApprove && ctx.validateQuestion(q).length === 0;
+        const canApprove = autoApprove && ctx.validateQuestion(q).length === 0 && importProblems(q).length === 0;
         const st = canApprove ? 'approved' : 'draft';
         if (canApprove) approved++;
         else drafts++;
@@ -271,7 +316,7 @@ export function registerImportAndLessonRoutes(ctx) {
         const title = String(ce.title ?? '').trim() || `Đề nhập (${origin || 'mới'})`;
         const qmap = questionsMap(user.school_id, ids);
         const readyIds = ids.filter((id) => qmap[id]?.status === 'approved');
-        if (!readyIds.length) fail(400, 'Chưa có câu hợp lệ nào đã duyệt để tạo đề ngay.');
+        if (readyIds.length !== ids.length) fail(400, 'Còn câu chưa hoàn thiện trong đề. Hãy sửa hoặc lưu bản nháp; không tạo đề thiếu câu.');
         const norm = readyIds.map((qid) => ({
           qid,
           type: qmap[qid].type,
@@ -306,7 +351,9 @@ export function registerImportAndLessonRoutes(ctx) {
         if (documentId) db.run('UPDATE exams SET document_id = ? WHERE id = ?', documentId, examId);
         exam = { id: examId, title, count: readyIds.length, official: publicPractice };
       }
-      return { ids, approved, drafts, exam };
+      const result = { ids, approved, drafts, exam };
+      if (job) db.run('UPDATE import_jobs SET meta_json=? WHERE id=?', JSON.stringify({ ...job.meta, commitHash, commitResult: result }), job.id);
+      return result;
     });
     audit(user, 'import_commit', `${out.ids.length} câu (${out.approved} duyệt)${out.exam ? ` + đề #${out.exam.id}` : ''}`, ip);
     return out;

@@ -2,13 +2,13 @@
 
 Nền tảng tự học, luyện đề, kiểm tra và quản lý giảng dạy **Toán THPT** theo **Chương trình GDPT 2018** và **cấu trúc đề thi Tốt nghiệp THPT từ 2025** (12 câu trắc nghiệm · 4 câu Đúng/Sai · 6 câu Trả lời ngắn · 90 phút).
 
-SmartExam chạy hoàn toàn cục bộ trên **Node.js 22 + SQLite**, sử dụng **100% thuật toán toán học xác định** (không tích hợp AI/LLM, không yêu cầu API Key, không gửi đề thi hay dữ liệu học sinh ra dịch vụ bên ngoài).
+SmartExam chạy hoàn toàn cục bộ trên **Node.js 22 + SQLite**, chấm điểm và sinh đề bằng thuật toán xác định. OCR tiếng Việt chạy cục bộ để tìm ranh giới câu trên PDF scan; công thức và hình giữ bằng ảnh gốc để giáo viên đối chiếu. Không gọi AI/LLM bên ngoài, không cần API Key và không gửi đề thi hay dữ liệu học sinh ra dịch vụ bên ngoài.
 
 ---
 
 ## Vai trò trong hệ thống (3 vai trò)
 
-- **Quản trị nội dung (`admin`):** Quản lý Ngân hàng câu hỏi (KaTeX, MathLive, TipTap), duyệt/ẩn/khôi phục câu hỏi, nhập đề từ Word (`.docx` giữ nguyên công thức Equation OMML), PDF có chữ, Excel/CSV, văn bản hoặc gói `.zip`/`.json`, quản lý bài tự học và chương trình chuyên đề.
+- **Quản trị nội dung (`admin`):** Quản lý Ngân hàng câu hỏi (KaTeX, MathLive, TipTap), duyệt/ẩn/khôi phục câu hỏi, nhập đề từ Word (`.docx` giữ nguyên công thức Equation OMML), PDF có chữ hoặc PDF scan qua OCR cục bộ, Excel/CSV, văn bản hoặc gói `.zip`/`.json`, quản lý bài tự học và chương trình chuyên đề.
 - **Giáo viên (`teacher`):** Quản lý lớp học (mã tham gia lớp), tạo đề theo ma trận THPT 2025, trộn nhiều mã đề công bằng, xuất Word/PDF để in, giao bài cho lớp, chấm phiếu tô OMR bằng OpenCV truyền thống, xem Bản đồ nhiệt lỗ hổng 2D và giao bài củng cố 1 chạm, lập báo cáo định kỳ xuất Excel.
 - **Học sinh (`student`):** Bảng điều khiển Bento tập trung nhiệm vụ ưu tiên, Tự học theo chuyên đề kết hợp Phòng thí nghiệm Toán tương tác (Math Lab), Luyện đề & Thi thử 90 phút, Luyện vô hạn theo biến thể tham số có 3 mức gợi ý, Phòng thi chống mất bài khi rớt mạng, Sổ tay lỗi sai ôn tập giãn cách (Leitner).
 
@@ -27,14 +27,15 @@ Bấm đúp tệp **`Chay SmartExam.bat`**. Script sẽ tự động:
 
 ### Cách 2: Dòng lệnh (Linux / macOS / Windows)
 ```bash
-npm install
+npm ci
 npm run build
-TEACHER_INVITE_CODE="ma-moi-giao-vien-cua-ban" npm start
+npm start
 ```
+
+Giáo viên và học sinh có thể tự đăng ký và dùng ngay; không cần mã mời. Giáo viên cần mật khẩu từ 8 ký tự. Tài khoản Quản trị không được tạo qua đăng ký công khai.
 
 ### Cấu hình biến môi trường (`.env.example`)
 - `PORT`: Cổng chạy máy chủ (mặc định `4700`, môi trường phát triển/xem trước có thể đặt `3000`).
-- `TEACHER_INVITE_CODE`: Mã mời bí mật để cho phép đăng ký tài khoản Giáo viên mới (nếu để trống, tự đăng ký chỉ cho phép vai trò Học sinh để tránh leo thang đặc quyền).
 - `ADMIN_PASSWORD`: Mật khẩu quản trị khi khởi tạo dữ liệu ban đầu.
 - `VITE_ENABLE_DEMO`: Để trống hoặc `false` khi triển khai thật.
 
@@ -82,3 +83,13 @@ tools/          Công cụ chấm phiếu OMR OpenCV truyền thống và script
 tests/          Bộ kiểm thử tự động (node:test) cho bảo mật, toán học, nhập đề, chịu tải và độ tin cậy
 docs/quality/   Hồ sơ kiểm định & nghiệm thu chất lượng (16 tài liệu chuẩn hóa)
 ```
+
+## Nhập Word cũ và PDF scan
+
+- Word: Equation/Office Math vẫn thành công thức có thể sửa. MathType cũ được giữ bằng ảnh xem trước; hình WMF/EMF được chuyển sang PNG. Đối chiếu công thức ảnh với file gốc trước khi lưu. Muốn sửa cấu trúc MathType, chuyển sang Office Math trong Word.
+- PDF scan: bật **Đọc PDF scan tại máy chủ** (tối đa 8 trang/lần). OCR và bộ ngôn ngữ đã nằm trong dependency cài bằng `npm ci`, không tải mô hình từ Internet khi đọc đề. Công thức/hình được giữ trong ảnh cắt; giáo viên kiểm tra ranh giới, loại câu và nhập đáp án. Không tự đoán đáp án từ OCR. Nếu phát hiện thiếu/trùng số câu theo tiêu đề phần, hệ thống từ chối thay vì bỏ câu.
+- Có tiến độ, hủy, đọc lại và mở tác vụ gần đây sau khi tải lại trang. Nháp chỉnh sửa lưu riêng theo tài khoản; có nút **Lưu bản nháp ngay**.
+- Bảng đáp án hỗ trợ số thập phân dấu chấm/phẩy, phân số và Đúng/Sai. Ưu tiên số câu gốc sau khi đổi thứ tự; câu trùng số cần được xử lý, không tự ghép vào câu đầu tiên.
+- Lần thử lại thao tác lưu của cùng tác vụ trả về đề đã tạo; không nhân đôi đề hoặc câu hỏi. Các câu còn thiếu hình/công thức, đáp án hoặc chưa đối chiếu nguồn không được tự duyệt thành đề thi.
+
+Chi tiết nghiệm thu: [Import upgrade 2026-11-29](docs/quality/IMPORT_UPGRADE_20261129.md).

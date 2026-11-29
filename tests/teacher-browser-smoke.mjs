@@ -4,6 +4,7 @@ import path from 'node:path';
 import { chromium } from 'playwright';
 import { createApp } from '../server/app.mjs';
 import { seedSample, SAMPLE_PASSWORD } from '../server/seed.mjs';
+import { makeScanFixture } from './helpers/scanFixture.mjs';
 
 const app = createApp({ dbFile: ':memory:', distDir: path.resolve('dist') });
 seedSample(app);
@@ -44,6 +45,7 @@ try {
   await page.getByRole('button', { name: /Tạo đề từ file Word/ }).click();
   await page.getByRole('heading', { name: 'Tạo đề từ file Word' }).waitFor();
   await page.locator('.composer-word-steps').waitFor();
+  await page.getByText('Đang kiểm tra bản nháp…', { exact: true }).waitFor({ state: 'hidden' });
   const upload = page.locator('.composer-upload input[type=file]');
   await upload.setInputFiles({ name: 'invalid.exe', mimeType: 'application/octet-stream', buffer: Buffer.from('invalid') });
   await page.getByText('Chỉ hỗ trợ Word, PDF có chữ, Excel, CSV hoặc TXT.').waitFor();
@@ -89,6 +91,52 @@ try {
   await navigate('/');
   await page.getByRole('heading', { name: /Chào buổi/ }).waitFor();
   assert.equal(await page.locator('.teacher-notif-trigger').count(), 0);
+  // Real raster PDF -> local OCR -> saved draft/reload -> reviewed answers -> private exam.
+  assert.equal((await context.request.delete(base + '/api/teacher/exam-drafts/word', { headers: { 'content-type': 'application/json' } })).status(), 200);
+  await navigate('/tai-de');
+  await page.getByText('Đang kiểm tra bản nháp…', { exact: true }).waitFor({ state: 'hidden' });
+  await page.getByRole('checkbox', { name: /Đọc PDF scan tại máy chủ/ }).check();
+  await page.locator('.composer-upload input[type=file]').setInputFiles({ name: 'scan-ui.pdf', mimeType: 'application/pdf', buffer: await makeScanFixture() });
+  await page.locator('.composer-word-summary').waitFor({ timeout: 90000 });
+  assert.equal(await page.locator('.composer-import-question').count(), 2);
+  assert.equal(await page.getByRole('button', { name: 'Lưu vào kho đề', exact: true }).isEnabled(), false);
+  await page.getByRole('button', { name: 'Lưu bản nháp ngay', exact: true }).click();
+  await page.getByText('Đã lưu bản nháp', { exact: true }).waitFor();
+  await page.reload();
+  await page.getByRole('button', { name: 'Khôi phục bản nháp', exact: true }).click();
+  assert.equal(await page.locator('.composer-import-question').count(), 2);
+  for (const check of await page.getByRole('checkbox', { name: /Tôi đã đối chiếu công thức/ }).all()) await check.check();
+  await page.getByRole('button', { name: 'Chọn tất cả câu', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Chuyên đề hàng loạt' }).selectOption('T10.MENHDE');
+  await page.getByRole('button', { name: 'Áp dụng', exact: true }).click();
+  await page.getByText('Nhập bảng đáp án riêng', { exact: true }).click();
+  await page.getByRole('textbox', { name: 'Bảng đáp án' }).fill('PHẦN I\n1. B\n2. B');
+  await page.getByRole('button', { name: 'Đọc bảng đáp án', exact: true }).click();
+  await page.getByRole('button', { name: 'Điền đáp án còn thiếu', exact: true }).click();
+  await page.getByRole('button', { name: 'Lưu vào kho đề', exact: true }).click();
+  await page.waitForURL(/#\/de-thi\/\d+/);
+  const savedScan = (await (await context.request.get(base + '/api/exams')).json()).exams.find(e => e.title === 'scan-ui');
+  assert.ok(savedScan);
+  const scanDetail = await (await context.request.get(base + '/api/exams/' + savedScan.id)).json();
+  assert.equal(scanDetail.exam.items.length, 2);
+  // Public teacher signup has no invitation gate and starts a usable teacher session.
+  const signupContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    const signup = await signupContext.newPage();
+    await signup.goto(base);
+    await signup.getByRole('tab', { name: 'Đăng ký tài khoản', exact: true }).click();
+    await signup.getByRole('button', { name: 'Giáo viên', exact: true }).click();
+    assert.equal(await signup.getByText(/Mã mời Giáo viên/).count(), 0);
+    await signup.getByLabel('Họ và tên', { exact: true }).fill('Giáo viên đăng ký mới');
+    await signup.getByLabel('Tên đăng nhập', { exact: true }).fill('gv.public.signup');
+    await signup.getByLabel('Mật khẩu (tối thiểu 8 ký tự)', { exact: true }).fill('PublicTeacher123');
+    await signup.getByRole('button', { name: 'Tạo tài khoản Giáo viên', exact: true }).click();
+    await signup.getByRole('heading', { name: /Chào buổi/ }).waitFor();
+    assert.equal((await signupContext.request.get(base + '/api/exams')).status(), 200);
+    assert.equal((await signupContext.request.get(base + '/api/import/jobs')).status(), 403);
+  } finally {
+    await signupContext.close();
+  }
   assert.deepEqual(errors, [], 'No uncaught browser JavaScript errors');
   console.log('Teacher desktop/mobile browser smoke: PASS');
 } finally {

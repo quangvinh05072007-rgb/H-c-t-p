@@ -25,7 +25,16 @@ function drawingToken(node, stats) {
   const inner = node.name === 'mc:AlternateContent' ? (child(node, 'mc:Choice') ?? node) : node;
   if (JSON.stringify(inner).includes('Equation.DSMT') || JSON.stringify(inner).includes('"Equation')) {
     stats.oleEquations++;
-    return ' [công thức MathType chưa đọc được] ';
+    if (!stats.preservePreviews) return ' [công thức MathType chưa đọc được] ';
+    const rid = findAll(inner, 'v:imagedata')[0]?.attrs['r:id'];
+    if (!rid) return ' [công thức MathType chưa đọc được] ';
+    const previous = stats.imageRefs.find(r => r.rid === rid);
+    if (previous) return ` [[img:${previous.key}]] `;
+    const shape = findAll(inner, 'v:shape')[0];
+    const size = (axis) => Number(shape?.attrs.style?.match(new RegExp(`${axis}\\s*:\\s*([\\d.]+)pt`))?.[1]) * 12700 || 0;
+    const key = `img${stats.imageRefs.length + 1}`;
+    stats.imageRefs.push({ key, rid, cx: size('width'), cy: size('height'), equation: true });
+    return ` [[img:${key}]] `;
   }
   stats.images++;
   const blip = findAll(inner, 'a:blip')[0];
@@ -112,7 +121,7 @@ export function assertSafeZip(zip, maxBytes = 150e6) {
 }
 
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-export const MAX_IMAGES_PER_FILE = 60;
+export const MAX_IMAGES_PER_FILE = 160;
 
 /** Nhận dạng định dạng hình theo nội dung (không tin đuôi file). Chỉ nhận loại trình duyệt hiển thị an toàn. */
 export function sniffImage(b) {
@@ -133,9 +142,9 @@ async function readRels(zip) {
 
 /**
  * Đọc .docx → { text, stats: { equations, images, oleEquations, ... }, images: [{key, mime, data, cx, cy}] }
- * Hình được thay bằng dấu [[img:khóa]] trong văn bản; hình không dùng được (EMF/WMF, quá lớn, biểu đồ Word) thành [hình].
+ * Hình được thay bằng dấu [[img:khóa]]. Bộ chuyển đổi tùy chọn giữ ảnh MathType/WMF/EMF; nội dung chưa giữ được luôn có dấu báo.
  */
-export async function readDocx(data) {
+export async function readDocx(data, options = {}) {
   const zip = await JSZip.loadAsync(data);
   assertSafeZip(zip);
   const file = zip.file('word/document.xml');
@@ -143,7 +152,8 @@ export async function readDocx(data) {
   const xml = await file.async('string');
   const root = parseXml(xml);
   const body = child(child(root, 'w:document'), 'w:body');
-  const stats = { equations: 0, images: 0, oleEquations: 0, unreadableImages: 0, skippedImages: 0, imageRefs: [] };
+  const stats = { equations: 0, images: 0, oleEquations: 0, unreadableImages: 0, skippedImages: 0,
+    preservedEquations: 0, convertedMetafiles: 0, preservePreviews: Boolean(options.convertImage), imageRefs: [] };
   const lines = [];
   drainUnknownOmml();
   blockText(body, stats, lines);
@@ -159,15 +169,27 @@ export async function readDocx(data) {
       const f = zip.file(path);
       if (f) bytes = await f.async('uint8array');
     }
-    const mime = bytes && bytes.length <= MAX_IMAGE_BYTES ? sniffImage(bytes) : null;
+    let mime = bytes && bytes.length <= MAX_IMAGE_BYTES ? sniffImage(bytes) : null;
+    if (!mime && bytes?.length <= MAX_IMAGE_BYTES && options.convertImage && /\.(?:wmf|emf)$/i.test(target ?? '')) {
+      try {
+        const converted = await options.convertImage(bytes);
+        if (converted?.length <= MAX_IMAGE_BYTES && sniffImage(converted) === 'image/png') {
+          bytes = converted; mime = 'image/png'; stats.convertedMetafiles++;
+        }
+      } catch { /* Keep a visible unresolved marker, never silently drop content. */ }
+    }
     if (!mime) {
       stats.skippedImages++;
-      text = text.split(`[[img:${ref.key}]]`).join('[hình]');
+      text = text.split(`[[img:${ref.key}]]`).join(ref.equation ? '[công thức MathType chưa đọc được]' : '[hình]');
       continue;
     }
-    images.push({ key: ref.key, mime, data: bytes, cx: ref.cx || 3000000, cy: ref.cy || 2000000 });
+    const png = mime === 'image/png' && bytes.length >= 24 ? new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength) : null;
+    images.push({ key: ref.key, mime, data: bytes, equation: Boolean(ref.equation),
+      cx: ref.cx || (ref.equation && png ? png.getUint32(16) * 9525 : 3000000),
+      cy: ref.cy || (ref.equation && png ? png.getUint32(20) * 9525 : 2000000) });
+    if (ref.equation) stats.preservedEquations++;
   }
-  const { imageRefs, ...clean } = stats;
+  const { imageRefs, preservePreviews, ...clean } = stats;
   return { text: text.replace(/[ \t]+\n/g, '\n'), stats: { ...clean, importedImages: images.length }, images };
 }
 

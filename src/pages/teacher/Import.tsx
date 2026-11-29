@@ -1,3 +1,4 @@
+import { importProblems } from '../../../shared/importQuality.mjs';
 import { PackageImport } from '../../ui/PackageImport';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -20,18 +21,7 @@ import { ImportModals } from '../../ui/import/ImportModals';
 import { saveBuilderHandoff } from '../../utils/examHandoff';
 import { TeacherBankHubTabs } from '../../ui/HubSwitchers';
 
-function problems(q: any) {
-  const p: string[] = [];
-  if (!q.stem?.trim()) p.push('thiếu đề bài');
-  if (!q.topic) p.push('chưa chọn chuyên đề');
-  if (q.type === 'mcq' && !Number.isInteger(q.answer)) p.push('chưa chọn đáp án');
-  if (q.type === 'mcq' && q.options?.some((o: string) => !o?.trim())) p.push('thiếu phương án');
-  if (q.type === 'tf' && (!Array.isArray(q.answer) || q.answer.some((x: any) => typeof x !== 'boolean'))) {
-    p.push('chưa đủ Đúng/Sai 4 ý');
-  }
-  if (q.type === 'short' && !String(q.answer ?? '').trim()) p.push('chưa có đáp án');
-  return p;
-}
+const problems = importProblems;
 
 export function ImportPage() {
   const { meta, toast } = useApp();
@@ -40,6 +30,7 @@ export function ImportPage() {
   const defaultClassId = classId && /^\d+$/.test(classId) ? Number(classId) : null;
   const classSuffix = defaultClassId ? `?classId=${defaultClassId}` : '';
 
+  const [scanMode, setScanMode] = useState(false);
   const [mode, setMode] = useState<'file' | 'text'>('file');
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -251,7 +242,7 @@ export function ImportPage() {
     try {
       let queued = 0;
       for (const file of files) {
-        await api('POST', `/api/import/jobs?filename=${encodeURIComponent(file.name)}`, undefined, {
+        await api('POST', `/api/import/jobs?filename=${encodeURIComponent(file.name)}${scanMode ? '&scan=1' : ''}`, undefined, {
           raw: await file.arrayBuffer(),
         });
         queued++;
@@ -582,6 +573,7 @@ export function ImportPage() {
         }}
       />
 
+      {!result && <label className="row small"><input type="checkbox" checked={scanMode} disabled={busy} onChange={e => setScanMode(e.target.checked)} /> Đọc PDF scan cục bộ · tối đa 8 trang/file, giữ ảnh nguồn và đối chiếu trước khi lưu</label>}
       {!result && (
         <ImportSourceCard
           mode={mode}
@@ -1117,6 +1109,8 @@ export function ImportPage() {
                       </div>
                     )}
 
+                    {(q.ocrText || q.visualMath) && <label className="row small"><input type="checkbox" checked={q.sourceReviewed === true} onChange={e => update(i, { ...q, sourceReviewed: e.target.checked })} /> Đã đối chiếu ảnh cắt, loại câu và nội dung với bản gốc</label>}
+                    {q.answerConflict && <label className="row small"><input type="checkbox" checked={q.answerReviewed === true} onChange={e => update(i, { ...q, answerReviewed: e.target.checked })} /> Đã đối chiếu và xác nhận đáp án mâu thuẫn</label>}
                     {open === i ? (
                       <QuestionEditor q={q} onChange={(nq) => update(i, nq)} />
                     ) : (

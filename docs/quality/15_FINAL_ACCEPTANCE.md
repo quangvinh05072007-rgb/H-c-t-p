@@ -1,5 +1,7 @@
 # 15 — Final Acceptance & Quality Gate Verdict
 
+> Cập nhật 29/11/2026: theo yêu cầu chủ ứng dụng, giáo viên tự đăng ký và dùng ngay, không cần mã mời. Những mục về `TEACHER_INVITE_CODE` dưới đây là ghi nhận lịch sử, đã được thay thế. Giữ mật khẩu giáo viên tối thiểu 8 ký tự, rate limit, chặn tự đăng ký Quản trị và kiểm tra quyền dữ liệu.
+
 **Dự án:** SmartExam Professional 2026 (Toán THPT — GDPT 2018 / Cấu trúc đề 2025)  
 **Kết luận nghiệm thu:** **CONDITIONAL GO (Sẵn sàng triển khai thực tế kèm các lưu ý minh bạch tại Mục 3)**
 
