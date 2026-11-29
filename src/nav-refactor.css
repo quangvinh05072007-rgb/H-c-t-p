@@ -700,3 +700,33 @@
     transition: none;
   }
 }
+
+/* Teacher notifications use the same rail tokens in both themes. */
+.workspace-app > .sidebar .teacher-notif-wrap { position: relative; width: 100%; }
+.workspace-app > .sidebar .teacher-notif-trigger,
+.teacher-notif-trigger.is-mobile {
+  display: flex; align-items: center; gap: 9px; width: 100%; min-height: 36px;
+  padding: 7px 9px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--nav-muted); font: inherit;
+  text-align: left; cursor: pointer; box-shadow: none;
+}
+.workspace-app > .sidebar .teacher-notif-trigger:hover,
+.workspace-app > .sidebar .teacher-notif-trigger.is-active,
+.teacher-notif-trigger.is-mobile:hover,
+.teacher-notif-trigger.is-mobile.is-active { background: var(--nav-hover); color: var(--nav-ink); }
+.teacher-notif-trigger:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.teacher-notif-icon { position: relative; display: grid; place-items: center; width: 20px; height: 20px; flex: 0 0 20px; }
+.teacher-notif-icon svg { width: 17px; height: 17px; }
+.teacher-notif-label { flex: 1; font-size: 13px; font-weight: 600; }
+.teacher-notif-count { color: var(--nav-ink); background: var(--nav-hover); border-radius: 6px; padding: 2px 6px; font-size: 11px; font-weight: 700; }
+.teacher-notif-dot { position: absolute; top: 0; right: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--bad); box-shadow: 0 0 0 2px var(--nav-bg); }
+.workspace-app > .sidebar.collapsed .teacher-notif-trigger { justify-content: center; padding: 7px 0; }
+.teacher-notif-panel { width: 340px; max-width: calc(100vw - 32px); padding: 0; overflow: hidden; z-index: 150; background: var(--nav-surface); border: 1px solid var(--nav-border); border-radius: 12px; box-shadow: var(--nav-shadow); }
+.workspace-app > .sidebar .teacher-notif-panel { bottom: 0; top: auto; left: calc(100% + 8px); }
+.teacher-notif-panel .notif-header { padding: 12px 14px; border-bottom: 1px solid var(--nav-border); background: var(--nav-surface); }
+.teacher-notif-panel .notif-body { overflow-y: auto; max-height: min(360px, 55vh) !important; padding: 10px; }
+.teacher-notif-panel .notif-empty { padding: 18px 10px; text-align: center; color: var(--nav-muted); }
+.teacher-notif-panel .notif-list { display: grid; gap: 6px; }
+.teacher-notif-mobile { display: inline-flex; }
+.teacher-notif-trigger.is-mobile { width: 34px; height: 34px; min-height: 34px; padding: 0; justify-content: center; }
+.teacher-notif-mobile-panel { position: fixed; top: 56px; right: 12px; left: auto; }
