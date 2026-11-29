@@ -550,3 +550,33 @@
   .teacher-start-arrow { top: 20px; right: 13px; }
   .teacher-home-date { display: none; }
 }
+
+/* Clear, source-first exam creation cards. */
+.composer-source-grid .composer-source {
+  gap: 12px; padding: clamp(18px, 3vw, 30px);
+  border-radius: 14px; min-height: 280px; align-content: start;
+  grid-template-rows: auto auto auto 1fr auto;
+}
+.composer-source-icon { width: 52px; height: 52px; display: grid; place-items: center; border-radius: 12px; background: var(--primary-soft); color: var(--primary) !important; }
+.composer-source.is-bank .composer-source-icon { background: color-mix(in srgb, #0d9488 14%, var(--surface)); color: #0d9488 !important; }
+.composer-source.is-word .composer-source-icon { background: color-mix(in srgb, #8b5cf6 14%, var(--surface)); color: var(--primary) !important; }
+.composer-source-features { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); }
+.composer-source-features > span { display: flex; gap: 8px; align-items: baseline; color: var(--ink-2); }
+.composer-source-features > span::before { content: '✓'; color: var(--primary); font-weight: 700; }
+.composer-source-action { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-radius: 8px; background: var(--primary-soft); padding: 10px 12px; color: var(--primary) !important; font-weight: 650; }
+.composer-source-note { grid-column: 1 / -1; margin: 0; }
+.composer-word .composer-upload { border: 1px dashed var(--line-strong); padding: 22px; border-radius: 12px; }
+.composer-word .composer-upload.is-dragging { border-color: var(--primary); background: var(--primary-soft); }
+.composer-word-steps { display: flex; gap: 8px; flex-wrap: wrap; padding: 0; margin: 0; list-style: none; }
+.composer-word-steps li { flex: 1 1 130px; display: flex; align-items: center; gap: 8px; color: var(--ink-3); border-bottom: 2px solid var(--line); padding: 8px 2px; font-size: 13px; }
+.composer-word-steps li[aria-current="step"] { color: var(--primary); border-color: var(--primary); font-weight: 650; }
+.composer-word-steps li.is-done { color: var(--good); border-color: var(--good); }
+.composer-word-steps li b { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); flex-shrink: 0; }
+.composer-word-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.composer-word-summary > div { padding: 10px; border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
+.composer-word-summary strong { display: block; font-size: 20px; color: var(--ink); }
+.composer-word-summary span { font-size: 12px; color: var(--ink-3); }
+.composer-review-options { display: grid; gap: 6px; font-size: 13px; }
+.composer-review-options > div { display: flex; gap: 8px; align-items: baseline; padding: 6px 9px; border-radius: 6px; background: var(--surface-2); }
+.composer-review-options > div.is-answer { background: var(--good-soft); color: var(--good); }
+@media (max-width: 650px) { .composer-word-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } .composer-source-grid .composer-source { min-height: 0; } }
