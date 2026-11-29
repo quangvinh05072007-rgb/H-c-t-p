@@ -264,8 +264,8 @@ export function App() {
   const isHomeActive = path === '/' || path === '';
 
   // Admin 4 content-studio pillars: Ngân hàng · Đề thi có sẵn · Bài tự học · Chương trình
-  const isAdminBankActive = isHomeActive || pathMatchesAny(path, ['/ngan-hang', '/nhap-de', '/do-phu', '/can-sua']);
-  const isAdminExamsActive = pathMatchesAny(path, ['/thu-vien', '/kho-de', '/de-thi', '/tai-lieu', '/ra-de', '/soan-de', '/de-thi-moi', '/dao-de', '/tron-de']);
+  const isAdminBankActive = pathMatchesAny(path, ['/ngan-hang', '/nhap-de', '/do-phu', '/can-sua']);
+  const isAdminExamsActive = pathMatchesAny(path, ['/thu-vien', '/kho-de', '/de-thi', '/tai-lieu', '/ra-de', '/tao-de', '/tai-de', '/soan-de', '/de-thi-moi', '/dao-de', '/tron-de']);
   const isAdminLessonsActive = pathMatchesAny(path, ['/bai-tu-hoc']);
   const isAdminCurriculumActive = pathMatchesAny(path, ['/chuong-trinh']);
 
@@ -302,6 +302,7 @@ export function App() {
         ]
       : user.role === 'admin'
       ? [
+          { path: '/', label: 'Tổng quan', icon: Home, active: isHomeActive },
           { path: '/ngan-hang', label: 'Ngân hàng', icon: Database, active: isAdminBankActive },
           { path: '/thu-vien', label: 'Đề có sẵn', icon: FolderOpen, active: isAdminExamsActive },
           { path: '/bai-tu-hoc', label: 'Bài tự học', icon: BookOpen, active: isAdminLessonsActive },
