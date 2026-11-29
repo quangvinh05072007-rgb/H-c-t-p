@@ -172,6 +172,23 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
     if (j < 0 || j >= next.length) return;
     [next[i], next[j]] = [next[j], next[i]]; editList(next);
   };
+  function joinScanQuestions(index: number) {
+    const current = questions[index];
+    const next = questions[index + 1];
+    if (!next || !window.confirm('Ghép nội dung câu sau vào câu này và xóa đáp án hiện có để kiểm tra lại?')) return;
+    const joined = {
+      ...current,
+      stem: [current.stem, next.stem].filter(Boolean).join('\n'),
+      ocrText: [current.ocrText, next.ocrText].filter(Boolean).join('\n'),
+      answer: null,
+      answerReviewed: false,
+      sourceReviewed: false,
+      visualMath: true,
+    };
+    editList([...questions.slice(0, index), joined, ...questions.slice(index + 2)]);
+    setEditing(index);
+    setReviewFilter('all');
+  }
   const addQuestion = async () => {
     if (questions.length >= 100 || !draft.loaded) return;
     if (draft.recovered) {
@@ -308,16 +325,30 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
                 aria-expanded={cropIndex === index} onClick={() => setCropIndex(cropIndex === index ? null : index)}>
                 {cropIndex === index ? 'Đóng trang PDF gốc' : 'Mở trang gốc và cắt lại'}
               </button>}
+              {(question.ocrText || question.visualMath) && (questions[index + 1]?.ocrText || questions[index + 1]?.visualMath) &&
+                <button className="btn sm" type="button" disabled={busy || cropIndex !== null} onClick={() => joinScanQuestions(index)}>Gộp nội dung câu tiếp theo</button>}
               {(question.ocrText || question.visualMath) && <label className="row small"><input type="checkbox" checked={Boolean(question.sourceReviewed)} onChange={e => setQuestions(current => current.map((q,i) => i === index ? { ...q, sourceReviewed: e.target.checked } : q))} /> Tôi đã đối chiếu công thức, hình và loại câu này với bản gốc</label>}
               {question.answerConflict && <label className="row small"><input type="checkbox" checked={Boolean(question.answerReviewed)} onChange={e => setQuestions(current => current.map((q,i) => i === index ? { ...q, answerReviewed: e.target.checked } : q))} /> Tôi đã xác nhận đáp án sau khi đối chiếu các nguồn mâu thuẫn</label>}
               <div className={compare || cropIndex === index ? "composer-compare" : "stack"}>
-              {cropIndex === index && documentId && <PdfQuestionCrop documentId={documentId} startPage={question.sourcePage ?? 1} disabled={busy} onApply={(id, append) => {
-                const marker = '[[img:' + id + ']]';
-                setQuestions(current => current.map((q, i) => i === index ? {
-                  ...q, stem: append && q.stem.trim() ? q.stem + '\n' + marker : marker, visualMath: true, sourceReviewed: false,
-                } : q));
-                setCropIndex(null);
-              }} />}
+              {cropIndex === index && documentId && <PdfQuestionCrop documentId={documentId} startPage={question.sourcePage ?? 1} disabled={busy} canInsert={questions.length < 100}
+                onApply={(id, action, page) => {
+                  const marker = '[[img:' + id + ']]';
+                  if (action === 'insert') {
+                    const added: Imported = {
+                      type: 'mcq', stem: marker, options: ['A', 'B', 'C', 'D'], answer: null, explanation: '',
+                      topic: question.topic, level: question.level, sourcePage: page, visualMath: true, sourceReviewed: false,
+                    };
+                    editList([...questions.slice(0, index + 1), added, ...questions.slice(index + 1)]);
+                    setEditing(index + 1);
+                    setReviewFilter('all');
+                    return;
+                  }
+                  setQuestions(current => current.map((q, i) => i === index ? {
+                    ...q, stem: action === 'append' && q.stem.trim() ? q.stem + '\n' + marker : marker,
+                    sourcePage: action === 'replace' ? page : q.sourcePage, visualMath: true, sourceReviewed: false,
+                  } : q));
+                  setCropIndex(null);
+                }} />}
               {compare && cropIndex !== index && <div className="card stack"><strong className="small">Bản tách ban đầu (không phải bản hiển thị Word)</strong>{question.sourceIndex != null && originals[question.sourceIndex] ? <><MathText text={originals[question.sourceIndex].stem}/>{originals[question.sourceIndex].options?.map((o,i)=><MathText key={i} text={o}/>)}</> : <span className="small muted">Câu mới, không có nguồn.</span>}</div>}
               {editing === index ? <QuestionEditor q={question} onChange={(next) =>
                 setQuestions((current) => current.map((item, i) => i === index ? {...item, ...next} : item))} /> : <div className="stack">
