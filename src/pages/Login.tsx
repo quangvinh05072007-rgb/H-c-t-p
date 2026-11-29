@@ -39,8 +39,11 @@ const DEMO_ACCOUNTS: DemoAccount[] = [
 ];
 
 export function Login({ onLogin }: { onLogin: (u: User) => void }) {
-  const [username, setUsername] = useState('hs.an.nm');
-  const [password, setPassword] = useState('demo1234');
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [role, setRole] = useState<'student' | 'teacher'>('student');
+  const [displayName, setDisplayName] = useState('');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [showRoleModal, setShowRoleModal] = useState(false);
@@ -66,10 +69,19 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
     }
   };
 
-  const handleFormSubmit = (e: FormEvent) => {
+  const minPasswordLength = role === 'teacher' ? 8 : 6;
+  const handleFormSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!username || !password) return;
-    doLogin(username, password);
+    if (busy || !username.trim() || !password) return;
+    if (authMode === 'login') { await doLogin(username, password); return; }
+    if (!displayName.trim() || password.length < minPasswordLength) return;
+    setBusy(true); setError(null);
+    try {
+      const res = await post('/api/register', { displayName: displayName.trim(), username: username.trim(), password, role });
+      if (res.token) setSessionToken(res.token);
+      onLogin(res.user);
+    } catch (err: any) { setError(err?.message || 'Đăng ký không thành công. Vui lòng thử lại.'); }
+    finally { setBusy(false); }
   };
 
   return (
@@ -194,8 +206,18 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
           <div style={{ flex: 1, height: 1, background: '#E7E0D6' }} />
         </div>
 
+        <div role="tablist" aria-label="Tài khoản" className="row" style={{ marginBottom: 16 }}>
+          {(['login', 'register'] as const).map(mode => <button key={mode} type="button" role="tab" aria-selected={authMode === mode} className="btn" disabled={busy} onClick={() => { setAuthMode(mode); setError(null); setUsername(''); setPassword(''); }}>{mode === 'login' ? 'Đăng nhập' : 'Đăng ký tài khoản'}</button>)}
+        </div>
         {/* Credentials Form */}
         <form onSubmit={handleFormSubmit} style={{ display: 'flex', flexDirection: 'column' }}>
+          {authMode === 'register' && <>
+            <label htmlFor="signup-role">Bạn là</label>
+            <select id="signup-role" className="input" value={role} onChange={e => setRole(e.target.value as 'teacher' | 'student')}><option value="student">Học sinh</option><option value="teacher">Giáo viên</option></select>
+            <label htmlFor="signup-name">Họ và tên</label>
+            <input id="signup-name" className="input" autoComplete="name" value={displayName} onChange={e => setDisplayName(e.target.value)} required minLength={2} maxLength={80} style={{ marginBottom: 14 }} />
+            <p style={{ fontSize: 13 }}>Đăng ký và sử dụng ngay, không cần mã mời.</p>
+          </>}
           <label
             style={{
               display: 'block',
@@ -205,16 +227,18 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
               marginBottom: 5,
               textAlign: 'left',
             }}
+            htmlFor="auth-username"
           >
             Tên đăng nhập
           </label>
           <input
             className="input"
+            id="auth-username"
             autoComplete="username"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             required
-            placeholder="Nhập tên đăng nhập hoặc email"
+            placeholder="Nhập tên đăng nhập"
             style={{
               width: '100%',
               padding: '9px 12px',
@@ -240,13 +264,16 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
               marginBottom: 5,
               textAlign: 'left',
             }}
+            htmlFor="auth-password"
           >
-            Mật khẩu
+            {authMode === 'register' ? `Mật khẩu (tối thiểu ${minPasswordLength} ký tự)` : 'Mật khẩu'}
           </label>
           <input
             className="input"
+            id="auth-password"
             type="password"
-            autoComplete="current-password"
+            minLength={authMode === 'register' ? minPasswordLength : undefined}
+            autoComplete={authMode === 'register' ? 'new-password' : 'current-password'}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
@@ -287,7 +314,7 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
           {/* Submit button */}
           <button
             type="submit"
-            disabled={busy || !username || !password}
+            disabled={busy || !username.trim() || !password || (authMode === 'register' && (!displayName.trim() || password.length < minPasswordLength))}
             style={{
               marginTop: 22,
               background: '#1E4D3B',
@@ -308,7 +335,7 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
             onMouseEnter={(e) => (e.currentTarget.style.background = '#15392B')}
             onMouseLeave={(e) => (e.currentTarget.style.background = '#1E4D3B')}
           >
-            {busy ? 'Đang xác thực…' : 'Đăng nhập vào hệ thống →'}
+            {busy ? 'Đang xử lý…' : authMode === 'register' ? `Tạo tài khoản ${role === 'teacher' ? 'Giáo viên' : 'Học sinh'}` : 'Đăng nhập vào hệ thống →'}
           </button>
         </form>
 
