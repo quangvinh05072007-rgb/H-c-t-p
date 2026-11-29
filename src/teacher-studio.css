@@ -580,3 +580,14 @@
 .composer-review-options > div { display: flex; gap: 8px; align-items: baseline; padding: 6px 9px; border-radius: 6px; background: var(--surface-2); }
 .composer-review-options > div.is-answer { background: var(--good-soft); color: var(--good); }
 @media (max-width: 650px) { .composer-word-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } .composer-source-grid .composer-source { min-height: 0; } }
+
+.composer-compare { display:grid;grid-template-columns: minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start; }
+.key-preview { max-height:180px; overflow:auto; display:grid;gap:4px; }
+.matrix-pro-scroll { overflow-x:auto; }
+.matrix-pro-table { width:100%;border-collapse:collapse; text-align:left; }
+.matrix-pro-table th,.matrix-pro-table td { padding:8px 4px;border-bottom:1px solid var(--line); }
+.matrix-pro-table th {font-size:12px;font-weight:600;}
+.matrix-pro-table input {min-width:52px;max-width:76px;}
+.matrix-pro-table small {display:block;font-size:10px;color:var(--ink-3);}
+.matrix-short,.matrix-pro-table .matrix-short {color:var(--bad);font-weight:600;}
+@media(max-width:650px){.composer-compare{grid-template-columns:1fr;}}
