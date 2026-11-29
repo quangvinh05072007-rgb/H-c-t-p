@@ -125,7 +125,7 @@ test('Gói nhập bản 2: một đề có thông tin đề và chia phần; câ
   const e = (await admin('GET', `/api/exams/${r.data.exams[0].id}`)).data.exam;
   assert.equal(e.official, true, 'chủ web nhập đề dùng chung → đề chính thức');
   assert.deepEqual([e.meta.schoolYear, e.meta.grade, e.meta.term, e.meta.session, e.meta.source, e.meta.examDate], ['2025-2026', 12, 'HK2', 'Lần 1', 'Sở GD&ĐT Thử', '2026-03-15']);
-  assert.equal(e.category, 'thpt');
+  assert.equal(e.category, 'khao-sat');
   const q = app.db.get("SELECT source_no, scope FROM questions WHERE stem LIKE 'Bản 2: số cực trị%'");
   assert.equal(q.source_no, 'Phần III – Câu 1');
   assert.equal(q.scope, 'common');

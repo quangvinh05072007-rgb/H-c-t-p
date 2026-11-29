@@ -4,7 +4,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { vnDay } from '../shared/spaced.mjs';
-import { classifyForm } from '../shared/classify.mjs';
 
 const SCHEMA = `
 PRAGMA journal_mode = WAL;
@@ -76,23 +75,6 @@ CREATE TABLE IF NOT EXISTS images (
   cx INTEGER NOT NULL DEFAULT 0, cy INTEGER NOT NULL DEFAULT 0, created_by INTEGER, created_at INTEGER NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS img_sha ON images(school_id, sha);
-CREATE TABLE IF NOT EXISTS written_work_submissions (
-  assignment_id INTEGER NOT NULL REFERENCES assignments(id),
-  student_id INTEGER NOT NULL REFERENCES users(id), school_id INTEGER NOT NULL,
-  filename TEXT NOT NULL, mime TEXT NOT NULL, data BLOB NOT NULL,
-  submitted_at INTEGER NOT NULL, score REAL, feedback TEXT, graded_by INTEGER, graded_at INTEGER,
-  PRIMARY KEY (assignment_id, student_id)
-);
-CREATE TABLE IF NOT EXISTS teacher_exam_drafts (
-  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  draft_key TEXT NOT NULL, body_json TEXT NOT NULL, updated_at INTEGER NOT NULL,
-  PRIMARY KEY (user_id, draft_key)
-);
-CREATE TABLE IF NOT EXISTS image_owners (
-  image_id INTEGER NOT NULL REFERENCES images(id) ON DELETE CASCADE,
-  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  PRIMARY KEY (image_id, user_id)
-);
 CREATE TABLE IF NOT EXISTS blueprint_templates (
   id INTEGER PRIMARY KEY, school_id INTEGER NOT NULL, owner_id INTEGER NOT NULL, name TEXT NOT NULL,
   blueprint_json TEXT NOT NULL, shared INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL
@@ -164,11 +146,6 @@ CREATE INDEX IF NOT EXISTS cann_class ON class_announcements(class_id, pinned DE
 
 /** Cột thêm sau bản đầu: thêm vào CSDL cũ mà không mất dữ liệu (chạy lại nhiều lần vẫn an toàn). */
 const ADDED_COLUMNS = [
-  ['assignments', 'written_work', 'INTEGER NOT NULL DEFAULT 0'],
-  ['classes', 'academic_year', "TEXT NOT NULL DEFAULT '2026–2027'"],
-  ['classes', 'archived_at', 'INTEGER'],
-  ['exams', 'trashed_at', 'INTEGER'],
-  ['users', 'must_change_password', 'INTEGER NOT NULL DEFAULT 0'],
   ['questions', 'ocr_text', 'TEXT'],
   ['questions', 'source_stem', 'TEXT'],
   ['questions', 'group_id', 'TEXT'],
@@ -227,16 +204,9 @@ const ADDED_COLUMNS = [
   // File đề gốc (Word/PDF) mà đề / câu được nhập từ đó
   ['exams', 'document_id', 'INTEGER'],
   ['questions', 'document_id', 'INTEGER'],
-  // Dạng bài (tầng 4) trên bảng bằng chứng học tập
-  ['evidence', 'form', 'TEXT'],
 ];
 
 export function migrate(db) {
-  db.exec(`CREATE TABLE IF NOT EXISTS instant_checks (
-    student_id INTEGER NOT NULL REFERENCES users(id), question_key TEXT NOT NULL,
-    day TEXT NOT NULL, result_json TEXT NOT NULL,
-    PRIMARY KEY (student_id, question_key, day)
-  );`);
   const added = new Set();
   for (const [table, col, def] of ADDED_COLUMNS) {
     const has = db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col);
@@ -285,28 +255,12 @@ export function migrate(db) {
   db.exec(`CREATE TABLE IF NOT EXISTS lesson_versions (
       id INTEGER PRIMARY KEY, school_id INTEGER NOT NULL, topic TEXT NOT NULL, data_json TEXT NOT NULL,
       source TEXT, updated_by INTEGER, updated_at INTEGER NOT NULL, replaced_at INTEGER NOT NULL);
-    CREATE INDEX IF NOT EXISTS lv_topic ON lesson_versions(school_id, topic);
-    CREATE TABLE IF NOT EXISTS topic_materials (
-      id INTEGER PRIMARY KEY,
-      school_id INTEGER NOT NULL,
-      topic TEXT NOT NULL,
-      document_id INTEGER NOT NULL REFERENCES documents(id),
-      title TEXT NOT NULL,
-      file_name TEXT NOT NULL,
-      mime TEXT NOT NULL,
-      size INTEGER NOT NULL,
-      page_count INTEGER,
-      uploaded_by INTEGER,
-      updated_at INTEGER NOT NULL,
-      UNIQUE (school_id, topic)
-    );
-    CREATE INDEX IF NOT EXISTS tm_school_topic ON topic_materials(school_id, topic);`);
+    CREATE INDEX IF NOT EXISTS lv_topic ON lesson_versions(school_id, topic);`);
   db.exec(`CREATE TABLE IF NOT EXISTS exam_folders (
       id INTEGER PRIMARY KEY, school_id INTEGER NOT NULL, owner_id INTEGER NOT NULL, name TEXT NOT NULL, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS exam_folder_items (
       folder_id INTEGER NOT NULL, exam_id INTEGER NOT NULL, added_at INTEGER NOT NULL, PRIMARY KEY (folder_id, exam_id));
     CREATE INDEX IF NOT EXISTS ef_owner ON exam_folders(owner_id);`);
-  if (!db.prepare('PRAGMA table_info(exam_folders)').all().some(c => c.name === 'parent_id')) db.exec('ALTER TABLE exam_folders ADD COLUMN parent_id INTEGER');
   // Lần đầu có "đề chính thức": giữ nguyên những gì học sinh đang thấy (đề dùng chung của trường)
   if (added.has('exams.official')) db.exec("UPDATE exams SET official = 1 WHERE visibility = 'school'");
   // Đề đã giao hoặc đã có người làm thì khóa ngay
@@ -326,30 +280,6 @@ export function migrate(db) {
   for (const c of missingCode) {
     const prefix = String(c.name || 'LOP').replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase() || 'LOP';
     updCode.run(`${prefix}-${1000 + (c.id * 137) % 9000}`, c.id);
-  }
-  // Học sinh tham gia nhiều lớp học (N-N): tách khỏi ràng buộc 1 lớp duy nhất trên users.class_id
-  db.exec(`CREATE TABLE IF NOT EXISTS class_members (
-      class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
-      student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      joined_at INTEGER NOT NULL,
-      PRIMARY KEY (class_id, student_id));
-    CREATE INDEX IF NOT EXISTS cm_student ON class_members(student_id, joined_at);`);
-  db.exec(`INSERT OR IGNORE INTO class_members (class_id, student_id, joined_at)
-    SELECT class_id, id, created_at FROM users
-    WHERE role = 'student' AND class_id IS NOT NULL AND class_id IN (SELECT id FROM classes)`);
-  // Giữ phân quyền 3 vai trò (admin / teacher / student), dùng cơ chế duyệt 1 bước.
-  db.exec("UPDATE schools SET review_policy = 'single' WHERE review_policy != 'single'");
-  // Tự động điền dạng bài (Tầng 4) cho các câu hỏi cũ đã có chuyên đề nhưng chưa gán dạng.
-  const needForm = db.prepare("SELECT id, stem, options_json, topic FROM questions WHERE (form IS NULL OR form = '') AND topic IS NOT NULL").all();
-  if (needForm.length) {
-    const updForm = db.prepare('UPDATE questions SET form = ? WHERE id = ?');
-    for (const q of needForm) {
-      let opts = [];
-      try { opts = JSON.parse(q.options_json || '[]'); } catch {}
-      const text = [q.stem, ...(Array.isArray(opts) ? opts : [])].join(' ');
-      const res = classifyForm(text, q.topic);
-      if (res?.form) updForm.run(res.form, q.id);
-    }
   }
 }
 

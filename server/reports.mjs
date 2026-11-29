@@ -69,7 +69,7 @@ export function materializeDueReports({ db, now, teacherClassIds, buildReport, s
 }
 
 /** Register staff-only reports on the existing application router. */
-export function registerReports({ route, db, now, fail, audit, teacherClassIds, classStudents, sweepExpired, saveGraceMs = 30000 }) {
+export function registerReports({ route, db, now, fail, audit, teacherClassIds, sweepExpired, saveGraceMs = 30000 }) {
   db.raw.exec(schema);
   function classesFor(user, selection) {
     const allowed = teacherClassIds(user);
@@ -95,9 +95,7 @@ export function registerReports({ route, db, now, fail, audit, teacherClassIds, 
   function aggregate(user, ids, range, generatedAt) {
     const classRows = ids.length ? db.all(`SELECT id,name FROM classes WHERE school_id=? AND id IN (${ids.map(()=>'?').join(',')}) ORDER BY id`,user.school_id,...ids) : [];
     const rows = classRows.map((cls) => {
-      const students = classStudents
-        ? classStudents(cls.id)
-        : db.all("SELECT DISTINCT u.id FROM users u WHERE u.role='student' AND u.active=1 AND (u.id IN (SELECT student_id FROM class_members WHERE class_id=?) OR u.class_id=?)", cls.id, cls.id);
+      const students = db.all("SELECT id FROM users WHERE school_id=? AND class_id=? AND role='student' AND active=1",user.school_id,cls.id);
       const roster = new Set(students.map((s)=>s.id));
       const assignments = db.all(`SELECT a.* FROM assignments a WHERE a.school_id=? AND a.class_id=? AND a.open_at<? AND
         (a.open_at>=? OR (a.close_at>=? AND a.close_at<?) OR EXISTS (SELECT 1 FROM attempts t WHERE t.assignment_id=a.id AND t.school_id=a.school_id AND t.status IN ('submitted','auto_submitted') AND t.submitted_at>=? AND t.submitted_at<?))`,user.school_id,cls.id,range.end,range.start,range.start,range.end,range.start,range.end);

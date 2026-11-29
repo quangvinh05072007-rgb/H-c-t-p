@@ -3,13 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "SmartExam AI — kiểm tra, đánh giá, học cá nhân hóa Toán THPT",
+  "description": "SmartExam — kiểm tra, đánh giá, học cá nhân hóa Toán THPT (không dùng AI)",
   "scripts": {
-    "dev": "node --env-file-if-exists=.env server/dev.mjs",
-    "start": "node --env-file-if-exists=.env server/index.mjs",
+    "dev": "node server/dev.mjs",
+    "start": "node server/index.mjs",
     "build": "vite build",
-    "seed": "node --env-file-if-exists=.env server/seed.mjs",
-    "test": "node --test \"tests/*.test.mjs\" && tsx --test \"src/utils/*.test.ts\"",
+    "seed": "node server/seed.mjs",
+    "test": "node --test \"tests/*.test.mjs\"",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
     "check": "npm run typecheck && npm test && npm run build",
@@ -21,19 +21,15 @@
     "node": ">=22.13"
   },
   "dependencies": {
-    "@cortex-js/compute-engine": "0.55.6",
-    "@napi-rs/canvas": "0.1.80",
+    "@cortex-js/compute-engine": "^0.192.0",
     "@pdf-lib/fontkit": "^1.1.1",
-    "@tesseract.js-data/eng": "1.0.0",
-    "@tesseract.js-data/vie": "1.0.0",
     "@tiptap/extension-mathematics": "^3.32.0",
     "@tiptap/extension-table": "^3.32.0",
     "@tiptap/react": "^3.32.0",
     "@tiptap/starter-kit": "^3.32.0",
     "docx": "^9.15.4",
-    "emf-converter": "5.0.3",
     "jszip": "^3.10.1",
-    "katex": "0.18.2",
+    "katex": "^0.16.11",
     "lucide-react": "^1.73.0",
     "mathjax-full": "^3.2.2",
     "mathlive": "^0.111.1",
@@ -41,22 +37,14 @@
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^4.10.38",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "tesseract.js": "7.0.0"
+    "react-dom": "^18.3.1"
   },
   "devDependencies": {
     "@types/katex": "^0.16.7",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
-    "@vitejs/plugin-react": "5.2.0",
-    "playwright": "^1.56.1",
-    "tsx": "^4.23.15",
+    "@vitejs/plugin-react": "^4.3.4",
     "typescript": "^5.6.3",
-    "vite": "7.3.8"
-  },
-  "overrides": {
-    "emf-converter": {
-      "@napi-rs/canvas": "$@napi-rs/canvas"
-    }
+    "vite": "^5.4.11"
   }
 }

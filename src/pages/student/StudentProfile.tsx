@@ -1,530 +1,269 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  ArrowDown,
-  ChevronLeft,
-  ChevronRight,
-  ClipboardList,
-  FileText,
-  GraduationCap,
-  LibraryBig,
-  Loader2,
-  MessageSquareWarning,
-  Search,
-  X,
-} from 'lucide-react';
-import { download, get } from '../../api';
-import { ErrorBox, fmtScore, go, scoreColor, useApp } from '../../ui/kit';
-import {
-  buildHistoryQueryString,
-  buildPaginationPages,
-  DEFAULT_HISTORY_STATE,
-  formatHistoryDate,
-  formatHistoryDuration,
-  formatHistoryTime,
-  hasActiveHistoryFilter,
-  HISTORY_CATEGORY_TABS,
-  HISTORY_SORT_OPTIONS,
-  HISTORY_TIME_OPTIONS,
-  HistoryCategory,
-  HistoryFilterState,
-  HistoryItem,
-  HistoryResponse,
-  HistorySort,
-  HistoryTimeRange,
-  loadHistoryState,
-  saveHistoryState,
-  SCORE_STATE_LABEL,
-} from '../../utils/historyHelpers';
+import { useMemo, useState } from 'react';
+import { BookMarked, ChevronRight, CircleAlert, Flame, Lightbulb, MessageSquareWarning, Target, TrendingUp, TriangleAlert } from 'lucide-react';
+import { get, post } from '../../api';
+import { ErrorBox, fmtDate, fmtDateTime, fmtScore, go, Loading, scoreColor, useApp, useAsync } from '../../ui/kit';
 
-const PAGE_SIZE = 15;
+type ScorePoint = { id: number; at: number; score10: number; type: string; title: string };
+type HistoryRow = { id: number; title: string; type: string; className: string | null; at: number; score10: number | null; hidden: boolean; questions: number };
+type Insight = { key: string; tone: 'bad' | 'warn' | 'info' | 'good'; title: string; body: string; action?: { kind: 'topic' | 'notebook' | 'practice'; topic?: string } };
+type TopicCell = { code: string; grade: number; name: string; n: number; value: number | null; band: 'weak' | 'ok' | 'strong' | null };
+type Profile = {
+  summary: { done: number; avg10: number | null; best: number | null; streak: { current: number; longest: number }; reviewDue: number; appealsOpen: number };
+  target: number | null;
+  forecast: { score: number; low: number; high: number } | null;
+  scores: ScorePoint[];
+  history: HistoryRow[];
+  topics: TopicCell[];
+  errors: { type: string; label: string; n: number }[];
+  insights: Insight[];
+};
 
-function CategoryIcon({ category }: { category: HistoryItem['category'] }) {
-  if (category === 'topic') {
-    return (
-      <span className="hs3-cat-icon is-topic" aria-hidden="true">
-        <LibraryBig size={19} strokeWidth={1.85} />
-      </span>
-    );
-  }
-  if (category === 'exam') {
-    return (
-      <span className="hs3-cat-icon is-exam" aria-hidden="true">
-        <FileText size={19} strokeWidth={1.85} />
-      </span>
-    );
-  }
-  if (category === 'class') {
-    return (
-      <span className="hs3-cat-icon is-class" aria-hidden="true">
-        <GraduationCap size={19} strokeWidth={1.85} />
-      </span>
-    );
-  }
-  return (
-    <span className="hs3-cat-icon is-other" aria-hidden="true">
-      <ClipboardList size={19} strokeWidth={1.85} />
-    </span>
-  );
-}
-
-function EmptyHistoryIllustration({ mode }: { mode: 'empty' | 'not-found' }) {
-  if (mode === 'not-found') {
-    return (
-      <svg className="hs3-empty-svg" viewBox="0 0 88 72" fill="none" aria-hidden="true">
-        <rect x="14" y="10" width="44" height="52" rx="8" fill="var(--hs3-mint)" stroke="var(--hs3-teal)" strokeOpacity="0.28" strokeWidth="1.5" />
-        <path d="M24 24H48M24 33H42M24 42H36" stroke="var(--hs3-teal)" strokeOpacity="0.55" strokeWidth="2.2" strokeLinecap="round" />
-        <circle cx="58" cy="46" r="14" fill="var(--surface)" stroke="var(--hs3-teal)" strokeWidth="2" />
-        <path d="M68 56L75 63" stroke="var(--hs3-teal)" strokeWidth="2.4" strokeLinecap="round" />
-        <path d="M53.5 41.5L62.5 50.5M62.5 41.5L53.5 50.5" stroke="var(--ink-3)" strokeWidth="1.8" strokeLinecap="round" />
-      </svg>
-    );
-  }
-  return (
-    <svg className="hs3-empty-svg" viewBox="0 0 88 72" fill="none" aria-hidden="true">
-      <rect x="16" y="12" width="46" height="50" rx="8" fill="var(--hs3-mint)" stroke="var(--hs3-teal)" strokeOpacity="0.28" strokeWidth="1.5" />
-      <rect x="26" y="8" width="26" height="9" rx="4.5" fill="var(--surface)" stroke="var(--hs3-teal)" strokeWidth="1.5" />
-      <path d="M27 29H51M27 38H47M27 47H41" stroke="var(--hs3-teal)" strokeOpacity="0.55" strokeWidth="2.2" strokeLinecap="round" />
-      <circle cx="64" cy="48" r="13" fill="var(--surface)" stroke="var(--hs3-teal)" strokeWidth="1.8" />
-      <path d="M64 41.5V48L68.5 50.5" stroke="var(--hs3-teal)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
+const TYPE_LABEL: Record<string, string> = { assignment: 'Bài giao', timed: 'Thi thật', practice: 'Luyện tập', mock: 'Thi thử THPT' };
+const TYPE_CLASS: Record<string, string> = { assignment: 'is-sky', timed: 'is-rose', practice: 'is-green', mock: 'is-amber' };
+const ICON = { bad: TriangleAlert, warn: CircleAlert, info: Lightbulb, good: TrendingUp } as const;
 
 export function StudentProfile() {
   const { toast } = useApp();
-  const [filterState, setFilterState] = useState<HistoryFilterState>(() => loadHistoryState());
-  const [searchInput, setSearchInput] = useState<string>(() => loadHistoryState().q);
-  const [data, setData] = useState<HistoryResponse | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
-  const [downloadingId, setDownloadingId] = useState<number | null>(null);
+  const { data, error, loading, reload } = useAsync(() => get<Profile>('/api/student/profile'), []);
+  const [filter, setFilter] = useState<string>('all');
+  const [busy, setBusy] = useState(false);
 
-  const reqSeq = useRef(0);
+  const history = useMemo(() => (data?.history ?? []).filter((h) => filter === 'all' || h.type === filter), [data, filter]);
+  if (loading) return <Loading text="Đang mở hồ sơ…" />;
+  if (error || !data) return <ErrorBox error={error ?? 'Không mở được hồ sơ.'} onRetry={reload} />;
 
-  // Sync state to sessionStorage so returning from Result Detail preserves exact page & filters
-  useEffect(() => {
-    saveHistoryState(filterState);
-  }, [filterState]);
-
-  // Debounce search input smoothly without losing immediate typing responsiveness
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setFilterState((prev) => {
-        if (prev.q === searchInput) return prev;
-        return { ...prev, q: searchInput, page: 1 };
-      });
-    }, 160);
-    return () => window.clearTimeout(timer);
-  }, [searchInput]);
-
-  const fetchHistory = useCallback(async (state: HistoryFilterState) => {
-    const seq = ++reqSeq.current;
-    setLoading(true);
-    setError(null);
+  const practiceTopic = async (topic?: string) => {
+    setBusy(true);
     try {
-      const qs = buildHistoryQueryString(state, PAGE_SIZE);
-      const res = await get<HistoryResponse>(`/api/student/history?${qs}`);
-      if (seq !== reqSeq.current) return;
-      setData(res);
-      if (res.page !== state.page) {
-        setFilterState((prev) => (prev.page === res.page ? prev : { ...prev, page: res.page }));
-      }
+      const a = await post<any>('/api/practice/start', topic ? { mode: 'topic', topics: [topic], count: 8 } : { mode: 'weak', count: 10 });
+      go(`/thi/${a.id}`);
     } catch (e: any) {
-      if (seq !== reqSeq.current) return;
-      setError(e?.message || 'Không tải được lịch sử bài làm.');
-    } finally {
-      if (seq === reqSeq.current) setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchHistory(filterState);
-  }, [filterState, fetchHistory]);
-
-  const updateCategory = (category: HistoryCategory) => {
-    setFilterState((prev) => ({ ...prev, category, page: 1 }));
-  };
-
-  const updateRange = (range: HistoryTimeRange) => {
-    setFilterState((prev) => ({
-      ...prev,
-      range,
-      from: range === 'custom' ? prev.from : '',
-      to: range === 'custom' ? prev.to : '',
-      page: 1,
-    }));
-  };
-
-  const updateSort = (sort: HistorySort) => {
-    setFilterState((prev) => ({ ...prev, sort, page: 1 }));
-  };
-
-  const updatePage = (page: number) => {
-    setFilterState((prev) => ({ ...prev, page }));
-    document.getElementById('main-content')?.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const resetFilters = () => {
-    setSearchInput('');
-    setFilterState({ ...DEFAULT_HISTORY_STATE });
-  };
-
-  const handleDownloadPdf = async (item: HistoryItem) => {
-    if (downloadingId !== null) return;
-    setDownloadingId(item.id);
-    try {
-      const fallback = `de-thi-${item.id}${item.variantCode ? `-ma-${item.variantCode}` : ''}.pdf`;
-      await download(`/api/attempts/${item.id}/pdf`, fallback);
-    } catch (e: any) {
-      toast(e?.message || 'Không thể tải đề PDF. Vui lòng thử lại.');
-    } finally {
-      setDownloadingId(null);
+      toast(e.message);
+      setBusy(false);
     }
   };
-
-  const items = data?.items ?? [];
-  const total = data?.total ?? 0;
-  const totalAll = data?.totalAll ?? 0;
-  const totalPages = data?.totalPages ?? 1;
-  const currentPage = data?.page ?? filterState.page;
-  const appealsOpen = data?.appealsOpen ?? 0;
-  const isInitialLoad = loading && data === null;
-  const showControls = totalAll > 0 || hasActiveHistoryFilter(filterState) || isInitialLoad;
+  const runAction = (a?: Insight['action']) => {
+    if (!a) return;
+    if (a.kind === 'notebook') go('/so-tay-loi-sai');
+    else if (a.kind === 'topic') go(`/tu-hoc?chuyen-de=${encodeURIComponent(a.topic ?? '')}`);
+    else practiceTopic();
+  };
+  const actionLabel = (a?: Insight['action']) => (!a ? null : a.kind === 'notebook' ? 'Mở Sổ tay lỗi sai' : a.kind === 'topic' ? 'Học chuyên đề này' : 'Luyện 10 câu');
+  const s = data.summary;
+  const typesPresent = Array.from(new Set(data.history.map((h) => h.type)));
 
   return (
-    <div className="su-page hs3-page">
-      {/* 1. Header — Tinh gọn, không KPI bar, không banner */}
-      <header className="hs3-header">
-        <div className="hs3-header-copy">
-          <h1>Lịch sử</h1>
-          <p className="hs3-subtitle">Xem lại bài làm và kết quả của bạn.</p>
+    <div className="su-page">
+      <header className="su-head">
+        <div>
+          <h1>Hồ sơ học tập</h1>
+          <p className="su-sub">Theo dõi tiến bộ, nhận ra vấn đề sớm</p>
         </div>
-
-        <button
-          type="button"
-          className="hs3-appeal-btn"
-          onClick={() => go('/khieu-nai')}
-        >
-          <MessageSquareWarning size={15} strokeWidth={1.85} aria-hidden="true" />
-          <span>Khiếu nại{appealsOpen > 0 ? ` (${appealsOpen})` : ''}</span>
-        </button>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button type="button" className="btn" onClick={() => go('/tien-bo')}>
+            <BookMarked size={15} aria-hidden="true" /> Câu cần ôn{s.reviewDue ? ` (${s.reviewDue})` : ''}
+          </button>
+          <button type="button" className="btn" onClick={() => go('/khieu-nai')}>
+            <MessageSquareWarning size={15} aria-hidden="true" /> Khiếu nại{s.appealsOpen ? ` (${s.appealsOpen})` : ''}
+          </button>
+        </div>
       </header>
 
-      {/* 2. Bộ lọc loại bài làm (Underline Tabs) */}
-      {showControls && (
-        <nav className="hs3-tabs" role="tablist" aria-label="Lọc theo loại bài làm">
-          {HISTORY_CATEGORY_TABS.map((t) => {
-            const active = filterState.category === t.key;
-            const count = data?.counts?.[t.key];
-            return (
-              <button
-                key={t.key}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                className={`hs3-tab ${active ? 'is-active' : ''}`}
-                onClick={() => updateCategory(t.key)}
-              >
-                <span>{t.label}</span>
-                {typeof count === 'number' && count > 0 && (
-                  <span className="hs3-tab-count tabular-nums">{count}</span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
-      )}
-
-      {/* 3. Thanh tìm kiếm, lọc thời gian & sắp xếp */}
-      {showControls && (
-        <div className="hs3-toolbar-wrap" role="region" aria-label="Tìm kiếm và sắp xếp lịch sử">
-          <div className="hs3-toolbar">
-            <label className="hs3-search">
-              <Search size={15} className="hs3-search-ico" aria-hidden="true" />
-              <input
-                type="search"
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Tìm bài làm..."
-                aria-label="Tìm bài làm"
-              />
-              {searchInput && (
-                <button
-                  type="button"
-                  className="hs3-search-clear"
-                  aria-label="Xóa từ khóa tìm kiếm"
-                  onClick={() => {
-                    setSearchInput('');
-                    setFilterState((prev) => ({ ...prev, q: '', page: 1 }));
-                  }}
-                >
-                  <X size={14} aria-hidden="true" />
-                </button>
-              )}
-            </label>
-
-            <div className="hs3-toolbar-right">
-              <select
-                className="hs3-select"
-                value={filterState.range}
-                onChange={(e) => updateRange(e.target.value as HistoryTimeRange)}
-                aria-label="Lọc theo thời gian"
-              >
-                {HISTORY_TIME_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                className="hs3-select"
-                value={filterState.sort}
-                onChange={(e) => updateSort(e.target.value as HistorySort)}
-                aria-label="Sắp xếp bài làm"
-              >
-                {HISTORY_SORT_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {filterState.range === 'custom' && (
-            <div className="hs3-custom-dates" aria-label="Chọn khoảng thời gian tùy chọn">
-              <label className="hs3-date-field">
-                <span>Từ ngày</span>
-                <input
-                  type="date"
-                  value={filterState.from}
-                  max={filterState.to || undefined}
-                  onChange={(e) => setFilterState((prev) => ({ ...prev, from: e.target.value, page: 1 }))}
-                />
-              </label>
-              <label className="hs3-date-field">
-                <span>Đến ngày</span>
-                <input
-                  type="date"
-                  value={filterState.to}
-                  min={filterState.from || undefined}
-                  onChange={(e) => setFilterState((prev) => ({ ...prev, to: e.target.value, page: 1 }))}
-                />
-              </label>
-              {(filterState.from || filterState.to) && (
-                <button
-                  type="button"
-                  className="hs3-link-btn"
-                  onClick={() => setFilterState((prev) => ({ ...prev, from: '', to: '', page: 1 }))}
-                >
-                  Xóa ngày
-                </button>
-              )}
-            </div>
-          )}
+      <div className="pf-stats">
+        <div className="pf-stat">
+          <span>Điểm TB 10 bài gần nhất</span>
+          <b style={{ color: scoreColor(s.avg10) }}>{s.avg10 === null ? '—' : fmtScore(s.avg10)}</b>
         </div>
-      )}
+        <div className="pf-stat">
+          <span>Cao nhất</span>
+          <b style={{ color: scoreColor(s.best) }}>{s.best === null ? '—' : fmtScore(s.best)}</b>
+        </div>
+        <div className="pf-stat">
+          <span><Target size={13} aria-hidden="true" /> Mục tiêu · dự báo</span>
+          <b>
+            {data.target ? fmtScore(data.target) : '—'}
+            <small> · {data.forecast ? fmtScore(data.forecast.score) : 'chưa đủ bài'}</small>
+          </b>
+        </div>
+        <div className="pf-stat">
+          <span><Flame size={13} aria-hidden="true" /> Chuỗi ngày học</span>
+          <b>{s.streak.current}<small> ngày · dài nhất {s.streak.longest}</small></b>
+        </div>
+        <div className="pf-stat">
+          <span>Bài đã làm</span>
+          <b>{s.done}</b>
+        </div>
+      </div>
 
-      {/* 4. Danh sách lịch sử — Bảng thống nhất 3 cột (Phương án A) */}
-      <section className="hs3-table-shell" aria-label="Danh sách lịch sử bài làm">
-        {error ? (
-          <div className="hs3-state-box">
-            <ErrorBox error={error} onRetry={() => fetchHistory(filterState)} />
+      <div className="pf-top">
+        <section className="su-card" aria-label="Xu hướng điểm">
+          <div className="su-card-head">
+            <h2>Xu hướng điểm</h2>
+            <span className="su-row-meta" style={{ margin: 0 }}>{data.scores.length} bài có điểm</span>
           </div>
-        ) : isInitialLoad ? (
-          <div className="hs3-skeleton-list" aria-busy="true" aria-label="Đang tải danh sách lịch sử">
-            {Array.from({ length: 6 }).map((_, idx) => (
-              <div key={idx} className="hs3-skeleton-row">
-                <div className="hs3-sk-icon" />
-                <div className="hs3-sk-copy">
-                  <div className="hs3-sk-line is-title" />
-                  <div className="hs3-sk-line is-meta" />
-                </div>
-                <div className="hs3-sk-date" />
-                <div className="hs3-sk-score" />
-              </div>
-            ))}
-          </div>
-        ) : totalAll === 0 ? (
-          <div className="hs3-empty" data-testid="history-empty-initial">
-            <EmptyHistoryIllustration mode="empty" />
-            <h2>Chưa có bài làm nào</h2>
-            <p>Các bài luyện tập và bài kiểm tra đã nộp sẽ được lưu tại đây.</p>
-            <div className="hs3-empty-actions">
-              <a className="btn primary sm" href="#/chuyen-de">
-                Khám phá chuyên đề
-              </a>
-              <a className="btn sm" href="#/luyen-tap">
-                Luyện đề thi
-              </a>
-            </div>
-          </div>
-        ) : items.length === 0 ? (
-          <div className="hs3-empty" data-testid="history-empty-search">
-            <EmptyHistoryIllustration mode="not-found" />
-            <h2>Không tìm thấy bài làm</h2>
-            <p>Hãy thử thay đổi từ khóa hoặc bộ lọc.</p>
-            <div className="hs3-empty-actions">
-              <button type="button" className="btn sm" onClick={resetFilters}>
-                Xóa bộ lọc
-              </button>
-            </div>
-          </div>
-        ) : (
-          <>
-            <div className={`hs3-table-wrap ${loading ? 'is-refreshing' : ''}`}>
-              <div className="hs3-table" role="table" aria-label="Lịch sử bài làm" data-testid="history-table">
-                <div className="hs3-thead" role="rowgroup">
-                  <div className="hs3-head-row" role="row">
-                    <div role="columnheader" className="hs3-th hs3-th-work">Bài làm</div>
-                    <div role="columnheader" className="hs3-th hs3-th-date">Ngày nộp</div>
-                    <div role="columnheader" className="hs3-th hs3-th-score">Điểm</div>
+          <ScoreChart points={data.scores} target={data.target} />
+        </section>
+
+        <section className="su-card" aria-label="Vấn đề đang gặp">
+          <div className="su-card-head"><h2>Vấn đề đang gặp</h2></div>
+          <div className="pf-insights">
+            {data.insights.map((it) => {
+              const I = ICON[it.tone];
+              const label = actionLabel(it.action);
+              return (
+                <div key={it.key} className={`pf-insight is-${it.tone}`}>
+                  <div className="pf-insight-icon"><I size={16} aria-hidden="true" /></div>
+                  <div style={{ minWidth: 0 }}>
+                    <strong>{it.title}</strong>
+                    <p>{it.body}</p>
+                    {label && (
+                      <button type="button" className="su-link" disabled={busy} onClick={() => runAction(it.action)}>{label} →</button>
+                    )}
                   </div>
                 </div>
-                <div className="hs3-tbody" role="rowgroup">
-                  {items.map((item) => {
-                    const durationText = formatHistoryDuration(item.durationMin);
-                    const dateStr = formatHistoryDate(item.at);
-                    const timeStr = formatHistoryTime(item.at);
-                    const isDownloading = downloadingId === item.id;
+              );
+            })}
+          </div>
+        </section>
+      </div>
 
-                    return (
-                      <div key={item.id} role="row" className="hs3-row" data-testid={`history-row-${item.id}`}>
-                        <div role="cell" className="hs3-td hs3-td-work">
-                          <div className="hs3-work-cell">
-                            <CategoryIcon category={item.category} />
-
-                            <div className="hs3-work-body">
-                              <a
-                                href={`#/ket-qua/${item.id}`}
-                                className="hs3-title-link"
-                              >
-                                {item.title}
-                              </a>
-
-                              <div className="hs3-meta-line">
-                                <span>{item.categoryLabel}</span>
-                                {item.className && (
-                                  <>
-                                    <span className="hs3-sep" aria-hidden="true">·</span>
-                                    <span>Lớp {item.className}</span>
-                                  </>
-                                )}
-                                <span className="hs3-sep hs3-mobile-only" aria-hidden="true">·</span>
-                                <span className="hs3-mobile-only tabular-nums">{dateStr}</span>
-                                {durationText && (
-                                  <>
-                                    <span className="hs3-sep" aria-hidden="true">·</span>
-                                    <span className="tabular-nums">{durationText}</span>
-                                  </>
-                                )}
-                                {item.canDownloadPdf && (
-                                  <>
-                                    <span className="hs3-sep" aria-hidden="true">·</span>
-                                    <button
-                                      type="button"
-                                      className={`hs3-pdf-link ${isDownloading ? 'is-loading' : ''}`}
-                                      title="Tải đề thi PDF"
-                                      aria-label={`Tải đề thi PDF: ${item.title}`}
-                                      disabled={downloadingId !== null}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleDownloadPdf(item);
-                                      }}
-                                    >
-                                      {isDownloading ? (
-                                        <Loader2 size={12} className="hs3-spin" aria-hidden="true" />
-                                      ) : (
-                                        <ArrowDown size={12} strokeWidth={2.2} aria-hidden="true" />
-                                      )}
-                                      <span>PDF</span>
-                                    </button>
-                                  </>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div role="cell" className="hs3-td hs3-td-date">
-                          <span className="hs3-date-main tabular-nums">{dateStr}</span>
-                          {timeStr && <span className="hs3-date-time tabular-nums">{timeStr}</span>}
-                        </div>
-
-                        <div role="cell" className="hs3-td hs3-td-score">
-                          {item.scoreState === 'published' && item.score10 !== null ? (
-                            <span className="hs3-score-box tabular-nums">
-                              <strong className="hs3-score-val" style={{ color: scoreColor(item.score10) }}>
-                                {fmtScore(item.score10)}
-                              </strong>
-                              <span className="hs3-score-den">/10</span>
-                            </span>
-                          ) : (
-                            <span className={`hs3-score-state is-${item.scoreState}`}>
-                              {SCORE_STATE_LABEL[item.scoreState === 'published' ? 'pending' : item.scoreState]}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
+      <section className="su-card" aria-label="Bản đồ chuyên đề">
+        <div className="su-card-head">
+          <h2>Bản đồ chuyên đề</h2>
+          <div className="pf-legend" aria-hidden="true">
+            <span><i className="is-weak" />Dưới 50%</span>
+            <span><i className="is-ok" />50–75%</span>
+            <span><i className="is-strong" />Trên 75%</span>
+            <span><i className="is-none" />Chưa đủ dữ liệu</span>
+          </div>
+        </div>
+        {[10, 11, 12].map((g) => (
+          <div key={g} className="pf-grade">
+            <div className="pf-grade-name">Lớp {g}</div>
+            <div className="pf-cells">
+              {data.topics.filter((t) => t.grade === g).map((t) => (
+                <button
+                  key={t.code}
+                  type="button"
+                  className={`pf-cell is-${t.band ?? 'none'}`}
+                  onClick={() => go(`/tu-hoc?chuyen-de=${encodeURIComponent(t.code)}`)}
+                  title={t.value === null ? `${t.name}: ${t.n ? `mới ${t.n} câu, cần thêm để đánh giá` : 'chưa làm câu nào'}` : `${t.name}: đúng ${Math.round(t.value * 100)}% (${t.n} câu)`}
+                >
+                  <span className="pf-cell-name">{t.name}</span>
+                  <span className="pf-cell-val">{t.value === null ? (t.n ? `${t.n} câu` : '—') : `${Math.round(t.value * 100)}%`}</span>
+                </button>
+              ))}
             </div>
-
-            {/* 5. Footer & Phân trang */}
-            <footer className="hs3-footer" aria-label="Phân trang lịch sử">
-              <div className="hs3-footer-info tabular-nums">
-                Hiển thị {data?.fromIndex ?? 0}–{data?.toIndex ?? 0} trong {total} bài làm
-              </div>
-
-              {totalPages > 1 && (
-                <nav className="hs3-pagination" aria-label="Điều hướng trang">
-                  <button
-                    type="button"
-                    className="hs3-page-btn"
-                    disabled={currentPage <= 1 || loading}
-                    aria-label="Trang trước"
-                    onClick={() => updatePage(currentPage - 1)}
-                  >
-                    <ChevronLeft size={15} aria-hidden="true" />
-                  </button>
-
-                  {buildPaginationPages(currentPage, totalPages).map((token, idx) =>
-                    token === 'ellipsis' ? (
-                      <span key={`e-${idx}`} className="hs3-page-ellipsis" aria-hidden="true">
-                        …
-                      </span>
-                    ) : (
-                      <button
-                        key={token}
-                        type="button"
-                        className={`hs3-page-btn tabular-nums ${token === currentPage ? 'is-active' : ''}`}
-                        aria-current={token === currentPage ? 'page' : undefined}
-                        disabled={loading}
-                        onClick={() => updatePage(token)}
-                      >
-                        {token}
-                      </button>
-                    ),
-                  )}
-
-                  <button
-                    type="button"
-                    className="hs3-page-btn"
-                    disabled={currentPage >= totalPages || loading}
-                    aria-label="Trang sau"
-                    onClick={() => updatePage(currentPage + 1)}
-                  >
-                    <ChevronRight size={15} aria-hidden="true" />
-                  </button>
-                </nav>
-              )}
-            </footer>
-          </>
-        )}
+          </div>
+        ))}
       </section>
+
+      <div className="pf-bottom">
+        <section className="su-card" aria-label="Lịch sử làm bài">
+          <div className="su-card-head">
+            <h2>Lịch sử làm bài</h2>
+            <div className="seg" role="group" aria-label="Lọc loại bài">
+              <button type="button" className={filter === 'all' ? 'on' : ''} onClick={() => setFilter('all')}>Tất cả</button>
+              {typesPresent.map((t) => (
+                <button key={t} type="button" className={filter === t ? 'on' : ''} onClick={() => setFilter(t)}>{TYPE_LABEL[t] ?? t}</button>
+              ))}
+            </div>
+          </div>
+          {history.length === 0 ? (
+            <div className="su-empty">Chưa có bài nào.</div>
+          ) : (
+            <div className="su-list">
+              {history.map((h) => (
+                <a key={h.id} className="pf-row" href={`#/ket-qua/${h.id}`}>
+                  <span className={`ex-card-cat ${TYPE_CLASS[h.type] ?? ''}`}>{TYPE_LABEL[h.type] ?? h.type}</span>
+                  <span className="pf-row-main">
+                    <span className="pf-row-title">{h.title}</span>
+                    <span className="pf-row-meta">{fmtDateTime(h.at)}{h.className ? ` · Lớp ${h.className}` : ''} · {h.questions} câu</span>
+                  </span>
+                  <b className="pf-row-score" style={{ color: scoreColor(h.score10) }}>{h.hidden ? 'Chờ điểm' : h.score10 === null ? '—' : fmtScore(h.score10)}</b>
+                  <ChevronRight size={16} aria-hidden="true" />
+                </a>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="su-card" aria-label="Kiểu lỗi 30 ngày">
+          <div className="su-card-head"><h2>Kiểu lỗi · 30 ngày</h2></div>
+          {data.errors.length === 0 ? (
+            <div className="su-row-meta">Chưa ghi nhận lỗi nào.</div>
+          ) : (
+            <div className="su-list">
+              {data.errors.map((e) => (
+                <div key={e.type} style={{ padding: '7px 0' }}>
+                  <div className="su-topic-foot">
+                    <span style={{ color: 'var(--ink)', fontWeight: 600 }}>{e.label}</span>
+                    <b style={{ color: 'var(--ink)' }}>{e.n} câu</b>
+                  </div>
+                  <div className="su-bar" style={{ marginTop: 6 }}>
+                    <span style={{ width: `${(e.n / data.errors[0].n) * 100}%`, background: 'var(--violet)' }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+/** Đường điểm theo thời gian (một chuỗi), có đường mục tiêu và chú thích khi rê chuột. */
+function ScoreChart({ points, target }: { points: ScorePoint[]; target: number | null }) {
+  const [hover, setHover] = useState<number | null>(null);
+  if (points.length < 2) {
+    return <div className="su-empty" style={{ padding: '28px 0' }}>Cần ít nhất 2 bài có điểm để vẽ xu hướng.</div>;
+  }
+  const W = 560;
+  const H = 210;
+  const pad = { l: 30, r: 14, t: 12, b: 26 };
+  const iw = W - pad.l - pad.r;
+  const ih = H - pad.t - pad.b;
+  const x = (i: number) => pad.l + (points.length === 1 ? iw / 2 : (i / (points.length - 1)) * iw);
+  const y = (v: number) => pad.t + ih - (v / 10) * ih;
+  const path = points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(p.score10).toFixed(1)}`).join(' ');
+  const hp = hover !== null ? points[hover] : null;
+  return (
+    <div className="pf-chart">
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Điểm ${points.length} bài gần nhất, từ ${fmtScore(points[0].score10)} đến ${fmtScore(points[points.length - 1].score10)}`}
+        onMouseLeave={() => setHover(null)}>
+        {[0, 2.5, 5, 7.5, 10].map((v) => (
+          <g key={v}>
+            <line x1={pad.l} x2={W - pad.r} y1={y(v)} y2={y(v)} className="pf-grid" />
+            <text x={pad.l - 6} y={y(v) + 4} className="pf-axis" textAnchor="end">{v.toLocaleString('vi-VN')}</text>
+          </g>
+        ))}
+        {target ? (
+          <g>
+            <line x1={pad.l} x2={W - pad.r} y1={y(target)} y2={y(target)} className="pf-target" />
+            <text x={W - pad.r} y={y(target) - 5} className="pf-axis" textAnchor="end">Mục tiêu {fmtScore(target)}</text>
+          </g>
+        ) : null}
+        <path d={path} className="pf-line" />
+        {hp && <line x1={x(hover!)} x2={x(hover!)} y1={pad.t} y2={pad.t + ih} className="pf-cross" />}
+        {points.map((p, i) => (
+          <circle key={p.id} cx={x(i)} cy={y(p.score10)} r={hover === i ? 6 : 4.5} className="pf-dot" />
+        ))}
+        <text x={pad.l} y={H - 6} className="pf-axis">{fmtDate(points[0].at)}</text>
+        <text x={W - pad.r} y={H - 6} className="pf-axis" textAnchor="end">{fmtDate(points[points.length - 1].at)}</text>
+        {/* Vùng bắt chuột rộng hơn chấm điểm */}
+        {points.map((p, i) => (
+          <rect key={`h${p.id}`} x={x(i) - iw / points.length / 2} y={pad.t} width={Math.max(10, iw / points.length)} height={ih} fill="transparent"
+            onMouseEnter={() => setHover(i)} onClick={() => go(`/ket-qua/${p.id}`)} style={{ cursor: 'pointer' }} />
+        ))}
+      </svg>
+      {hp && (
+        <div className="pf-tip" style={{ left: `${(x(hover!) / W) * 100}%` }}>
+          <b>{fmtScore(hp.score10)}</b> · {TYPE_LABEL[hp.type] ?? hp.type}
+          <div>{hp.title}</div>
+          <small>{fmtDateTime(hp.at)}</small>
+        </div>
+      )}
     </div>
   );
 }

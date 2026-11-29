@@ -2,12 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDown,
-  ArrowRight,
   ArrowUp,
   BookOpen,
   CheckCircle2,
   Database,
   FilePlus2,
+  FolderPlus,
   Layers,
   PenLine,
   Printer,
@@ -24,38 +24,59 @@ import { MathText } from '../../ui/MathText';
 import {
   go,
   LevelBadge,
+  Loading,
+  Modal,
   SourceBadge,
   topicName,
   useApp,
   useAsync,
   useRoute,
 } from '../../ui/kit';
-import { WordExamComposer } from '../../ui/examBuilder/WordExamComposer';
-import { useServerDraft } from '../../ui/examBuilder/useServerDraft';
 import { ExamPrintModal } from '../../ui/ExamPrintModal';
+import { CreateExamActionBar } from '../../ui/TeacherNavBars';
+import { Draft, QuestionEditor } from '../../ui/QuestionEditor';
 import { AssignExamDrawer } from '../../ui/AssignExamDrawer';
-import { ExamBuilderInspectorBank } from '../../ui/examBuilder/ExamBuilderInspectorBank';
-import {
-  EXAM_BUILDER_PRESETS as PRESETS,
-  ExamBlueprintConfig as Bp,
-  ExamBuilderInspectorConfig,
-} from '../../ui/examBuilder/ExamBuilderInspectorConfig';
-import { ExamBuilderModals, InlineEditingState } from '../../ui/examBuilder/ExamBuilderModals';
 import {
   analyzeExamDiagnostics,
   computeExamMatrix,
   consumeBuilderHandoff,
 } from '../../utils/examHandoff';
-import { validateThpt2025Matrix } from '../../utils/examMatrixValidator';
 
-export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word' }) {
+const PRESETS = {
+  official: {
+    label: 'Đề tốt nghiệp chuẩn',
+    counts: { mcq: 12, tf: 4, short: 6 },
+    levels: { 1: 40, 2: 30, 3: 30 },
+    durationMin: 90,
+  },
+  test45: {
+    label: 'Kiểm tra 45 phút',
+    counts: { mcq: 8, tf: 2, short: 3 },
+    levels: { 1: 40, 2: 40, 3: 20 },
+    durationMin: 45,
+  },
+  quiz15: {
+    label: 'Kiểm tra 15 phút',
+    counts: { mcq: 4, tf: 1, short: 2 },
+    levels: { 1: 50, 2: 30, 3: 20 },
+    durationMin: 15,
+  },
+};
+
+type Bp = {
+  counts: Record<string, number>;
+  levels: Record<string, number>;
+  durationMin: number;
+  topics: string[];
+};
+
+export function ExamBuilder() {
   const { query } = useRoute();
-  const { user, meta, toast } = useApp();
-  const isAdmin = user.role === 'admin';
-  const canEditQ = (q: any) => isAdmin || (q && q.scope === 'private');
+  const { meta, user, toast } = useApp();
 
   const cidParam = query.get('classId');
   const defaultClassId = cidParam && /^\d+$/.test(cidParam) ? Number(cidParam) : null;
+  const classSuffix = defaultClassId ? `?classId=${defaultClassId}` : '';
 
   const [editingExamId, setEditingExamId] = useState<number | null>(() => {
     const eid = query.get('examId');
@@ -74,17 +95,14 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
   );
   const [variants, setVariants] = useState(4);
   const [gen, setGen] = useState<any | null>(null);
-  const [lockedIds, setLockedIds] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
 
   const [selectedIdx, setSelectedIdx] = useState<number>(0);
   const [inspectorTab, setInspectorTab] = useState<'question' | 'bank' | 'matrix' | 'config'>(() =>
     query.get('handoff') || query.get('examId') ? 'question' : 'config',
   );
-  const [source, setSource] = useState<'bank' | 'word' | null>(() =>
-    initialSource ?? (query.get('examId') || query.get('handoff') || query.get('topics') ? 'bank' : null),
-  );
-  const [toolsOpen, setToolsOpen] = useState(false);
+  const [zoomLevel, setZoomLevel] = useState<number>(100);
+  const [activeCodeVariant, setActiveCodeVariant] = useState<string>('101');
   const [printModalOpen, setPrintModalOpen] = useState(false);
 
   // Swap modal state
@@ -92,7 +110,12 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
   const [swapSearch, setSwapSearch] = useState('');
 
   // Inline edit / create question modal state
-  const [editingQuestion, setEditingQuestion] = useState<InlineEditingState | null>(null);
+  const [editingQuestion, setEditingQuestion] = useState<{
+    idx: number | null; // null = creating brand new question
+    draft: Draft;
+    status?: string;
+    reason?: string;
+  } | null>(null);
   const [savingQuestion, setSavingQuestion] = useState(false);
 
   // Assign drawer state
@@ -113,12 +136,6 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
   const [templateName, setTemplateName] = useState('');
   const [templateShared, setTemplateShared] = useState(false);
 
-  const draftKey = /^\d+$/.test(query.get('examId') ?? '') ? 'bank-' + query.get('examId') : 'bank';
-  const draft = useServerDraft(draftKey, { title, bp, variants, gen, editingExamId }, source === 'bank' && !!gen?.items?.length && !busy);
-  const restoreDraft = () => draft.restore(d => {
-    setTitle(d.title); setBp(d.bp); setVariants(d.variants); setGen(d.gen); setEditingExamId(d.editingExamId);
-    setSource('bank'); setSelectedIdx(0);
-  });
   const questionRefs = useRef<Record<number, HTMLElement | null>>({});
 
   const applyItemsChange = (nextItems: any[], nextQuestions?: Record<number, any>) => {
@@ -141,13 +158,10 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
         counts: activeBp.counts,
         levels: activeBp.levels,
         topics: activeBp.topics,
-        ...(activeBp.cells !== undefined ? { cells: activeBp.cells, strictFresh: activeBp.strictFresh === true, lockedIds: lockedIds.filter(id => gen?.items?.some((it:any)=>it.qid===id)) } : {}),
       });
       setGen(r);
-      setLockedIds(old => old.filter(id => r.items.some((it:any)=>it.qid===id)));
       setSelectedIdx(0);
       setInspectorTab('question');
-      setToolsOpen(false);
       if (r.shortages?.length) {
         toast(`Đã sinh ${r.items.length} câu (thiếu ${r.shortages.map((s: any) => `${s.need - s.got} ${s.type}`).join(', ')}).`);
       } else {
@@ -208,7 +222,6 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
               levels: ex.blueprint.levels || prev.levels,
               durationMin: ex.durationMin || ex.blueprint.durationMin || 90,
               topics: Array.isArray(ex.blueprint.topics) ? ex.blueprint.topics : [],
-              ...(Array.isArray(ex.blueprint.cells) ? { cells: ex.blueprint.cells, strictFresh: !!ex.blueprint.strictFresh } : {}),
             }));
           } else {
             setBp((prev) => ({ ...prev, durationMin: ex.durationMin || 90 }));
@@ -243,7 +256,6 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
     setBankLoading(true);
     const params = new URLSearchParams();
     params.set('status', 'approved');
-    params.set('scope', 'shared');
     params.set('limit', '40');
     if (bankFilter.q.trim()) params.set('q', bankFilter.q.trim());
     if (bankFilter.type) params.set('type', bankFilter.type);
@@ -302,11 +314,10 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
       levels: savedBp.levels || bp.levels,
       durationMin: savedBp.durationMin || 90,
       topics: Array.isArray(savedBp.topics) ? savedBp.topics : [],
-      ...(Array.isArray(savedBp.cells) ? { cells: savedBp.cells, strictFresh: !!savedBp.strictFresh } : {}),
     };
     setPreset('custom');
     setBp(next);
-    setInspectorTab('config'); setToolsOpen(true);
+    generate(next);
   };
 
   const deleteBlueprint = async (id: number) => {
@@ -452,7 +463,7 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
           addQuestionFromBank(created);
           toast(`Đã soạn & chèn câu mới #${created.id} vào đề!`);
         } else {
-          toast(`Đã lưu câu nháp #${created.id}. Bổ sung đủ thông tin để duyệt và chèn vào đề.`);
+          toast(`Đã lưu câu nháp #${created.id}. Trường bật duyệt 2 người nên cần đồng nghiệp duyệt trước khi chèn vào đề.`);
         }
         setEditingQuestion(null);
       } else {
@@ -498,7 +509,6 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
       };
       if (editingExamId) {
         const r = await put<{ id: number; newVersion?: boolean; version?: number; reason?: string }>(`/api/exams/${editingExamId}`, payload);
-        await draft.clear();
         if (r.newVersion) {
           // Đề đã dùng: máy chủ giữ bản cũ cho lớp đã làm / phiếu đã in, lưu chỉnh sửa thành phiên bản mới
           setEditingExamId(r.id);
@@ -508,7 +518,6 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
         return r.id;
       } else {
         const r = await post<{ id: number }>('/api/exams', payload);
-        await draft.clear();
         setEditingExamId(r.id);
         toast('Đã lưu đề thi mới vào Kho đề!');
         return r.id;
@@ -550,6 +559,7 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
   const selectedItem = gen?.items?.[selectedIdx];
   const selectedQuestion = selectedItem ? gen?.questions?.[selectedItem.qid] : null;
   const usedQids = useMemo(() => new Set((gen?.items || []).map((x: any) => x.qid)), [gen?.items]);
+  const totalConfigured = Object.values(bp.counts).reduce((a, b) => a + Number(b || 0), 0);
 
   const renderSection = (partType: 'mcq' | 'tf' | 'short', heading: string, intro: (len: number) => string) => {
     const list = (gen?.items || [])
@@ -603,17 +613,14 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
                     >
                       <ArrowDown size={12} />
                     </button>
-                    {canEditQ(q) && (
-                      <button
-                        type="button"
-                        className="a4-tool-btn"
-                        onClick={() => openInlineEditQuestion(idx)}
-                        title="Chỉnh sửa nội dung câu này"
-                      >
-                        <PenLine size={12} /> Sửa
-                      </button>
-                    )}
-                    {bp.cells !== undefined && <button type="button" className="a4-tool-btn" aria-pressed={lockedIds.includes(it.qid)} onClick={()=>setLockedIds(old=>old.includes(it.qid)?old.filter(id=>id!==it.qid):[...old,it.qid])} title="Giữ câu này khi sinh lại đúng ma trận">{lockedIds.includes(it.qid)?'Đã giữ':'Giữ câu'}</button>}
+                    <button
+                      type="button"
+                      className="a4-tool-btn"
+                      onClick={() => openInlineEditQuestion(idx)}
+                      title="Chỉnh sửa nội dung câu này"
+                    >
+                      <PenLine size={12} /> Sửa
+                    </button>
                     <button
                       type="button"
                       className="a4-tool-btn"
@@ -675,45 +682,12 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
     );
   };
 
-  if (source !== 'bank') return (
-    <div className="exam-builder-studio composer-entry stack">
-      <header className="nx-header">
-        <div className="nx-header-main">
-          {source === 'word' && <button className="btn ghost sm" type="button" onClick={() => {
-            if (window.confirm('Quay lại chọn cách tạo đề? Bản đang đối chiếu sẽ bị đóng.')) setSource(null);
-          }}>Đổi cách tạo</button>}
-          <h1>{source === 'word' ? 'Tạo đề từ file Word' : 'Tạo đề thi'}</h1>
-          <p className="nx-header-sub">{source === 'word' ? 'Nhập tài liệu của bạn, kiểm tra nội dung rồi lưu và giao đề.' : 'Chọn nguồn câu hỏi phù hợp. Cả hai cách đều hỗ trợ xem A4, lưu kho và giao lớp.'}</p>
-        </div>
-      </header>
-      {source === null && draft.recovered && <div className="row wrap card"><span>Có bản nháp xưởng A4.</span><button className="btn sm" onClick={restoreDraft}>Khôi phục</button><button className="btn sm ghost" onClick={() => void draft.clear()}>Bỏ bản nháp</button></div>}
-      {source === 'word' ? <WordExamComposer classId={defaultClassId} /> : (
-        <div className="composer-source-grid">
-          <button type="button" className="card composer-source is-word" onClick={() => setSource('word')}>
-            <span className="composer-source-icon"><FilePlus2 size={26} aria-hidden="true" /></span>
-            <strong>Tạo đề từ file Word</strong>
-            <span>Word, PDF có chữ, Excel, CSV hoặc TXT.</span>
-            <span className="composer-source-features"><span>Nhận diện câu hỏi, công thức và hình ảnh</span><span>Kiểm tra, sửa đáp án trước khi lưu</span><span>Lưu file gốc trong kho riêng</span></span>
-            <span className="composer-source-action">Chọn file đề thi <ArrowRight size={16} aria-hidden="true" /></span>
-          </button>
-          <button type="button" className="card composer-source is-bank" onClick={() => setSource('bank')}>
-            <span className="composer-source-icon"><Database size={26} aria-hidden="true" /></span>
-            <strong>Tạo đề từ ngân hàng chung</strong>
-            <span>Dùng kho câu hỏi đã được kiểm duyệt của SmartExam.</span>
-            <span className="composer-source-features"><span>Lập và tái sử dụng ma trận đề</span><span>Chọn câu hỏi theo chủ đề và mức độ</span><span>Sinh đề, thay câu và tạo mã đề</span></span>
-            <span className="composer-source-action">Mở xưởng ma trận <ArrowRight size={16} aria-hidden="true" /></span>
-          </button>
-          <p className="composer-source-note muted small">Nguồn tài liệu gốc của hệ thống luôn được giữ nguyên. Đề đã lưu có thể xem, chỉnh sửa theo quyền, xuất file hoặc giao lớp trong Kho đề.</p>
-        </div>
-      )}
-    </div>
-  );
-
   return (
     <div className="exam-builder-studio stack" style={{ gap: 14 }}>
-      <div className="row wrap no-print" role="status"><span className="small muted">{draft.status}</span>
-        {draft.recovered && <><button className="btn sm" disabled={busy} onClick={restoreDraft}>Khôi phục bản nháp</button><button className="btn sm ghost" onClick={() => void draft.clear()}>Bỏ bản nháp</button></>}
+      <div className="no-print">
+        <CreateExamActionBar active="build" classSuffix={classSuffix} />
       </div>
+
       {lockInfo && (
         <div className="no-print su-card" role="status" style={{ background: 'var(--warn-soft)', borderColor: 'transparent', fontSize: 13 }}>
           <b>Đề này {lockInfo.reason} (phiên bản v{lockInfo.version}).</b> Khi lưu, app giữ nguyên bản cũ cho lớp đã làm và phiếu đã in,
@@ -731,15 +705,15 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
             gap: 10,
             padding: '8px 14px',
             borderRadius: 10,
-            background: 'var(--primary-soft)',
-            border: '1px solid var(--line-strong)',
-            color: 'var(--primary)',
+            background: '#eff6ff',
+            border: '1px solid #bfdbfe',
+            color: '#1e40af',
             fontSize: 13,
             fontWeight: 600,
           }}
         >
           <span>Đang soạn đề để giao trực tiếp cho lớp học đã chọn (ID #{defaultClassId})</span>
-          <a href={`#/lop/${defaultClassId}/bai-giao`} style={{ color: 'var(--primary)', fontSize: 12.5 }}>
+          <a href={`#/lop/${defaultClassId}/bai-giao`} style={{ color: '#2563eb', fontSize: 12.5 }}>
             Quay lại lớp học →
           </a>
         </div>
@@ -748,25 +722,49 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
       {/* 1. Studio Top Action Bar */}
       <header className="builder-studio-topbar card shadow no-print">
         <div className="topbar-left-zone">
+          <button
+            type="button"
+            className="btn ghost sm topbar-back-btn"
+            onClick={() => go(`/thu-vien${classSuffix}`)}
+            title="Quay lại Kho đề"
+          >
+            ← Kho đề
+          </button>
           <div className="topbar-doc-meta">
-            {!gen?.items?.length && !editingExamId && !busy && (
-              <button type="button" className="btn sm ghost" onClick={() => setSource(null)}>Đổi cách tạo</button>
-            )}
             <span className="doc-type-badge">
-              {editingExamId ? `Sửa đề #${editingExamId}` : 'Tạo đề từ ngân hàng chung'}
+              {editingExamId ? `Sửa đề #${editingExamId}` : 'Xưởng đề A4'}
             </span>
             <input
               className="doc-title-input"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Nhập tên đề thi..."
-              aria-label="Tên đề"
               title="Bấm để sửa tên đề thi"
             />
           </div>
         </div>
 
         <div className="topbar-right-zone">
+          <div className="zoom-controls">
+            <button
+              type="button"
+              className="btn ghost sm zoom-btn"
+              onClick={() => setZoomLevel((z) => Math.max(75, z - 10))}
+              title="Thu nhỏ"
+            >
+              -
+            </button>
+            <span className="zoom-value tabular-nums">{zoomLevel}%</span>
+            <button
+              type="button"
+              className="btn ghost sm zoom-btn"
+              onClick={() => setZoomLevel((z) => Math.min(130, z + 10))}
+              title="Phóng to"
+            >
+              +
+            </button>
+          </div>
+
           <button
             type="button"
             className="btn sm ghost"
@@ -774,7 +772,7 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
             disabled={!gen?.items?.length}
             title="Xem trước bản in A4 & Xuất PDF"
           >
-            <Printer size={15} /> Xem bản A4
+            <Printer size={15} /> In / PDF
           </button>
 
           <button
@@ -789,92 +787,238 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
 
           <button
             type="button"
-            className={`btn sm ${isAdmin ? 'primary builder-save-btn' : ''}`}
+            className="btn sm"
             disabled={busy || !gen?.items?.length || !title.trim()}
             onClick={persistExam}
           >
-            <Save size={15} /> {editingExamId ? 'Cập nhật' : 'Lưu vào kho đề'}
+            <Save size={15} /> {editingExamId ? 'Cập nhật' : 'Lưu đề'}
           </button>
 
-          {!isAdmin && (
-            <button
-              type="button"
-              className="btn sm primary builder-save-btn"
-              disabled={busy || !gen?.items?.length || !title.trim()}
-              onClick={handleSaveAndAssign}
-            >
-              <Send size={14} /> {busy ? 'Đang lưu…' : 'Lưu & Giao đề'}
-            </button>
-          )}
+          <button
+            type="button"
+            className="btn sm primary builder-save-btn"
+            disabled={busy || !gen?.items?.length || !title.trim()}
+            onClick={handleSaveAndAssign}
+          >
+            <Send size={14} /> {busy ? 'Đang lưu…' : 'Lưu & Giao lớp'}
+          </button>
         </div>
       </header>
 
-      {!editingExamId && <ol className="composer-word-steps no-print" aria-label="Các bước tạo đề từ ngân hàng">
-        {['Lập ma trận / chọn câu', 'Đối chiếu đề A4', 'Lưu và giao đề'].map((label, i) => <li key={label} className={gen?.items?.length && i === 0 ? 'is-done' : ''} aria-current={i === (gen?.items?.length ? 1 : 0) ? 'step' : undefined}><b>{i + 1}</b>{label}</li>)}
-      </ol>}
-      {bp.cells !== undefined && lockedIds.length>0 && <div className="row wrap small no-print"><span>Đã giữ {lockedIds.filter(id=>gen?.items?.some((it:any)=>it.qid===id)).length} câu khi sinh lại ma trận.</span><button className="btn sm ghost" onClick={()=>setLockedIds([])}>Bỏ giữ tất cả</button></div>}
-      {gen?.warnings?.length > 0 && <details className="card no-print"><summary>{gen.warnings.length} cảnh báo khi sinh đề</summary><ul>{gen.warnings.map((w:string,i:number)=><li key={i}>{w}</li>)}</ul></details>}
-      {/* Live Difficulty Balance Strip (Biết · Hiểu · Vận dụng) */}
-      {gen?.items?.length > 0 && (() => {
-        const items = gen.items as any[];
-        let l1 = 0;
-        let l2 = 0;
-        let l3 = 0;
-        for (const it of items) {
-          const lv = Number(it.level ?? gen.questions?.[it.qid]?.level ?? 2);
-          if (lv <= 1) l1++;
-          else if (lv === 2) l2++;
-          else l3++;
-        }
-        const total = Math.max(1, items.length);
-        const p1 = Math.round((l1 / total) * 100);
-        const p2 = Math.round((l2 / total) * 100);
-        const p3 = Math.max(0, 100 - p1 - p2);
-        return (
-          <div className="builder-balance-bar no-print tabular-nums" aria-label="Cân đối mức độ đề thi">
-            <span className="bb-total">
-              <strong>{items.length}</strong> câu · ~{diagnostics.estMinutes}/{bp.durationMin} phút
-            </span>
-            <div className="bb-meter" role="img" aria-label={`Biết ${p1}%, Hiểu ${p2}%, Vận dụng ${p3}%`}>
-              {l1 > 0 && <span className="bb-seg is-l1" style={{ width: `${p1}%` }} />}
-              {l2 > 0 && <span className="bb-seg is-l2" style={{ width: `${p2}%` }} />}
-              {l3 > 0 && <span className="bb-seg is-l3" style={{ width: `${p3}%` }} />}
-            </div>
-            <div className="bb-legend">
-              <span><i className="is-l1" /> Biết <strong>{l1}</strong> ({p1}%)</span>
-              <span><i className="is-l2" /> Hiểu <strong>{l2}</strong> ({p2}%)</span>
-              <span><i className="is-l3" /> Vận dụng <strong>{l3}</strong> ({p3}%)</span>
-            </div>
-          </div>
-        );
-      })()}
+      {/* 2. Main Split Workspace: A4 Paper Sheet on Left, 4-Tab Inspector on Right */}
+      <div className="builder-studio-workspace">
+        <main className="builder-a4-desk">
+          <div
+            className="a4-paper-container"
+            style={{ transform: `scale(${zoomLevel / 100})`, transformOrigin: 'top center' }}
+          >
+            <div className="a4-physical-sheet">
+              <header className="a4-sheet-header">
+                <div className="a4-header-col-left">
+                  <div className="a4-agency-name">SỞ GIÁO DỤC VÀ ĐÀO TẠO</div>
+                  <div className="a4-school-name">
+                    {user.school?.name ?? 'TRƯỜNG THPT CHUYÊN TOÁN'}
+                  </div>
+                  <div className="a4-exam-title">{title.toUpperCase()}</div>
+                  <div className="a4-exam-meta-line">
+                    Môn thi: <strong>TOÁN HỌC - GDPT 2018</strong>
+                  </div>
+                  <div className="a4-exam-duration">
+                    Thời gian làm bài: <strong>{bp.durationMin} phút</strong>{' '}
+                    <i>(không kể thời gian phát đề)</i>
+                  </div>
+                </div>
 
-      <div className="composer-workspace">
-        <section className="composer-tools card no-print" aria-label="Công cụ soạn đề">
-          <div className="composer-tool-head row between wrap">
-            <strong>Công cụ soạn đề</strong>
-            <div className="row wrap">
-              <button type="button" className="btn sm" onClick={openInlineNewQuestion}><FilePlus2 size={14} /> Thêm câu mới</button>
-              {gen?.items?.length > 0 && toolsOpen && <button type="button" className="btn sm ghost" onClick={() => setToolsOpen(false)}>Thu gọn</button>}
+                <div className="a4-header-col-right">
+                  <div className="a4-code-stamp">
+                    <span className="code-label">MÃ ĐỀ THI</span>
+                    <strong className="code-val">{activeCodeVariant}</strong>
+                  </div>
+                  <div className="a4-student-fill-box">
+                    <div className="fill-row">
+                      Họ và tên thí sinh: ..............................................................
+                    </div>
+                    <div className="fill-row">
+                      Số báo danh: ................................... Lớp: .........................
+                    </div>
+                  </div>
+                </div>
+              </header>
+
+              <div className="a4-header-separator" />
+
+              <div className="a4-exam-notice tabular-nums">
+                <i>
+                  {gen?.items?.length ? (
+                    <>
+                      (Đề thi gồm có {gen.items.length} câu hỏi · Thời lượng {bp.durationMin} phút · Ước tính giải ~
+                      {diagnostics.estMinutes} phút)
+                    </>
+                  ) : (
+                    <>(Khung đề dự kiến {totalConfigured} câu · Thời lượng {bp.durationMin} phút — chưa sinh câu hỏi)</>
+                  )}
+                </i>
+              </div>
+
+              {busy && !gen ? (
+                <div className="a4-loading-overlay">
+                  <span className="spinner" />
+                  <p>Hệ thống đang sắp xếp ma trận và dàn trang đề thi A4...</p>
+                </div>
+              ) : gen?.items?.length ? (
+                <div className="a4-sheet-body">
+                  {renderSection(
+                    'mcq',
+                    'PHẦN I. Câu trắc nghiệm nhiều phương án lựa chọn.',
+                    (len) =>
+                      `Thí sinh trả lời từ câu 1 đến câu ${len}. Mỗi câu hỏi thí sinh chỉ chọn một phương án.`,
+                  )}
+                  {renderSection(
+                    'tf',
+                    'PHẦN II. Câu trắc nghiệm đúng sai.',
+                    (len) =>
+                      `Thí sinh trả lời từ câu 1 đến câu ${len}. Trong mỗi ý a), b), c), d) ở mỗi câu, thí sinh chọn đúng hoặc sai.`,
+                  )}
+                  {renderSection(
+                    'short',
+                    'PHẦN III. Câu trắc nghiệm trả lời ngắn.',
+                    (len) =>
+                      `Thí sinh trả lời từ câu 1 đến câu ${len}. Thí sinh viết kết quả vào ô tương ứng.`,
+                  )}
+
+                  <footer className="a4-sheet-footer">
+                    <div className="a4-footer-line">---------- HẾT ----------</div>
+                    <div className="a4-footer-sub">
+                      Thí sinh không được sử dụng tài liệu. Cán bộ coi thi không giải thích gì thêm.
+                    </div>
+                  </footer>
+                </div>
+              ) : (
+                <div
+                  className="no-print"
+                  style={{
+                    margin: '18px 0',
+                    padding: '28px 24px',
+                    borderRadius: 12,
+                    border: '1.5px dashed #cbd5e1',
+                    background: '#f8fafc',
+                    fontFamily: "var(--font-sans, 'Be Vietnam Pro', system-ui, sans-serif)",
+                  }}
+                >
+                  <div style={{ textAlign: 'center', marginBottom: 20 }}>
+                    <h3 style={{ margin: '0 0 6px', fontSize: 17, fontWeight: 700, color: '#0f172a' }}>
+                      Tờ đề A4 đang sẵn sàng thiết lập
+                    </h3>
+                    <p style={{ margin: 0, fontSize: 13.5, color: '#64748b', lineHeight: 1.5 }}>
+                      Chỉnh cấu trúc ma trận, chuyên đề ở bảng bên phải rồi bấm sinh đề — hoặc tự nhặt và soạn từng câu theo ý muốn.
+                    </p>
+                  </div>
+
+                  {bp.topics.length > 0 && (
+                    <div
+                      style={{
+                        marginBottom: 16,
+                        padding: '10px 14px',
+                        borderRadius: 9,
+                        background: '#eff6ff',
+                        border: '1px solid #bfdbfe',
+                        fontSize: 13,
+                        color: '#1e40af',
+                      }}
+                    >
+                      <strong>Chuyên đề đang chọn ({bp.topics.length}):</strong>{' '}
+                      {bp.topics.map((c) => topicName(meta, c)).join(', ')}
+                    </div>
+                  )}
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                    <div>
+                      <div style={{ fontSize: 12, fontWeight: 700, color: '#475569', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                        1. Sinh nhanh theo khung ma trận
+                      </div>
+                      <div className="row wrap" style={{ gap: 8 }}>
+                        <button
+                          type="button"
+                          className="btn primary sm"
+                          disabled={busy}
+                          onClick={() => generate()}
+                        >
+                          <Sparkles size={14} /> Sinh đề theo cấu trúc bên phải ({totalConfigured} câu · {bp.durationMin}p)
+                        </button>
+                        {(Object.entries(PRESETS) as [keyof typeof PRESETS, (typeof PRESETS)['official']][]).map(
+                          ([k, p]) => {
+                            const total = p.counts.mcq + p.counts.tf + p.counts.short;
+                            return (
+                              <button
+                                key={k}
+                                type="button"
+                                className="btn sm"
+                                disabled={busy}
+                                onClick={() => {
+                                  const next: Bp = { ...p, topics: bp.topics };
+                                  setPreset(k);
+                                  setBp(next);
+                                  generate(next);
+                                }}
+                              >
+                                {p.label} ({total} câu)
+                              </button>
+                            );
+                          },
+                        )}
+                      </div>
+                    </div>
+
+                    <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: 14 }}>
+                      <div style={{ fontSize: 12, fontWeight: 700, color: '#475569', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                        2. Tự chọn hoặc soạn câu hỏi thủ công
+                      </div>
+                      <div className="row wrap" style={{ gap: 8 }}>
+                        <button
+                          type="button"
+                          className="btn sm"
+                          onClick={() => setInspectorTab('bank')}
+                        >
+                          <Database size={14} /> Nhặt câu từ Ngân hàng
+                        </button>
+                        <button
+                          type="button"
+                          className="btn sm"
+                          onClick={openInlineNewQuestion}
+                        >
+                          <FilePlus2 size={14} /> Soạn câu hỏi mới đầu tiên
+                        </button>
+                        <a className="btn sm ghost" href={`#/nhap-de${classSuffix}`}>
+                          Nhập từ file Word / PDF →
+                        </a>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
-          <nav className="inspector-tabs-nav" role="tablist" aria-label="Công cụ soạn đề">
+        </main>
+
+        {/* RIGHT INSPECTOR: 4 TABS */}
+        <aside className="builder-inspector-col card shadow no-print" aria-label="Bảng điều khiển đề thi">
+          <nav className="inspector-tabs-nav" role="tablist">
             <button
               type="button"
               role="tab"
-              aria-selected={(toolsOpen || !gen?.items?.length) && inspectorTab === 'question'}
-              className={`inspector-tab-btn ${(toolsOpen || !gen?.items?.length) && inspectorTab === 'question' ? 'active' : ''}`}
-              onClick={() => { setToolsOpen(true); setInspectorTab('question'); }}
+              aria-selected={inspectorTab === 'question'}
+              className={`inspector-tab-btn ${inspectorTab === 'question' ? 'active' : ''}`}
+              onClick={() => setInspectorTab('question')}
             >
               <BookOpen size={15} />
-              <span>Câu hỏi {gen?.items?.length ? `#${selectedIdx + 1}` : ''}</span>
+              <span>Câu {gen?.items?.length ? `#${selectedIdx + 1}` : ''}</span>
             </button>
             <button
               type="button"
               role="tab"
-              aria-selected={(toolsOpen || !gen?.items?.length) && inspectorTab === 'bank'}
-              className={`inspector-tab-btn ${(toolsOpen || !gen?.items?.length) && inspectorTab === 'bank' ? 'active' : ''}`}
-              onClick={() => { setToolsOpen(true); setInspectorTab('bank'); }}
+              aria-selected={inspectorTab === 'bank'}
+              className={`inspector-tab-btn ${inspectorTab === 'bank' ? 'active' : ''}`}
+              onClick={() => setInspectorTab('bank')}
             >
               <Database size={15} />
               <span>Ngân hàng</span>
@@ -882,9 +1026,9 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
             <button
               type="button"
               role="tab"
-              aria-selected={(toolsOpen || !gen?.items?.length) && inspectorTab === 'matrix'}
-              className={`inspector-tab-btn ${(toolsOpen || !gen?.items?.length) && inspectorTab === 'matrix' ? 'active' : ''}`}
-              onClick={() => { setToolsOpen(true); setInspectorTab('matrix'); }}
+              aria-selected={inspectorTab === 'matrix'}
+              className={`inspector-tab-btn ${inspectorTab === 'matrix' ? 'active' : ''}`}
+              onClick={() => setInspectorTab('matrix')}
             >
               <Layers size={15} />
               <span>Ma trận</span>
@@ -892,16 +1036,15 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
             <button
               type="button"
               role="tab"
-              aria-selected={(toolsOpen || !gen?.items?.length) && inspectorTab === 'config'}
-              className={`inspector-tab-btn ${(toolsOpen || !gen?.items?.length) && inspectorTab === 'config' ? 'active' : ''}`}
-              onClick={() => { setToolsOpen(true); setInspectorTab('config'); }}
+              aria-selected={inspectorTab === 'config'}
+              className={`inspector-tab-btn ${inspectorTab === 'config' ? 'active' : ''}`}
+              onClick={() => setInspectorTab('config')}
             >
               <Settings2 size={15} />
               <span>Cấu trúc</span>
             </button>
           </nav>
 
-          {(toolsOpen || !gen?.items?.length) && <>
           {/* TAB 1: SELECTED QUESTION */}
           {inspectorTab === 'question' && (
             <div className="inspector-body stack" style={{ gap: 14 }}>
@@ -920,15 +1063,13 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
                     </div>
 
                     <div className="row" style={{ gap: 6 }}>
-                      {canEditQ(selectedQuestion) && (
-                        <button
-                          type="button"
-                          className="btn sm"
-                          onClick={() => openInlineEditQuestion(selectedIdx)}
-                        >
-                          <PenLine size={13} /> Sửa
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        className="btn sm"
+                        onClick={() => openInlineEditQuestion(selectedIdx)}
+                      >
+                        <PenLine size={13} /> Sửa
+                      </button>
                       <button
                         type="button"
                         className="btn primary sm"
@@ -1039,62 +1180,106 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
 
           {/* TAB 2: LIVE BANK PICKER & INLINE QUESTION AUTHORING */}
           {inspectorTab === 'bank' && (
-            <ExamBuilderInspectorBank
-              meta={meta}
-              bankFilter={bankFilter}
-              onChangeFilter={setBankFilter}
-              bankItems={bankItems}
-              bankTotal={bankTotal}
-              bankLoading={bankLoading}
-              usedQids={usedQids}
-              onAddQuestion={addQuestionFromBank}
-              onCreateNewQuestion={openInlineNewQuestion}
-            />
+            <div className="inspector-body stack" style={{ gap: 12 }}>
+              <button
+                type="button"
+                className="btn primary block sm"
+                onClick={openInlineNewQuestion}
+              >
+                <FilePlus2 size={15} /> + Soạn câu mới chèn ngay vào đề
+              </button>
+
+              <div className="stack" style={{ gap: 6 }}>
+                <input
+                  className="input sm"
+                  type="search"
+                  placeholder="Tìm đề bài câu hỏi trong kho…"
+                  value={bankFilter.q}
+                  onChange={(e) => setBankFilter((f) => ({ ...f, q: e.target.value }))}
+                />
+                <div className="grid-2" style={{ gap: 6 }}>
+                  <select
+                    className="input sm"
+                    value={bankFilter.type}
+                    onChange={(e) => setBankFilter((f) => ({ ...f, type: e.target.value }))}
+                  >
+                    <option value="">Mọi loại câu</option>
+                    <option value="mcq">Trắc nghiệm A–D</option>
+                    <option value="tf">Đúng / Sai</option>
+                    <option value="short">Trả lời ngắn</option>
+                  </select>
+                  <select
+                    className="input sm"
+                    value={bankFilter.level}
+                    onChange={(e) => setBankFilter((f) => ({ ...f, level: e.target.value }))}
+                  >
+                    <option value="">Mọi mức độ</option>
+                    <option value="1">Nhận biết</option>
+                    <option value="2">Thông hiểu</option>
+                    <option value="3">Vận dụng</option>
+                  </select>
+                </div>
+                <select
+                  className="input sm"
+                  value={bankFilter.topic}
+                  onChange={(e) => setBankFilter((f) => ({ ...f, topic: e.target.value }))}
+                >
+                  <option value="">Mọi chuyên đề</option>
+                  {meta.topics.map((t) => (
+                    <option key={t.code} value={t.code}>
+                      Lớp {t.grade}: {t.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="tiny muted tabular-nums">
+                Tìm thấy {bankTotal} câu đã duyệt (hiển thị {bankItems.length})
+              </div>
+
+              {bankLoading ? (
+                <Loading text="Đang tìm câu hỏi…" />
+              ) : bankItems.length === 0 ? (
+                <div className="empty small muted">
+                  Không có câu hỏi đã duyệt khớp bộ lọc. Hãy thử từ khóa khác hoặc bấm "+ Soạn câu mới".
+                </div>
+              ) : (
+                <div className="builder-bank-picker-list">
+                  {bankItems.map((q) => {
+                    const added = usedQids.has(q.id);
+                    return (
+                      <div key={q.id} className={`builder-bank-item ${added ? 'is-added' : ''}`}>
+                        <div className="row between" style={{ alignItems: 'center', gap: 6 }}>
+                          <span className="tiny muted tabular-nums">
+                            #{q.id} · {meta.types[q.type]} · {meta.levels[q.level]}
+                          </span>
+                          <button
+                            type="button"
+                            className={`btn sm ${added ? 'ghost' : 'primary'}`}
+                            style={{ minHeight: 26, padding: '2px 10px', fontSize: 11.5 }}
+                            disabled={added}
+                            onClick={() => addQuestionFromBank(q)}
+                          >
+                            {added ? 'Đã có' : '+ Chèn'}
+                          </button>
+                        </div>
+                        <div className="small" style={{ lineHeight: 1.45 }}>
+                          <MathText
+                            text={q.stem.length > 140 ? q.stem.slice(0, 140) + '…' : q.stem}
+                          />
+                        </div>
+                        <div className="tiny muted">{topicName(meta, q.topic)}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           )}
 
           {/* TAB 3: LIVE MATRIX & DIAGNOSTICS */}
-          {inspectorTab === 'matrix' && (() => {
-            const thptReport = validateThpt2025Matrix(
-              gen?.items ?? [],
-              bp.durationMin ?? 90,
-              meta?.topics ?? [],
-            );
-            return (
+          {inspectorTab === 'matrix' && (
             <div className="inspector-body stack" style={{ gap: 14 }}>
-              {/* Automated 2025 THPT Exam Matrix Validator */}
-              <div className={`mx-validator is-${thptReport.status}`}>
-                <div className="mx-val-head">
-                  <div>
-                    <div className="mx-val-kicker">Kiểm định chuẩn THPT 2025</div>
-                    <strong className="mx-val-headline">{thptReport.headline}</strong>
-                  </div>
-                  <div className="mx-val-score tabular-nums">
-                    {thptReport.score}
-                    <span>/100</span>
-                  </div>
-                </div>
-                <div className="mx-val-strip tabular-nums">
-                  <span>Phần I: {thptReport.counts.mcq}/12</span>
-                  <span>·</span>
-                  <span>Phần II: {thptReport.counts.tf}/4</span>
-                  <span>·</span>
-                  <span>Phần III: {thptReport.counts.short}/6</span>
-                </div>
-                <ul className="mx-val-checks">
-                  {thptReport.checks.map((chk) => (
-                    <li key={chk.id} className={`mx-val-row is-${chk.status}`}>
-                      <span className="mx-val-dot" aria-hidden="true">
-                        {chk.status === 'pass' ? '✓' : chk.status === 'warn' ? '!' : '×'}
-                      </span>
-                      <div className="mx-val-copy">
-                        <div className="mx-val-lbl">{chk.label}</div>
-                        <div className="mx-val-detail tabular-nums">{chk.detail}</div>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
               <div className="stack" style={{ gap: 6 }}>
                 <div className="row between" style={{ alignItems: 'center' }}>
                   <h3 style={{ margin: 0, fontSize: 13.5, fontWeight: 700 }}>
@@ -1192,56 +1377,381 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
                 Sinh lại toàn bộ đề theo ma trận ↻
               </button>
             </div>
-            );
-          })()}
+          )}
 
           {/* TAB 4: CONFIGURATION, TOPICS, LEVEL WEIGHTS & SAVED BLUEPRINTS */}
           {inspectorTab === 'config' && (
-            <ExamBuilderInspectorConfig
-              meta={meta}
-              preset={preset}
-              onApplyPreset={applyPreset}
-              onSetPreset={setPreset}
-              bp={bp}
-              onChangeBp={setBp}
-              variants={variants}
-              onChangeVariants={setVariants}
-              busy={busy}
-              onGenerate={generate}
-              templates={templates.data?.blueprints}
-              templateName={templateName}
-              onChangeTemplateName={setTemplateName}
-              templateShared={templateShared}
-              onChangeTemplateShared={setTemplateShared}
-              onSaveTemplate={saveTemplate}
-              onApplySavedBlueprint={applySavedBlueprint}
-              onDeleteBlueprint={deleteBlueprint}
-            />
+            <div className="inspector-body stack" style={{ gap: 14 }}>
+              <div>
+                <h3 style={{ margin: '0 0 8px', fontSize: 13.5, fontWeight: 700 }}>
+                  Mẫu cấu trúc nhanh
+                </h3>
+                <div className="config-presets-column">
+                  {(Object.keys(PRESETS) as (keyof typeof PRESETS)[]).map((k) => (
+                    <button
+                      type="button"
+                      key={k}
+                      className={`config-preset-btn ${preset === k ? 'active' : ''}`}
+                      onClick={() => {
+                        applyPreset(k);
+                        generate({ ...PRESETS[k], topics: bp.topics });
+                      }}
+                    >
+                      <strong>{PRESETS[k].label}</strong>
+                      <small className="tabular-nums">
+                        {PRESETS[k].durationMin}p ·{' '}
+                        {Object.values(PRESETS[k].counts).reduce((a, b) => a + b, 0)} câu
+                      </small>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Custom question counts per section */}
+              <div className="stack" style={{ gap: 6 }}>
+                <label className="small strong">Số câu mỗi phần</label>
+                <div className="grid-3" style={{ gap: 6 }}>
+                  <div>
+                    <span className="tiny muted">Phần I (TN)</span>
+                    <input
+                      className="input sm tabular-nums"
+                      type="number"
+                      min={0}
+                      max={60}
+                      value={bp.counts.mcq ?? 0}
+                      onChange={(e) => {
+                        setPreset('custom');
+                        setBp({ ...bp, counts: { ...bp.counts, mcq: Number(e.target.value) } });
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <span className="tiny muted">Phần II (Đ/S)</span>
+                    <input
+                      className="input sm tabular-nums"
+                      type="number"
+                      min={0}
+                      max={20}
+                      value={bp.counts.tf ?? 0}
+                      onChange={(e) => {
+                        setPreset('custom');
+                        setBp({ ...bp, counts: { ...bp.counts, tf: Number(e.target.value) } });
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <span className="tiny muted">Phần III (Ngắn)</span>
+                    <input
+                      className="input sm tabular-nums"
+                      type="number"
+                      min={0}
+                      max={20}
+                      value={bp.counts.short ?? 0}
+                      onChange={(e) => {
+                        setPreset('custom');
+                        setBp({ ...bp, counts: { ...bp.counts, short: Number(e.target.value) } });
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Level ratios */}
+              <div className="stack" style={{ gap: 6 }}>
+                <label className="small strong">Tỷ lệ mức độ (%) — NB / TH / VD</label>
+                <div className="grid-3" style={{ gap: 6 }}>
+                  {[1, 2, 3].map((lv) => (
+                    <div key={lv}>
+                      <span className="tiny muted">{lv === 1 ? 'Biết' : lv === 2 ? 'Hiểu' : 'Vận dụng'}</span>
+                      <input
+                        className="input sm tabular-nums"
+                        type="number"
+                        min={0}
+                        max={100}
+                        value={bp.levels[lv] ?? 0}
+                        onChange={(e) => {
+                          setPreset('custom');
+                          setBp({
+                            ...bp,
+                            levels: { ...bp.levels, [lv]: Number(e.target.value) },
+                          });
+                        }}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Topic multi-select */}
+              <div className="stack" style={{ gap: 6 }}>
+                <div className="row between" style={{ alignItems: 'center' }}>
+                  <label className="small strong">
+                    Chuyên đề ({bp.topics.length === 0 ? 'Tất cả' : `${bp.topics.length} đã chọn`})
+                  </label>
+                  {bp.topics.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      style={{ fontSize: 11.5 }}
+                      onClick={() => setBp({ ...bp, topics: [] })}
+                    >
+                      Chọn tất cả
+                    </button>
+                  )}
+                </div>
+                <div className="topic-chip-scroll">
+                  {meta.topics.map((t) => {
+                    const checked = bp.topics.includes(t.code);
+                    return (
+                      <label key={t.code} className="topic-check-row">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            setBp({
+                              ...bp,
+                              topics: checked
+                                ? bp.topics.filter((x) => x !== t.code)
+                                : [...bp.topics, t.code],
+                            })
+                          }
+                        />
+                        <span>
+                          <b>L{t.grade}</b> · {t.name}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid-2" style={{ gap: 8 }}>
+                <div className="field">
+                  <label>Thời gian (phút)</label>
+                  <input
+                    className="input sm tabular-nums"
+                    type="number"
+                    min={5}
+                    value={bp.durationMin}
+                    onChange={(e) => setBp({ ...bp, durationMin: Number(e.target.value) })}
+                  />
+                </div>
+                <div className="field">
+                  <label>Số mã đề trộn</label>
+                  <input
+                    className="input sm tabular-nums"
+                    type="number"
+                    min={1}
+                    max={12}
+                    value={variants}
+                    onChange={(e) => setVariants(Number(e.target.value))}
+                  />
+                </div>
+              </div>
+
+              <div className="field">
+                <label>Mã đề xem trước trên giấy A4:</label>
+                <div className="row" style={{ gap: 6 }}>
+                  {['101', '102', '103', '104'].map((code) => (
+                    <button
+                      key={code}
+                      type="button"
+                      className={`btn sm ${activeCodeVariant === code ? 'primary' : 'ghost'}`}
+                      onClick={() => setActiveCodeVariant(code)}
+                    >
+                      {code}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                className="btn primary block"
+                disabled={busy}
+                onClick={() => generate()}
+              >
+                {busy ? 'Đang tạo ma trận…' : 'Áp dụng & Sinh đề mới'}
+              </button>
+
+              {/* Saved Blueprint Templates */}
+              <div className="stack" style={{ gap: 8, paddingTop: 10, borderTop: '1px solid var(--line)' }}>
+                <h4 style={{ margin: 0, fontSize: 12.5, fontWeight: 700 }}>
+                  Thư viện mẫu ma trận ({templates.data?.blueprints?.length ?? 0})
+                </h4>
+                <div className="row" style={{ gap: 6 }}>
+                  <input
+                    className="input sm"
+                    style={{ flex: 1 }}
+                    value={templateName}
+                    onChange={(e) => setTemplateName(e.target.value)}
+                    placeholder="Tên mẫu ma trận mới…"
+                  />
+                  <button
+                    type="button"
+                    className="btn sm"
+                    disabled={busy || !templateName.trim()}
+                    onClick={saveTemplate}
+                    title="Lưu cấu hình hiện tại thành mẫu"
+                  >
+                    <FolderPlus size={13} /> Lưu
+                  </button>
+                </div>
+                <label className="tiny row" style={{ gap: 6, color: 'var(--ink-3)' }}>
+                  <input
+                    type="checkbox"
+                    checked={templateShared}
+                    onChange={(e) => setTemplateShared(e.target.checked)}
+                  />
+                  Chia sẻ mẫu này cho toàn trường
+                </label>
+
+                {(templates.data?.blueprints?.length ?? 0) > 0 && (
+                  <div className="stack" style={{ gap: 6 }}>
+                    {(templates.data?.blueprints ?? []).map((b: any) => (
+                      <div
+                        key={b.id}
+                        className="row between"
+                        style={{
+                          padding: '7px 10px',
+                          borderRadius: 8,
+                          border: '1px solid var(--line)',
+                          background: 'var(--surface-subtle)',
+                          gap: 6,
+                        }}
+                      >
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div className="tiny strong" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {b.name}
+                          </div>
+                          <div className="tiny muted">
+                            {b.blueprint?.durationMin ?? 90}p ·{' '}
+                            {Object.values(b.blueprint?.counts || {}).reduce((s: number, n: any) => s + Number(n || 0), 0)} câu
+                            {b.shared ? ' · Chung trường' : ''}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn sm ghost"
+                          onClick={() => applySavedBlueprint(b.blueprint)}
+                        >
+                          Dùng
+                        </button>
+                        {b.mine && (
+                          <button
+                            type="button"
+                            className="btn sm ghost"
+                            onClick={() => deleteBlueprint(b.id)}
+                            aria-label="Xóa mẫu"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
           )}
-          </>}
-        </section>
-        {gen?.items?.length > 0 && (
-          <section className="composer-questions" aria-label="Danh sách câu hỏi">
-            {renderSection('mcq', 'Trắc nghiệm', (count) => `${count} câu`)}
-            {renderSection('tf', 'Đúng/Sai', (count) => `${count} câu`)}
-            {renderSection('short', 'Trả lời ngắn', (count) => `${count} câu`)}
-          </section>
-        )}
+        </aside>
       </div>
 
-      {/* Modal Đổi câu hỏi & Soạn/Sửa câu tại chỗ */}
-      <ExamBuilderModals
-        meta={meta}
-        swap={swap}
-        swapSearch={swapSearch}
-        onChangeSwapSearch={setSwapSearch}
-        onCloseSwap={() => setSwap(null)}
-        onConfirmSwap={doSwap}
-        editingQuestion={editingQuestion}
-        onChangeEditingQuestion={setEditingQuestion}
-        savingQuestion={savingQuestion}
-        onSaveInlineQuestion={handleSaveInlineQuestion}
-      />
+      {/* Modal Đổi câu hỏi */}
+      {swap && (
+        <Modal title="Chọn câu hỏi thay thế" onClose={() => setSwap(null)} width={760}>
+          <div className="stack" style={{ gap: 10 }}>
+            <input
+              className="input sm"
+              type="search"
+              placeholder="Tìm nhanh trong danh sách câu thay thế…"
+              value={swapSearch}
+              onChange={(e) => setSwapSearch(e.target.value)}
+            />
+            {swap.options.length === 0 ? (
+              <div className="empty">
+                Không còn câu hỏi thay thế cùng loại. Thầy/Cô có thể bấm "+ Soạn câu mới" ở tab Ngân hàng.
+              </div>
+            ) : (
+              <div className="stack" style={{ gap: 8, maxHeight: 420, overflowY: 'auto' }}>
+                {swap.options
+                  .filter(
+                    (q) =>
+                      !swapSearch.trim() ||
+                      q.stem.toLowerCase().includes(swapSearch.trim().toLowerCase()),
+                  )
+                  .slice(0, 30)
+                  .map((q) => (
+                    <div key={q.id} className="list-item" style={{ alignItems: 'flex-start', padding: '12px 14px' }}>
+                      <div className="grow">
+                        <MathText as="div" className="small" text={q.stem} />
+                        <div className="row tiny" style={{ gap: 8, marginTop: 6 }}>
+                          <LevelBadge level={q.level} />
+                          <span className="muted">{topicName(meta, q.topic)}</span>
+                        </div>
+                      </div>
+                      <button type="button" className="btn sm primary" onClick={() => doSwap(q)}>
+                        Chọn câu này
+                      </button>
+                    </div>
+                  ))}
+              </div>
+            )}
+          </div>
+        </Modal>
+      )}
+
+      {/* Modal Soạn câu mới / Sửa câu tại chỗ */}
+      {editingQuestion && (
+        <Modal
+          title={
+            editingQuestion.idx === null
+              ? 'Soạn câu hỏi mới & chèn ngay vào đề'
+              : `Chỉnh sửa Câu ${editingQuestion.idx + 1} (#${editingQuestion.draft.id})`
+          }
+          onClose={() => setEditingQuestion(null)}
+          width={860}
+        >
+          <div className="stack" style={{ gap: 12 }}>
+            <QuestionEditor
+              q={editingQuestion.draft}
+              onChange={(nq) =>
+                setEditingQuestion((prev) => (prev ? { ...prev, draft: { ...prev.draft, ...nq } } : null))
+              }
+            />
+            {editingQuestion.idx !== null && (
+              <label className="field">
+                Ghi chú chỉnh sửa
+                <input
+                  className="input"
+                  value={editingQuestion.reason || ''}
+                  onChange={(e) =>
+                    setEditingQuestion((prev) => (prev ? { ...prev, reason: e.target.value } : null))
+                  }
+                  placeholder="Ví dụ: Chuẩn hóa công thức hoặc sửa đáp án"
+                />
+              </label>
+            )}
+            <div className="row between">
+              <button type="button" className="btn" onClick={() => setEditingQuestion(null)}>
+                Hủy
+              </button>
+              <button
+                type="button"
+                className="btn primary"
+                disabled={savingQuestion}
+                onClick={handleSaveInlineQuestion}
+              >
+                {savingQuestion
+                  ? 'Đang lưu…'
+                  : editingQuestion.idx === null
+                  ? 'Lưu & Chèn vào đề'
+                  : 'Cập nhật trên tờ đề'}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
 
       {/* Modal In & PDF */}
       {gen && (

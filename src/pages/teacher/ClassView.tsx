@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { get, post } from '../../api';
 import { Icon, Bar, ErrorBox, ErrorTypeBadge, fmtDateTime, fmtScore, Loading, pct, scoreColor, useApp, useAsync } from '../../ui/kit';
 import { AttemptReview, ResultSummary } from '../student/Result';
+import { FamilyAccess } from '../../ui/FamilyAccess';
 import { AttemptActions } from '../../ui/StaffActions';
 
 function heatColor(v: number | undefined) {
@@ -305,6 +306,7 @@ export function StudentProfilePage({ id }: { id: number }) {
         <div className="muted small">Lớp {data.student.class?.name}</div>
       </div>
       <ProfileView data={data} />
+      <FamilyAccess studentId={id} />
     </div>
   );
 }

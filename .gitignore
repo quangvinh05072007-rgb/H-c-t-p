@@ -7,7 +7,3 @@ tmp-out/
 tmp-serve.mjs
 __pycache__/
 *.pyc
-
-.env
-.env.*
-!.env.example

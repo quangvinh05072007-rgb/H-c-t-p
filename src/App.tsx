@@ -1,40 +1,70 @@
-import { Component, ReactNode, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Component, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft,
   BarChart3,
+  LineChart,
   BookOpen,
+  ListChecks,
+  BookmarkCheck,
   ChevronRight,
   ClipboardList,
   Compass,
   Database,
+  FilePlus2,
   FolderOpen,
   GraduationCap,
-  History,
   Home,
-  LibraryBig,
-  ListChecks,
   LogOut,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
+  ScrollText,
   Search,
+  Shuffle,
   Sun,
+  Upload,
   User as UserIcon,
+  Users as UsersIcon,
+  ScanLine,
+  Grid3X3,
+  Wrench,
 } from 'lucide-react';
 import { get, post, setSessionToken, setUnauthorizedHandler } from './api';
-import {
-  AppCtx,
-  AzotaLogo,
-  ErrorBox,
-  go,
-  Loading,
-  Meta,
-  Modal,
-  User,
-  useRoute,
-} from './ui/kit';
+import { AppCtx, AzotaLogo, ErrorBox, go, Loading, Meta, Modal, User, useRoute } from './ui/kit';
+import { Login } from './pages/Login';
+import { Setup } from './pages/Setup';
+import { Account } from './pages/Account';
+import { TeacherHome } from './pages/teacher/TeacherHome';
+import { Bank } from './pages/teacher/Bank';
+import { ImportPage } from './pages/teacher/Import';
+import { ExamBuilder } from './pages/teacher/ExamBuilder';
+import { ExamDetail, Exams } from './pages/teacher/Exams';
+import { Report } from './pages/teacher/Report';
+import { StudentProfilePage, TeacherAttemptView } from './pages/teacher/ClassView';
+import { Classes } from './pages/teacher/Classes';
+import { StudentHome } from './pages/student/StudentHome';
+import { StudentClass } from './pages/student/StudentClass';
+import { SelfStudy } from './pages/student/SelfStudy';
+import { ExamRoom } from './pages/student/ExamRoom';
+import { ResultPage } from './pages/student/Result';
+import { AnswerReviewRoom } from './pages/student/AnswerReviewRoom';
+import { PracticeHub } from './pages/student/Practice';
+import { OmrPage } from './pages/teacher/OmrPage';
+import { BankCoverage, BankQuality } from './pages/teacher/BankInsights';
+import { MistakeNotebook } from './pages/student/MistakeNotebook';
+import { EndlessPracticeStream } from './pages/student/EndlessPracticeStream';
+import { AdminHome, Audit, Users } from './pages/admin/Admin';
+import { LessonAdmin } from './pages/admin/Lessons';
+import { CurriculumAdmin } from './pages/admin/Curriculum';
+import { PeriodicReports } from './pages/teacher/PeriodicReports';
+import { Family } from './pages/Family';
 import { InstallApp } from './ui/InstallApp';
-import { buildRoutes, getSearchItems, Login, matchRoute, pathMatchesAny } from './routes';
+import { ClassWorkspace } from './pages/teacher/ClassWorkspace';
+import { StudentResults } from './pages/student/StudentResults';
+import { StudentProfile } from './pages/student/StudentProfile';
+import { VariantShuffler } from './pages/teacher/VariantShuffler';
+import { TeacherNotifications } from './ui/TeacherNotifications';
+
+type PopoverKey = 'library' | 'create' | 'utilities';
 
 type SubItem = {
   path?: string;
@@ -43,6 +73,19 @@ type SubItem = {
   action?: () => void;
   danger?: boolean;
 };
+
+function match(pattern: string, path: string) {
+  const normPath = (path.startsWith('/') ? path : '/' + path).replace(/\/+$/, '') || '/';
+  const normPat = (pattern.startsWith('/') ? pattern : '/' + pattern).replace(/\/+$/, '') || '/';
+  const re = new RegExp('^' + normPat.replace(/:(\w+)/g, '([^/]+)') + '$');
+  const m = normPath.match(re);
+  return m ? m.slice(1) : null;
+}
+
+function pathMatchesAny(path: string, prefixes: string[]) {
+  const clean = (path.startsWith('/') ? path : '/' + path).replace(/\/+$/, '') || '/';
+  return prefixes.some((p) => clean === p || clean.startsWith(p + '/'));
+}
 
 class PageErrorBoundary extends Component<
   { resetKey: string; children: ReactNode },
@@ -82,7 +125,11 @@ class PageErrorBoundary extends Component<
             >
               Về trang chủ
             </button>
-            <button type="button" className="btn" onClick={() => window.location.reload()}>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => window.location.reload()}
+            >
               Tải lại trang
             </button>
           </div>
@@ -93,42 +140,15 @@ class PageErrorBoundary extends Component<
   }
 }
 
-function PasswordRotation({ onChanged, onLogout }: { onChanged: () => void; onLogout: () => void }) {
-  const [oldPassword, setOld] = useState('');
-  const [newPassword, setNew] = useState('');
-  const [confirmPassword, setConfirm] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  return <main className="main" style={{ maxWidth: 480, margin: '8vh auto', padding: 20 }}>
-    <form className="card stack" onSubmit={async (event) => {
-      event.preventDefault();
-      if (busy) return;
-      if (newPassword !== confirmPassword) { setError('Hai mật khẩu mới không khớp.'); return; }
-      setError(''); setBusy(true);
-      try { await post('/api/me/password', { oldPassword, newPassword }); onChanged(); }
-      catch (e) { setError(e instanceof Error ? e.message : 'Không đổi được mật khẩu.'); }
-      finally { setBusy(false); }
-    }}>
-      <h1>Đổi mật khẩu tạm</h1>
-      <p>Mật khẩu được giáo viên cấp chỉ dùng để đăng nhập lần đầu. Hãy đặt mật khẩu riêng trước khi học.</p>
-      {error && <ErrorBox error={error} />}
-      <label className="field">Mật khẩu tạm<input required className="input" type="password" autoComplete="current-password" value={oldPassword} onChange={e => setOld(e.target.value)} /></label>
-      <label className="field">Mật khẩu mới<input required minLength={6} maxLength={128} className="input" type="password" autoComplete="new-password" value={newPassword} onChange={e => setNew(e.target.value)} /></label>
-      <label className="field">Nhập lại mật khẩu mới<input required className="input" type="password" autoComplete="new-password" value={confirmPassword} onChange={e => setConfirm(e.target.value)} /></label>
-      <button className="btn primary" disabled={busy} type="submit">{busy ? 'Đang lưu…' : 'Đổi mật khẩu'}</button>
-      <button className="btn ghost" type="button" disabled={busy} onClick={onLogout}>Đăng xuất</button>
-    </form>
-  </main>;
-}
-
 export function App() {
   const [meta, setMeta] = useState<Meta | null>(null);
   const [user, setUser] = useState<User | null | undefined>(undefined);
   const [toastMsg, setToast] = useState<string | null>(null);
   const [bootError, setBootError] = useState<string | null>(null);
+  const [needsSetup, setNeedsSetup] = useState<boolean | null>(null);
   const { path } = useRoute();
 
-  const [accountOpen, setAccountOpen] = useState(false);
+  const [openPopover, setOpenPopover] = useState<PopoverKey | null>(null);
   const [quickSearchOpen, setQuickSearchOpen] = useState(false);
   const [searchFilter, setSearchFilter] = useState('');
   const navShellRef = useRef<HTMLDivElement>(null);
@@ -163,35 +183,34 @@ export function App() {
   };
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
-    document.documentElement.classList.toggle('dark', theme === 'dark');
     try {
       localStorage.setItem('smartexam_theme', theme);
     } catch {}
   }, [theme]);
-  useEffect(() => {
-    const onThemeSync = (e: Event) => {
-      const next = (e as CustomEvent<'light' | 'dark'>).detail;
-      if (next === 'light' || next === 'dark') setTheme(next);
-    };
-    window.addEventListener('smartexam:theme', onThemeSync);
-    return () => window.removeEventListener('smartexam:theme', onThemeSync);
-  }, []);
 
+  // Close popovers on route change
   useEffect(() => {
-    setAccountOpen(false);
+    setOpenPopover(null);
+  }, [path]);
+
+  // Scroll main workspace on route change
+  useEffect(() => {
     document.getElementById('main-content')?.scrollTo({ top: 0 });
   }, [path]);
 
+  // Close popovers on outside click or Escape key
   useEffect(() => {
     const onDocDown = (e: MouseEvent) => {
       const target = e.target as Node;
-      if (!navShellRef.current?.contains(target) && !mobilePopoverRef.current?.contains(target)) {
-        setAccountOpen(false);
+      const inSidebar = navShellRef.current?.contains(target);
+      const inMobilePopover = mobilePopoverRef.current?.contains(target);
+      if (!inSidebar && !inMobilePopover) {
+        setOpenPopover(null);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setAccountOpen(false);
+        setOpenPopover(null);
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -215,6 +234,7 @@ export function App() {
   useEffect(() => {
     setUnauthorizedHandler(() => setUser(null));
     get('/api/meta').then(setMeta).catch((e) => setBootError(e.message));
+    get('/api/setup').then((r) => setNeedsSetup(r.needsSetup)).catch(() => setNeedsSetup(false));
     refreshUser();
   }, [refreshUser]);
 
@@ -223,117 +243,197 @@ export function App() {
     setTimeout(() => setToast((t) => (t === s ? null : t)), 3500);
   }, []);
 
+  if (path === '/phu-huynh') return <div className="public-app"><Family /><InstallApp /></div>;
   if (bootError) return <div className="main"><ErrorBox error={bootError} onRetry={() => location.reload()} /></div>;
-  if (!meta || user === undefined) return <Loading text="Đang mở SmartExam…" />;
-  if (!user) {
-    return (
-      <Suspense fallback={<Loading text="Đang tải trang…" />}>
-        <Login onLogin={(u: User) => { setUser(u); go('/'); }} />
-        <InstallApp />
-      </Suspense>
-    );
-  }
+  if (!meta || user === undefined || needsSetup === null) return <Loading text="Đang mở SmartExam…" />;
+  if (!user && needsSetup) return <Setup onDone={(u) => { setNeedsSetup(false); setUser(u); go('/'); }} />;
+  if (!user) return <><Login onLogin={(u) => { setUser(u); go('/'); }} /><InstallApp /></>;
 
   const logout = async () => {
-    setAccountOpen(false);
+    setOpenPopover(null);
     await post('/api/logout').catch(() => {});
     setSessionToken(null);
     setUser(null);
     go('/');
   };
 
-  if (user.mustChangePassword) return <PasswordRotation onChanged={refreshUser} onLogout={logout} />;
+  const routes: [string, (p: string[]) => JSX.Element][] =
+    user.role === 'student'
+      ? [
+          ['/', () => <StudentHome />],
+          ['/so-tay-loi-sai', () => <MistakeNotebook />],
+          ['/loi-sai', () => <MistakeNotebook />],
+          ['/ghi-chu', () => <MistakeNotebook />],
+          ['/luyen-vo-han', () => <EndlessPracticeStream />],
+          ['/nhiem-vu', () => <EndlessPracticeStream />],
+          ['/ban-do-tri-thuc', () => <SelfStudy />],
+          ['/tu-hoc', () => <SelfStudy />],
+          ['/mon-hoc', () => <SelfStudy />],
+          ['/hoc-phan', () => <SelfStudy />],
+          ['/on-tap', () => <SelfStudy />],
+          ['/chuyen-de', () => <SelfStudy />],
+          ['/lop', () => <StudentClass initialView="directory" />],
+          ['/lop-hoc', () => <StudentClass initialView="directory" />],
+          ['/danh-sach-lop', () => <StudentClass initialView="directory" />],
+          ['/tat-ca-lop', () => <StudentClass initialView="directory" />],
+          ['/lop/:id', ([id]) => <StudentClass initialClassId={id} initialView="class" initialTab="overview" />],
+          ['/lop-hoc/:id', ([id]) => <StudentClass initialClassId={id} initialView="class" initialTab="overview" />],
+          ['/lop/:id/hoc-phan', ([id]) => <StudentClass initialClassId={id} initialView="class" initialTab="modules" />],
+          ['/lop/:id/bai-giao', ([id]) => <StudentClass initialClassId={id} initialView="class" initialTab="quizzes" />],
+          ['/lop/:id/bai-tap', ([id]) => <StudentClass initialClassId={id} initialView="class" initialTab="assignments" />],
+          ['/lop/:id/ket-qua', ([id]) => <StudentClass initialClassId={id} initialView="class" initialTab="grades" />],
+          ['/lop/:id/ket-qua/:aid', ([id]) => <StudentClass initialClassId={id} initialView="class" initialTab="grades" />],
+          ['/bai-giao', () => <StudentClass initialView="class" initialTab="quizzes" />],
+          ['/bai-giao/:id', () => <StudentClass initialView="class" initialTab="quizzes" />],
+          ['/bai-tap', () => <StudentClass initialView="class" initialTab="assignments" />],
+          ['/lich-thi', () => <StudentClass initialView="class" initialTab="quizzes" />],
+          ['/thong-bao', () => <StudentClass initialView="class" initialTab="announcements" />],
+          ['/luyen-tap', () => <PracticeHub />],
+          ['/de-thi', () => <PracticeHub />],
+          ['/de-thi/:id', () => <PracticeHub />],
+          ['/kho-de', () => <PracticeHub />],
+          ['/thu-vien', () => <PracticeHub />],
+          ['/phong-thi', () => <PracticeHub />],
+          ['/ngan-hang', () => <SelfStudy />],
+          ['/thi/:id', ([id]) => <ExamRoom key={id} attemptId={Number(id)} />],
+          ['/ket-qua/:id/dap-an', ([id]) => <AnswerReviewRoom key={id} attemptId={Number(id)} />],
+          ['/ket-qua/:id', ([id]) => <ResultPage key={id} attemptId={Number(id)} />],
+          ['/ho-so', () => <StudentProfile key="profile" />],
+          ['/ket-qua', () => <StudentProfile key="profile" />],
+          ['/tien-bo', () => <StudentResults key="progress" initial="progress" />],
+          ['/khieu-nai', () => <StudentResults key="appeals" initial="appeals" />],
+          ['/tai-khoan', () => <Account onLogout={logout} />],
+        ]
+      : [
+          ['/', () => (user.role === 'admin' ? <AdminHome /> : <TeacherHome />)],
+          ['/dao-de', () => <VariantShuffler />],
+          ['/cham-phieu', () => <OmrPage />],
+          ['/do-phu', () => <BankCoverage />],
+          ['/can-sua', () => <BankQuality />],
+          ['/tron-de', () => <VariantShuffler />],
+          ['/thu-vien', () => <Exams />],
+          ['/kho-de', () => <Exams />],
+          ['/tai-lieu', () => <Exams />],
+          ['/ngan-hang', () => <Bank />],
+          ['/nhap-de', () => <ImportPage />],
+          ['/ra-de', () => <ExamBuilder />],
+          ['/soan-de', () => <ExamBuilder />],
+          ['/de-thi-moi', () => <ExamBuilder />],
+          ['/de-thi', () => <Exams />],
+          ['/de-thi/:id', ([id]) => <ExamDetail key={id} id={Number(id)} />],
+          ['/bai-giao', () => <Classes />],
+          ['/khieu-nai', () => <Classes />],
+          ['/bao-cao', () => (user.role === 'admin' ? <PeriodicReports /> : <Classes />)],
+          ['/lop', () => <Classes />],
+          ['/lop-hoc', () => <Classes />],
+          ['/danh-sach-lop', () => <Classes />],
+          ['/tat-ca-lop', () => <Classes />],
+          ['/bai-giao/:id', ([id]) => <Report key={id} id={Number(id)} />],
+          ['/lop/:id', ([id]) => <ClassWorkspace key={id} id={Number(id)} tab="overview" />],
+          ['/lop-hoc/:id', ([id]) => <ClassWorkspace key={id} id={Number(id)} tab="overview" />],
+          ['/lop/:id/hoc-phan', ([id]) => <ClassWorkspace key={id} id={Number(id)} tab="modules" />],
+          ['/lop/:id/bai-giao', ([id]) => <ClassWorkspace key={id} id={Number(id)} tab="quizzes" />],
+          ['/lop/:id/bai-tap', ([id]) => <ClassWorkspace key={id} id={Number(id)} tab="assignments" />],
+          ['/lop/:id/ket-qua', ([id]) => <ClassWorkspace key={id} id={Number(id)} tab="grades" />],
+          ['/lop/:id/ket-qua/:assignmentId', ([id, aid]) => <ClassWorkspace key={id} id={Number(id)} tab="grades" assignmentId={Number(aid)} />],
+          ['/lop/:id/cai-dat', ([id]) => <ClassWorkspace key={id} id={Number(id)} tab="info" />],
+          ['/hoc-sinh/:id', ([id]) => <StudentProfilePage key={id} id={Number(id)} />],
+          ['/bai-lam/:id', ([id]) => <TeacherAttemptView key={id} id={Number(id)} />],
+          ['/nguoi-dung', () => <Users />],
+          ['/nhat-ky', () => <Audit />],
+          ['/bai-tu-hoc', () => (user.role === 'admin' ? <LessonAdmin /> : <Classes />)],
+          ['/chuong-trinh', () => (user.role === 'admin' ? <CurriculumAdmin /> : <Classes />)],
+          ['/tien-bo', () => <Classes />],
+          ['/tai-khoan', () => <Account onLogout={logout} />],
+        ];
 
-  const routes = buildRoutes(user.role, logout);
   let page: JSX.Element | null = null;
   for (const [pat, render] of routes) {
-    const m = matchRoute(pat, path);
+    const m = match(pat, path);
     if (m) {
       page = render(m);
       break;
     }
   }
 
-  // Focus Mode: full-screen distraction-free canvas for taking exams & authoring A4 exams
   const inExam = path.startsWith('/thi/') || /^\/ket-qua\/\d+\/dap-an(?:\/|$)/.test(path);
-  const inAuthorFocus = user.role !== 'student' && pathMatchesAny(path, ['/ra-de', '/soan-de', '/de-thi-moi', '/tai-de', '/tao-de']);
-  const hideChrome = inExam || inAuthorFocus;
   const classScreen = pathMatchesAny(path, ['/lop-hoc', '/lop', '/danh-sach-lop', '/tat-ca-lop']);
 
-  // Role-scoped Active Matchers
+  // Active state matchers for primary navigation & nested child routes
   const isHomeActive = path === '/' || path === '';
-
-  // Admin 4 content-studio pillars: Ngân hàng · Đề thi có sẵn · Bài tự học · Chương trình
-  const isAdminBankActive = isHomeActive || pathMatchesAny(path, ['/ngan-hang', '/nhap-de', '/do-phu', '/can-sua']);
-  const isAdminExamsActive = pathMatchesAny(path, ['/thu-vien', '/kho-de', '/de-thi', '/tai-lieu', '/ra-de', '/soan-de', '/de-thi-moi', '/dao-de', '/tron-de']);
-  const isAdminLessonsActive = pathMatchesAny(path, ['/bai-tu-hoc']);
-  const isAdminCurriculumActive = pathMatchesAny(path, ['/chuong-trinh']);
-
-  // Teacher 3 focused pillars: Tổng quan · Lớp học · Kho đề & Ra bài
-  const isTeacherClassesActive = pathMatchesAny(path, [
-    '/bao-cao',
-    '/lop-hoc', '/lop', '/danh-sach-lop', '/tat-ca-lop', '/hoc-sinh',
-    '/bai-giao', '/bai-tap', '/bai-lam', '/khieu-nai', '/tien-bo',
+  // Đề thi: kho đề, soạn, đảo & in, chấm phiếu tô. Ngân hàng: câu hỏi, nhập, độ phủ, cần sửa.
+  const isLibraryActive = pathMatchesAny(path, ['/thu-vien', '/kho-de', '/de-thi', '/tai-lieu', '/ra-de', '/soan-de', '/de-thi-moi', '/dao-de', '/tron-de', '/cham-phieu']);
+  const isCreateActive = pathMatchesAny(path, ['/ngan-hang', '/nhap-de', '/do-phu', '/can-sua']);
+  const isClassesActive = pathMatchesAny(path, [
+    '/lop-hoc',
+    '/lop',
+    '/danh-sach-lop',
+    '/tat-ca-lop',
+    '/hoc-sinh',
+    '/bai-giao',
+    '/bai-tap',
+    '/bai-lam',
+    '/khieu-nai',
+    '/lich-thi',
+    '/thong-bao',
   ]);
-  const isTeacherExamsActive = pathMatchesAny(path, [
-    '/thu-vien', '/kho-de', '/de-thi', '/tai-lieu', '/ra-de', '/soan-de', '/de-thi-moi', '/dao-de', '/tron-de',
-  ]);
+  const isUtilitiesActive = pathMatchesAny(path, ['/tai-khoan', '/nguoi-dung', '/nhat-ky', '/bao-cao']);
 
-  // Student 5 pillars: Trang chủ · Chuyên đề · Luyện đề · Lớp học · Lịch sử
-  const isStudentLearnActive = pathMatchesAny(path, [
-    '/chuyen-de', '/tu-hoc', '/ban-do-tri-thuc', '/mon-hoc', '/hoc-phan', '/on-tap',
-    '/luyen-vo-han', '/nhiem-vu', '/so-tay-loi-sai', '/loi-sai', '/ghi-chu', '/ngan-hang',
+  // Student active matchers
+  const isStudentExamsActive = pathMatchesAny(path, [
+    '/luyen-tap',
+    '/de-thi',
+    '/kho-de',
+    '/thu-vien',
+    '/phong-thi',
+    '/so-tay-loi-sai',
+    '/loi-sai',
+    '/ghi-chu',
   ]);
-  const isStudentExamsActive = pathMatchesAny(path, ['/luyen-tap', '/de-thi', '/kho-de', '/thu-vien', '/phong-thi']);
-  const isStudentClassesActive = pathMatchesAny(path, [
-    '/lop-hoc', '/lop', '/danh-sach-lop', '/tat-ca-lop', '/bai-giao', '/bai-tap',
-    '/lich-thi', '/thong-bao',
-  ]);
-  const isStudentHistoryActive = pathMatchesAny(path, ['/lich-su', '/ho-so', '/ket-qua', '/tien-bo', '/khieu-nai']);
+  const isStudentStudyActive = pathMatchesAny(path, ['/tu-hoc', '/ban-do-tri-thuc', '/mon-hoc', '/hoc-phan', '/on-tap', '/chuyen-de', '/luyen-vo-han', '/nhiem-vu']);
+  const isStudentResultsActive = pathMatchesAny(path, ['/ho-so', '/ket-qua', '/tien-bo', '/khieu-nai']);
 
-  const primaryNavItems =
-    user.role === 'student'
-      ? [
-          { path: '/', label: 'Trang chủ', icon: Home, active: isHomeActive },
-          { path: '/chuyen-de', label: 'Chuyên đề', icon: LibraryBig, active: isStudentLearnActive },
-          { path: '/luyen-tap', label: 'Luyện đề', icon: ClipboardList, active: isStudentExamsActive },
-          { path: '/lop-hoc', label: 'Lớp học', icon: GraduationCap, active: isStudentClassesActive },
-          { path: '/lich-su', label: 'Lịch sử', icon: History, active: isStudentHistoryActive },
-        ]
-      : user.role === 'admin'
-      ? [
-          { path: '/ngan-hang', label: 'Ngân hàng', icon: Database, active: isAdminBankActive },
-          { path: '/thu-vien', label: 'Đề có sẵn', icon: FolderOpen, active: isAdminExamsActive },
-          { path: '/bai-tu-hoc', label: 'Bài tự học', icon: BookOpen, active: isAdminLessonsActive },
-          { path: '/chuong-trinh', label: 'Chương trình', icon: ListChecks, active: isAdminCurriculumActive },
-        ]
-      : [
-          { path: '/', label: 'Trang chủ', icon: Home, active: isHomeActive },
-          { path: '/lop-hoc', label: 'Lớp học', icon: GraduationCap, active: isTeacherClassesActive },
-          { path: '/thu-vien', label: 'Kho đề', icon: FolderOpen, active: isTeacherExamsActive },
-        ];
+  const librarySubItems: SubItem[] = [
+    { path: '/thu-vien', label: 'Kho đề', icon: FolderOpen },
+    { path: '/ra-de', label: 'Soạn đề', icon: FilePlus2 },
+    { path: '/dao-de', label: 'Đảo đề & In', icon: Shuffle },
+    { path: '/cham-phieu', label: 'Chấm phiếu tô', icon: ScanLine },
+  ];
+
+  const createSubItems: SubItem[] = [
+    { path: '/ngan-hang', label: 'Câu hỏi', icon: Database },
+    { path: '/nhap-de', label: 'Nhập', icon: Upload },
+    { path: '/do-phu', label: 'Độ phủ', icon: Grid3X3 },
+    { path: '/can-sua', label: 'Cần sửa', icon: Wrench },
+  ];
 
   const utilitySubItems: SubItem[] = [
     { path: '/tai-khoan', label: 'Hồ sơ & Tài khoản', icon: UserIcon },
-    ...(user.role === 'admin'
-      ? [
-          { path: '/nhap-de', label: 'Nhập đề & gói học liệu', icon: ClipboardList },
-          { path: '/do-phu', label: 'Độ phủ ngân hàng', icon: BarChart3 },
-          { path: '/can-sua', label: 'Câu hỏi cần sửa', icon: ListChecks },
-        ]
-      : user.role === 'teacher'
-      ? []
-      : [
-          { path: '/khieu-nai', label: 'Khiếu nại điểm', icon: ListChecks },
-        ]),
     {
-      label: theme === 'dark' ? 'Giao diện sáng' : 'Giao diện tối',
+      label: 'Tìm kiếm nhanh (Ctrl+K)',
+      icon: Search,
+      action: () => {
+        setOpenPopover(null);
+        setQuickSearchOpen(true);
+      },
+    },
+    {
+      label: theme === 'dark' ? 'Chế độ sáng' : 'Chế độ tối',
       icon: theme === 'dark' ? Sun : Moon,
       action: () => {
         toggleTheme();
-        setAccountOpen(false);
+        setOpenPopover(null);
       },
     },
+    ...(user.role === 'admin'
+      ? [
+          { path: '/nguoi-dung', label: 'Quản lý người dùng', icon: UsersIcon },
+          { path: '/chuong-trinh', label: 'Chương trình chuẩn', icon: ListChecks },
+          { path: '/bai-tu-hoc', label: 'Bài tự học', icon: BookOpen },
+          { path: '/nhat-ky', label: 'Nhật ký hệ thống', icon: ScrollText },
+          { path: '/bao-cao', label: 'Báo cáo toàn trường', icon: BarChart3 },
+        ]
+      : []),
     {
       label: 'Đăng xuất',
       icon: LogOut,
@@ -342,24 +442,71 @@ export function App() {
     },
   ];
 
-  const roleLabel =
-    user.role === 'admin' ? 'Quản trị nội dung' : user.role === 'teacher' ? 'Giáo viên' : 'Học sinh';
-  const initials = user.displayName.trim().split(/\s+/).slice(-2).map((p) => p[0]).join('').toUpperCase();
+  const roleLabel = { admin: 'Quản lý trường', teacher: 'Giáo viên', student: 'Học sinh' }[user.role];
+  const initials = user.displayName.trim().split(/\s+/).slice(-2).map((p) => p[0]).join('');
 
-  const filteredSearchItems = getSearchItems(user.role).filter(
+  const studentNavItems = [
+    { path: '/', label: 'Tổng quan', icon: Home, active: isHomeActive },
+    { path: '/luyen-tap', label: 'Đề thi', icon: ClipboardList, active: isStudentExamsActive },
+    { path: '/tu-hoc', label: 'Tự học', icon: BookOpen, active: isStudentStudyActive },
+    { path: '/lop-hoc', label: 'Lớp học', icon: GraduationCap, active: isClassesActive },
+    { path: '/ho-so', label: 'Hồ sơ', icon: LineChart, active: isStudentResultsActive },
+  ];
+
+  const getSearchItems = () => {
+    if (user.role === 'student') {
+      return [
+        { title: 'Tổng quan bàn học', desc: 'Nhiệm vụ & bài tập cần làm', path: '/', icon: Home },
+        { title: 'Kho đề thi', desc: 'Bộ đề khảo sát THPT & ôn tập', path: '/luyen-tap', icon: ClipboardList },
+        { title: 'Sổ tay lỗi sai', desc: 'Xem lại câu làm sai, ghi chú và ôn lại', path: '/so-tay-loi-sai', icon: BookmarkCheck },
+        { title: 'Tự học kiến thức', desc: 'Chuyên đề, công thức & bài tập', path: '/tu-hoc', icon: BookOpen },
+        { title: 'Lớp học của tôi', desc: 'Học phần, bài kiểm tra & điểm số', path: '/lop-hoc', icon: GraduationCap },
+        { title: 'Hồ sơ học tập', desc: 'Xu hướng điểm, lịch sử & vấn đề cần chú ý', path: '/ho-so', icon: LineChart },
+        { title: 'Tài khoản cá nhân', desc: 'Thông tin cá nhân & giao diện', path: '/tai-khoan', icon: UserIcon },
+      ];
+    }
+    const items = [
+      { title: 'Tổng quan giảng dạy', desc: 'Trung tâm điều hành lớp & đề thi', path: '/', icon: Home },
+      { title: 'Kho đề thi', desc: 'Danh sách đề đã lưu & giao lớp', path: '/thu-vien', icon: FolderOpen },
+      { title: 'Ngân hàng câu hỏi', desc: 'Kho câu hỏi trắc nghiệm & tự luận', path: '/ngan-hang', icon: Database },
+      { title: 'Tạo đề mới', desc: 'Soạn đề thi mới chuẩn GDPT 2018', path: '/ra-de', icon: FilePlus2 },
+      { title: 'Nhập đề', desc: 'Tách câu hỏi từ Word, PDF hoặc văn bản', path: '/nhap-de', icon: Upload },
+      { title: 'Đảo đề', desc: 'Trộn mã đề & xuất bảng đáp án', path: '/dao-de', icon: Shuffle },
+      { title: 'Lớp học của tôi', desc: 'Quản lý học phần, bài giao & điểm số', path: '/lop-hoc', icon: GraduationCap },
+      { title: 'Hồ sơ & Tài khoản', desc: 'Thông tin giảng viên & mật khẩu', path: '/tai-khoan', icon: UserIcon },
+    ];
+    if (user.role === 'admin') {
+      items.push(
+        { title: 'Quản lý người dùng', desc: 'Phân quyền giáo viên & học sinh', path: '/nguoi-dung', icon: UsersIcon },
+        { title: 'Chương trình chuẩn', desc: 'Yêu cầu cần đạt theo lớp, chuyên đề; độ phủ ngân hàng', path: '/chuong-trinh', icon: ListChecks },
+        { title: 'Bài tự học', desc: 'Lý thuyết tự học: bài đang dùng, lịch sử, khôi phục', path: '/bai-tu-hoc', icon: BookOpen },
+        { title: 'Nhật ký hệ thống', desc: 'Theo dõi hoạt động bảo mật', path: '/nhat-ky', icon: ScrollText },
+        { title: 'Báo cáo toàn trường', desc: 'Thống kê kết quả thi', path: '/bao-cao', icon: BarChart3 },
+      );
+    }
+    return items;
+  };
+
+  const filteredSearchItems = getSearchItems().filter(
     (item) =>
       !searchFilter.trim() ||
       item.title.toLowerCase().includes(searchFilter.toLowerCase()) ||
       item.desc.toLowerCase().includes(searchFilter.toLowerCase()),
   );
 
-  const renderUtilityPopover = () => (
-    <div className="nav-popover is-utility" role="menu" aria-label="Tài khoản và tiện ích">
-      <div className="nav-popover-header">
-        <strong>{user.displayName}</strong>
-        <small>{roleLabel}</small>
-      </div>
-      {utilitySubItems.map((sub, idx) => {
+  const renderPopoverMenu = (items: SubItem[], isUtility = false, label = 'Menu con') => (
+    <div
+      className={`nav-popover ${isUtility ? 'is-utility' : ''}`}
+      role="menu"
+      aria-label={label}
+    >
+      {isUtility && (
+        <div className="nav-popover-header">
+          <strong>{user.displayName}</strong>
+          <small>{roleLabel}</small>
+        </div>
+      )}
+      {items.map((sub, idx) => {
         const IconComp = sub.icon;
         const active = sub.path ? pathMatchesAny(path, [sub.path]) : false;
         if (sub.path) {
@@ -369,9 +516,9 @@ export function App() {
               href={`#${sub.path}`}
               role="menuitem"
               className={`nav-popover-item ${active ? 'is-active' : ''}`}
-              onClick={() => setAccountOpen(false)}
+              onClick={() => setOpenPopover(null)}
             >
-              <IconComp size={15} />
+              <IconComp size={16} />
               <span>{sub.label}</span>
             </a>
           );
@@ -385,7 +532,7 @@ export function App() {
               className={`nav-popover-item ${sub.danger ? 'is-danger' : ''}`}
               onClick={() => sub.action?.()}
             >
-              <IconComp size={15} />
+              <IconComp size={16} />
               <span>{sub.label}</span>
             </button>
           </div>
@@ -394,10 +541,14 @@ export function App() {
     </div>
   );
 
+  const togglePopover = (key: PopoverKey) => {
+    setOpenPopover((prev) => (prev === key ? null : key));
+  };
+
   return (
     <AppCtx.Provider value={{ meta, user, refreshUser, toast }}>
       <div
-        className={`app ${hideChrome ? 'exam-app' : 'workspace-app'} ${sidebarCollapsed ? 'sidebar-is-collapsed' : ''}`}
+        className={`app ${inExam ? 'exam-app' : 'workspace-app'} ${sidebarCollapsed ? 'sidebar-is-collapsed' : ''}`}
       >
         <a
           href="#main-content"
@@ -410,221 +561,338 @@ export function App() {
           Đến nội dung chính
         </a>
 
-        {/* CALM 4-PILLAR DESKTOP SIDEBAR */}
-        {!hideChrome && (
+        {/* DESKTOP SIDEBAR (5 Primary Items) */}
+        {!inExam && (
           <aside
             ref={navShellRef}
             className={`sidebar ${sidebarCollapsed ? 'collapsed' : ''}`}
             aria-label="Thanh điều hướng chính"
           >
+            {/* Brand & Collapse Header */}
             <div className="sidebar-header">
               <a className="brand workspace-brand" href="#/" aria-label="SmartExam — Trang chủ" title="SmartExam">
-                <AzotaLogo size={sidebarCollapsed ? 26 : 26} />
+                <AzotaLogo size={sidebarCollapsed ? 26 : 28} />
                 {!sidebarCollapsed && <span className="brand-title">SmartExam</span>}
               </a>
               <button
                 type="button"
                 className="sidebar-collapse-toggle"
                 onClick={toggleSidebar}
-                title={sidebarCollapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
-                aria-label={sidebarCollapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
+                title={sidebarCollapsed ? 'Mở rộng thanh điều hướng' : 'Thu gọn thanh điều hướng'}
+                aria-label={sidebarCollapsed ? 'Mở rộng' : 'Thu gọn'}
               >
-                {sidebarCollapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
+                {sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
               </button>
             </div>
 
-            <nav className="sidebar-nav-list" aria-label={user.role === 'student' ? 'Danh mục học sinh' : user.role === 'admin' ? 'Danh mục quản trị nội dung' : 'Danh mục giáo viên'}>
-              {primaryNavItems.map((item) => {
-                const IconComp = item.icon;
-                return (
-                  <div key={item.path} className="nav-item-group">
-                    <div className={`nav-item-row ${item.active ? 'is-active' : ''}`}>
-                      <a
-                        href={`#${item.path}`}
-                        aria-label={item.label}
-                        title={sidebarCollapsed ? item.label : undefined}
-                        aria-current={item.active ? 'page' : undefined}
-                        className="nav nav-primary-link"
-                      >
-                        <IconComp size={16} strokeWidth={1.8} />
-                        {!sidebarCollapsed && <span className="rail-label">{item.label}</span>}
-                      </a>
+            {user.role === 'student' ? (
+              /* STUDENT: Role-appropriate 5 items (No teacher exam tools) */
+              <nav className="sidebar-nav-list" aria-label="Danh mục học sinh">
+                {studentNavItems.map((item) => {
+                  const IconComp = item.icon;
+                  return (
+                    <div key={item.path} className="nav-item-group">
+                      <div className={`nav-item-row ${item.active ? 'is-active' : ''}`}>
+                        <a
+                          href={`#${item.path}`}
+                          aria-label={item.label}
+                          title={sidebarCollapsed ? item.label : undefined}
+                          aria-current={item.active ? 'page' : undefined}
+                          className="nav nav-primary-link"
+                        >
+                          <IconComp size={18} />
+                          {!sidebarCollapsed && <span className="rail-label">{item.label}</span>}
+                        </a>
+                      </div>
                     </div>
+                  );
+                })}
+              </nav>
+            ) : (
+              /* TEACHER / ADMIN: Exact 5 Primary Items with Compact Popovers */
+              <nav className="sidebar-nav-list" aria-label="Danh mục giáo viên">
+                {/* 1. Tổng quan */}
+                <div className="nav-item-group">
+                  <div className={`nav-item-row ${isHomeActive ? 'is-active' : ''}`}>
+                    <a
+                      href="#/"
+                      aria-label="Tổng quan"
+                      title={sidebarCollapsed ? 'Tổng quan' : undefined}
+                      aria-current={isHomeActive ? 'page' : undefined}
+                      className="nav nav-primary-link"
+                    >
+                      <Home size={18} />
+                      {!sidebarCollapsed && <span className="rail-label">Tổng quan</span>}
+                    </a>
                   </div>
-                );
-              })}
+                </div>
 
-            </nav>
+                {/* 2. Đề thi (Kho đề, Soạn đề, Đảo đề & In, Chấm phiếu tô) */}
+                <div className="nav-item-group">
+                  <div className={`nav-item-row ${isLibraryActive || openPopover === 'library' ? 'is-active' : ''}`}>
+                    <a
+                      href="#/thu-vien"
+                      aria-label="Đề thi"
+                      title={sidebarCollapsed ? 'Đề thi' : undefined}
+                      aria-current={isLibraryActive ? 'page' : undefined}
+                      className="nav nav-primary-link"
+                      onClick={(e) => {
+                        if (sidebarCollapsed) {
+                          e.preventDefault();
+                          togglePopover('library');
+                        } else {
+                          setOpenPopover(null);
+                        }
+                      }}
+                    >
+                      <FolderOpen size={18} />
+                      {!sidebarCollapsed && <span className="rail-label">Đề thi</span>}
+                    </a>
+                    {!sidebarCollapsed && (
+                      <button
+                        type="button"
+                        className="nav-chevron-btn"
+                        aria-label="Mở menu con Đề thi"
+                        aria-haspopup="menu"
+                        aria-expanded={openPopover === 'library'}
+                        onClick={() => togglePopover('library')}
+                      >
+                        <ChevronRight size={15} />
+                      </button>
+                    )}
+                  </div>
+                  {openPopover === 'library' && renderPopoverMenu(librarySubItems, false, 'Đề thi')}
+                </div>
+
+                {/* 3. Ngân hàng (Câu hỏi, Nhập, Độ phủ, Cần sửa) */}
+                <div className="nav-item-group">
+                  <div className={`nav-item-row ${isCreateActive || openPopover === 'create' ? 'is-active' : ''}`}>
+                    <a
+                      href="#/ngan-hang"
+                      aria-label="Ngân hàng"
+                      title={sidebarCollapsed ? 'Ngân hàng' : undefined}
+                      aria-current={isCreateActive ? 'page' : undefined}
+                      className="nav nav-primary-link"
+                      onClick={(e) => {
+                        if (sidebarCollapsed) {
+                          e.preventDefault();
+                          togglePopover('create');
+                        } else {
+                          setOpenPopover(null);
+                        }
+                      }}
+                    >
+                      <Database size={18} />
+                      {!sidebarCollapsed && <span className="rail-label">Ngân hàng</span>}
+                    </a>
+                    {!sidebarCollapsed && (
+                      <button
+                        type="button"
+                        className="nav-chevron-btn"
+                        aria-label="Mở menu con Ngân hàng"
+                        aria-haspopup="menu"
+                        aria-expanded={openPopover === 'create'}
+                        onClick={() => togglePopover('create')}
+                      >
+                        <ChevronRight size={15} />
+                      </button>
+                    )}
+                  </div>
+                  {openPopover === 'create' && renderPopoverMenu(createSubItems, false, 'Ngân hàng')}
+                </div>
+
+                {/* 4. Lớp học */}
+                <div className="nav-item-group">
+                  <div className={`nav-item-row ${isClassesActive ? 'is-active' : ''}`}>
+                    <a
+                      href="#/lop-hoc"
+                      aria-label="Lớp học"
+                      title={sidebarCollapsed ? 'Lớp học' : undefined}
+                      aria-current={isClassesActive ? 'page' : undefined}
+                      className="nav nav-primary-link"
+                    >
+                      <GraduationCap size={18} />
+                      {!sidebarCollapsed && <span className="rail-label">Lớp học</span>}
+                    </a>
+                  </div>
+                </div>
+              </nav>
+            )}
 
             <div className="spacer" />
 
-            {/* Ultra-clean single-row Sidebar Footer: Account Trigger only */}
-            <div className="sidebar-footer-group">
+            {/* Compact Sidebar Footer: Thông báo (GV/Admin) + Hồ sơ, Tiện ích & Tài khoản */}
+            <div className="sidebar-footer-group" style={{ gap: 4 }}>
+              {user.role !== 'student' && (
+                <TeacherNotifications variant="sidebar" collapsed={sidebarCollapsed} />
+              )}
               <div className="nav-item-group">
                 <button
                   type="button"
                   aria-label="Tài khoản và tiện ích"
-                  title={sidebarCollapsed ? `${user.displayName} (${roleLabel})` : 'Tài khoản & Tiện ích'}
+                  title={sidebarCollapsed ? `${user.displayName} (${roleLabel})` : 'Mở tiện ích & tài khoản'}
                   aria-haspopup="menu"
-                  aria-expanded={accountOpen}
-                  className={`sidebar-footer-account ${pathMatchesAny(path, ['/tai-khoan']) || accountOpen ? 'is-active' : ''}`}
-                  onClick={() => setAccountOpen((v) => !v)}
+                  aria-expanded={openPopover === 'utilities'}
+                  className={`sidebar-footer-account ${isUtilitiesActive || openPopover === 'utilities' ? 'is-active' : ''}`}
+                  onClick={() => togglePopover('utilities')}
                 >
-                  <span className="workspace-avatar" style={{ width: 26, height: 26, fontSize: 10.5, flexShrink: 0 }} aria-hidden="true">
+                  <span className="workspace-avatar" style={{ width: 28, height: 28, fontSize: 11, flexShrink: 0 }} aria-hidden="true">
                     {initials}
                   </span>
                   {!sidebarCollapsed && (
                     <>
                       <div style={{ minWidth: 0, flex: 1 }}>
-                        <div style={{ fontSize: 12.5, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        <div style={{ fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                           {user.displayName}
                         </div>
-                        <div style={{ fontSize: 11, color: 'var(--ink-3)' }}>{roleLabel}</div>
+                        <div style={{ fontSize: 11, color: 'var(--nav-muted)' }}>{roleLabel} · Tiện ích</div>
                       </div>
-                      <ChevronRight size={13} className="sidebar-footer-chevron" />
+                      <ChevronRight size={15} className="sidebar-footer-chevron" />
                     </>
                   )}
                 </button>
-                {accountOpen && renderUtilityPopover()}
+                {openPopover === 'utilities' && renderPopoverMenu(utilitySubItems, true, 'Tài khoản & Tiện ích')}
               </div>
             </div>
           </aside>
         )}
 
-        {/* MAIN WORKSPACE (Zero Desktop Topbar — Clean Full-Height Canvas) */}
+        {/* MAIN CONTENT */}
         <main
-          className={`main${hideChrome ? '' : ' workspace-main'}${classScreen ? ' class-management-main' : ''}`}
+          className={`main${inExam ? '' : ' workspace-main'}${classScreen ? ' class-management-main' : ''}`}
           id="main-content"
           tabIndex={-1}
         >
-
-          {/* Focus Mode Exit Bar for A4 Exam Studio */}
-          {inAuthorFocus && (
-            <div className="nx-focus-bar">
-              <div className="row" style={{ gap: 10 }}>
-                <a href="#/thu-vien" className="btn ghost sm">
-                  <ArrowLeft size={14} aria-hidden="true" /> Quay lại Kho đề
-                </a>
-                <span className="tiny muted">Soạn đề</span>
-              </div>
-              <div className="row" style={{ gap: 6 }}>
-                <button
-                  type="button"
-                  className="se-icon-btn"
-                  onClick={toggleTheme}
-                  title={theme === 'dark' ? 'Chế độ sáng' : 'Chế độ tối'}
-                  aria-label={theme === 'dark' ? 'Chế độ sáng' : 'Chế độ tối'}
-                >
-                  {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Minimal Mobile-Only Bar (hidden on Desktop) */}
-          {!hideChrome && (
-            <header className="nx-mobile-bar">
-              <a className="row" href="#/" style={{ gap: 8, textDecoration: 'none', color: 'var(--ink)', fontWeight: 700, fontSize: 14 }}>
-                <AzotaLogo size={22} />
-                <span>SmartExam</span>
-              </a>
-              <div className="row" style={{ gap: 6 }}>
-                <button
-                  type="button"
-                  className="se-icon-btn"
-                  onClick={() => setQuickSearchOpen(true)}
-                  aria-label="Tìm kiếm nhanh"
-                >
-                  <Search size={15} />
-                </button>
-                <button
-                  type="button"
-                  className="se-icon-btn"
-                  onClick={toggleTheme}
-                  aria-label={theme === 'dark' ? 'Chế độ sáng' : 'Chế độ tối'}
-                >
-                  {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
-                </button>
-                <button
-                  type="button"
-                  className="se-icon-btn"
-                  onClick={() => setAccountOpen((v) => !v)}
-                  aria-label="Tài khoản"
-                >
-                  <UserIcon size={15} />
-                </button>
-              </div>
-            </header>
-          )}
-
           <div className={inExam ? undefined : 'workspace-content'}>
             <PageErrorBoundary resetKey={path}>
-              <Suspense fallback={<Loading text="Đang tải trang…" />}>
-                {page ?? (
-                  <div
-                    className="card empty"
-                    style={{ maxWidth: 520, margin: '48px auto', padding: '36px 24px', textAlign: 'center', borderRadius: 14 }}
-                  >
-                    <div style={{ display: 'inline-flex', padding: 12, borderRadius: 12, background: 'var(--primary-soft)', color: 'var(--primary)', marginBottom: 12 }}>
-                      <Compass size={26} />
-                    </div>
-                    <h2 style={{ fontSize: 19, fontWeight: 700, margin: '0 0 8px', color: 'var(--ink)' }}>
-                      Không tìm thấy trang yêu cầu
-                    </h2>
-                    <p style={{ color: 'var(--ink-3)', fontSize: 13.5, margin: '0 0 20px', lineHeight: 1.5 }}>
-                      Đường dẫn <code>{path}</code> không khả dụng hoặc bạn không có quyền truy cập mục này.
-                    </p>
-                    <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
-                      <a className="btn primary sm" href="#/">
-                        <Home size={14} /> Về trang chính
-                      </a>
-                      {user.role === 'admin' ? (
-                        <a className="btn sm" href="#/thu-vien">
-                          <FolderOpen size={14} /> Đề có sẵn
-                        </a>
-                      ) : (
-                        <a className="btn sm" href="#/lop-hoc">
-                          <GraduationCap size={14} /> Lớp học
-                        </a>
-                      )}
-                    </div>
+              {page ?? (
+                <div
+                  className="card empty"
+                  style={{ maxWidth: 540, margin: '48px auto', padding: '36px 24px', textAlign: 'center', borderRadius: 16 }}
+                >
+                  <div style={{ display: 'inline-flex', padding: 12, borderRadius: 12, background: '#eaf3ff', color: '#2563eb', marginBottom: 12 }}>
+                    <Compass size={28} />
                   </div>
-                )}
-              </Suspense>
+                  <h2 style={{ fontSize: 20, fontWeight: 700, margin: '0 0 8px', color: 'var(--ink)' }}>
+                    Không tìm thấy trang yêu cầu
+                  </h2>
+                  <p style={{ color: 'var(--ink-3)', fontSize: 13.5, margin: '0 0 20px', lineHeight: 1.5 }}>
+                    Đường dẫn <code>{path}</code> không khả dụng hoặc bạn không có quyền truy cập mục này.
+                  </p>
+                  <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+                    <a className="btn primary sm" href="#/">
+                      <Home size={15} /> Về Tổng quan
+                    </a>
+                    <a className="btn sm" href="#/lop-hoc">
+                      <GraduationCap size={15} /> Lớp học
+                    </a>
+                    {user.role === 'student' ? (
+                      <a className="btn sm" href="#/luyen-tap">
+                        <ClipboardList size={15} /> Đề thi
+                      </a>
+                    ) : (
+                      <a className="btn sm" href="#/thu-vien">
+                        <FolderOpen size={15} /> Kho đề
+                      </a>
+                    )}
+                  </div>
+                </div>
+              )}
             </PageErrorBoundary>
           </div>
         </main>
 
-        {/* CLEAN 4-TAB MOBILE BOTTOM BAR */}
-        {!hideChrome && (
+        {/* MOBILE TABBAR (5 Primary Items + Floating Popover, No Giant Vertical Modal Buttons) */}
+        {!inExam && (
           <nav className="tabbar nav-tabbar-clean" aria-label="Điều hướng di động">
-            {primaryNavItems.map((item) => {
-              const IconComp = item.icon;
-              return (
-                <a
-                  key={item.path}
-                  href={`#${item.path}`}
-                  aria-current={item.active ? 'page' : undefined}
-                  className={item.active ? 'active' : ''}
-                >
-                  <IconComp size={19} />
-                  <span>{item.label}</span>
+            {user.role === 'student' ? (
+              studentNavItems.map((item) => {
+                const IconComp = item.icon;
+                return (
+                  <a
+                    key={item.path}
+                    href={`#${item.path}`}
+                    aria-current={item.active ? 'page' : undefined}
+                    className={item.active ? 'active' : ''}
+                  >
+                    <IconComp size={19} />
+                    <span>{item.label}</span>
+                  </a>
+                );
+              })
+            ) : (
+              <>
+                <a href="#/" aria-current={isHomeActive ? 'page' : undefined} className={isHomeActive ? 'active' : ''}>
+                  <Home size={19} />
+                  <span>Tổng quan</span>
                 </a>
-              );
-            })}
+                <button
+                  type="button"
+                  className={isLibraryActive || openPopover === 'library' ? 'active' : ''}
+                  aria-haspopup="menu"
+                  aria-expanded={openPopover === 'library'}
+                  onClick={() => togglePopover('library')}
+                >
+                  <FolderOpen size={19} />
+                  <span>Đề thi</span>
+                </button>
+                <button
+                  type="button"
+                  className={isCreateActive || openPopover === 'create' ? 'active' : ''}
+                  aria-haspopup="menu"
+                  aria-expanded={openPopover === 'create'}
+                  onClick={() => togglePopover('create')}
+                >
+                  <Database size={19} />
+                  <span>Ngân hàng</span>
+                </button>
+                <a
+                  href="#/lop-hoc"
+                  aria-current={isClassesActive ? 'page' : undefined}
+                  className={isClassesActive ? 'active' : ''}
+                >
+                  <GraduationCap size={19} />
+                  <span>Lớp học</span>
+                </a>
+                <button
+                  type="button"
+                  className={isUtilitiesActive || openPopover === 'utilities' ? 'active' : ''}
+                  aria-haspopup="menu"
+                  aria-expanded={openPopover === 'utilities'}
+                  onClick={() => togglePopover('utilities')}
+                >
+                  <UserIcon size={19} />
+                  <span>{user.role === 'admin' ? 'Quản trị' : 'Tài khoản'}</span>
+                </button>
+              </>
+            )}
           </nav>
         )}
 
-        {/* MOBILE UTILITY POPOVER */}
-        {!hideChrome && accountOpen && (
-          <div className="nx-mobile-only-popover">
-            <div className="nav-mobile-backdrop" onClick={() => setAccountOpen(false)} aria-hidden="true" />
-            <div ref={mobilePopoverRef} className="nav-mobile-popover" role="menu" aria-label="Tài khoản & Tiện ích">
-              <div className="nav-popover-header">
-                <strong>{user.displayName}</strong>
-                <small>{roleLabel}</small>
-              </div>
-              {utilitySubItems.map((sub, idx) => {
+        {/* MOBILE FLOATING POPOVER (Compact dropdown above tabbar) */}
+        {!inExam && openPopover && (
+          <>
+            <div className="nav-mobile-backdrop" onClick={() => setOpenPopover(null)} aria-hidden="true" />
+            <div
+              ref={mobilePopoverRef}
+              className="nav-mobile-popover"
+              role="menu"
+              aria-label={
+                openPopover === 'library' ? 'Đề thi' : openPopover === 'create' ? 'Ngân hàng' : 'Tài khoản & Tiện ích'
+              }
+            >
+              {openPopover === 'utilities' && (
+                <div className="nav-popover-header">
+                  <strong>{user.displayName}</strong>
+                  <small>{roleLabel}</small>
+                </div>
+              )}
+              {(openPopover === 'library'
+                ? librarySubItems
+                : openPopover === 'create'
+                ? createSubItems
+                : utilitySubItems
+              ).map((sub, idx) => {
                 const IconComp = sub.icon;
                 const active = sub.path ? pathMatchesAny(path, [sub.path]) : false;
                 if (sub.path) {
@@ -634,9 +902,9 @@ export function App() {
                       href={`#${sub.path}`}
                       role="menuitem"
                       className={`nav-popover-item ${active ? 'is-active' : ''}`}
-                      onClick={() => setAccountOpen(false)}
+                      onClick={() => setOpenPopover(null)}
                     >
-                      <IconComp size={15} />
+                      <IconComp size={16} />
                       <span>{sub.label}</span>
                     </a>
                   );
@@ -650,25 +918,25 @@ export function App() {
                       className={`nav-popover-item ${sub.danger ? 'is-danger' : ''}`}
                       onClick={() => sub.action?.()}
                     >
-                      <IconComp size={15} />
+                      <IconComp size={16} />
                       <span>{sub.label}</span>
                     </button>
                   </div>
                 );
               })}
             </div>
-          </div>
+          </>
         )}
 
         {/* QUICK SEARCH MODAL (Ctrl/Cmd + K) */}
         {quickSearchOpen && (
           <Modal
-            title="Tìm kiếm & Đi nhanh"
+            title="Tìm kiếm & Điều hướng nhanh"
             onClose={() => {
               setQuickSearchOpen(false);
               setSearchFilter('');
             }}
-            width={520}
+            width={540}
           >
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div style={{ position: 'relative' }}>
@@ -676,13 +944,13 @@ export function App() {
                   type="text"
                   autoFocus
                   className="input"
-                  placeholder="Gõ tên trang, đề thi hoặc ngân hàng…"
+                  placeholder="Nhập tên chức năng, đề thi, lớp học..."
                   value={searchFilter}
                   onChange={(e) => setSearchFilter(e.target.value)}
                   style={{ width: '100%', paddingLeft: 34, fontSize: 14 }}
                 />
                 <Search
-                  size={15}
+                  size={16}
                   style={{
                     position: 'absolute',
                     left: 10,
@@ -717,18 +985,18 @@ export function App() {
                           borderRadius: 8,
                           textDecoration: 'none',
                           color: 'var(--ink)',
-                          background: 'var(--surface-2)',
+                          background: 'var(--surface-subtle)',
                           border: '1px solid var(--line)',
                         }}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                          <IconComp size={15} />
+                          <IconComp size={16} />
                           <div>
-                            <div style={{ fontWeight: 600, fontSize: 13.5 }}>{item.title}</div>
+                            <div style={{ fontWeight: 650, fontSize: 13.5 }}>{item.title}</div>
                             <div style={{ fontSize: 11.5, color: 'var(--ink-3)' }}>{item.desc}</div>
                           </div>
                         </div>
-                        <span style={{ fontSize: 12, color: 'var(--primary)', fontWeight: 600 }}>Đi tới →</span>
+                        <span style={{ fontSize: 11.5, color: 'var(--primary)', fontWeight: 600 }}>Đi tới →</span>
                       </a>
                     );
                   })
@@ -738,7 +1006,7 @@ export function App() {
           </Modal>
         )}
 
-        {!hideChrome && <InstallApp />}
+        {!inExam && <InstallApp />}
         {toastMsg && (
           <div className="toast" role="status">
             {toastMsg}

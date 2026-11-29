@@ -65,24 +65,32 @@ export function AppTopbar({
   const getSearchItems = (): SearchItem[] => {
     if (user.role === 'student') {
       return [
-        { id: 'home', title: 'Trang chủ', category: 'Trang chính', path: '/', icon: 'home' },
-        { id: 'topics', title: 'Chuyên đề', category: 'Kiến thức', path: '/chuyen-de', icon: 'book' },
-        { id: 'practice', title: 'Luyện đề', category: 'Đề thi', path: '/luyen-tap', icon: 'exam' },
+        { id: 'home', title: 'Tổng quan', category: 'Trang chính', path: '/', icon: 'home' },
+        { id: 'practice', title: 'Kho đề thi', category: 'Đề thi', path: '/luyen-tap', icon: 'exam' },
+        { id: 'mistakes', title: 'Sổ tay lỗi', category: 'Cá nhân hóa', path: '/so-tay-loi-sai', icon: 'edit' },
+        { id: 'selfstudy', title: 'Tự học', category: 'Kiến thức', path: '/tu-hoc', icon: 'book' },
         { id: 'classes', title: 'Lớp học', category: 'Lớp học', path: '/lop-hoc', icon: 'class' },
-        { id: 'history', title: 'Lịch sử', category: 'Bài đã nộp', path: '/lich-su', icon: 'report' },
+        { id: 'results', title: 'Hồ sơ học tập', category: 'Tiến độ', path: '/ho-so', icon: 'report' },
+      ];
+    }
+    if (user.role === 'teacher') {
+      return [
+        { id: 'home', title: 'Tổng quan', category: 'Trang chính', path: '/', icon: 'home' },
+        { id: 'library', title: 'Kho đề', category: 'Kho đề', path: '/thu-vien', icon: 'exam' },
+        { id: 'shuffler', title: 'Đảo mã đề', category: 'Khảo thí', path: '/dao-de', icon: 'refresh' },
+        { id: 'create-exam', title: 'Tạo đề thi', category: 'Kho đề', path: '/ra-de', icon: 'plus' },
+        { id: 'import-exam', title: 'Nhập đề Word/PDF', category: 'Ngân hàng', path: '/nhap-de', icon: 'upload' },
+        { id: 'bank', title: 'Ngân hàng câu hỏi', category: 'Ngân hàng', path: '/ngan-hang', icon: 'book' },
+        { id: 'classes', title: 'Lớp học', category: 'Lớp học', path: '/lop-hoc', icon: 'class' },
       ];
     }
     return [
-      { id: 'home', title: 'Tổng quan', category: 'Trang chính', path: '/', icon: 'home' },
-      { id: 'library', title: 'Kho đề', category: 'Kho đề', path: '/thu-vien', icon: 'exam' },
-      { id: 'shuffler', title: 'Đảo mã đề', category: 'Khảo thí', path: '/dao-de', icon: 'refresh' },
-      { id: 'create-exam', title: 'Tạo đề thi', category: 'Kho đề', path: '/ra-de', icon: 'plus' },
-      { id: 'import-exam', title: 'Nhập đề Word/PDF', category: 'Ngân hàng', path: '/nhap-de', icon: 'upload' },
-      { id: 'bank', title: 'Ngân hàng câu hỏi', category: 'Ngân hàng', path: '/ngan-hang', icon: 'book' },
+      { id: 'home', title: 'Tổng quan', category: 'Trang chính', path: '/', icon: 'school' },
       { id: 'classes', title: 'Lớp học', category: 'Lớp học', path: '/lop-hoc', icon: 'class' },
-      { id: 'lessons', title: 'Bài tự học', category: 'Học liệu', path: '/bai-tu-hoc', icon: 'book' },
-      { id: 'curriculum', title: 'Chương trình chuẩn', category: 'Học liệu', path: '/chuong-trinh', icon: 'book' },
-      { id: 'reports', title: 'Báo cáo định kỳ', category: 'Báo cáo', path: '/bao-cao', icon: 'report' },
+      { id: 'shuffler', title: 'Đảo đề', category: 'Khảo thí', path: '/dao-de', icon: 'refresh' },
+      { id: 'users', title: 'Người dùng', category: 'Quản trị', path: '/nguoi-dung', icon: 'user' },
+      { id: 'audit', title: 'Nhật ký', category: 'Quản trị', path: '/nhat-ky', icon: 'log' },
+      { id: 'reports', title: 'Báo cáo', category: 'Báo cáo', path: '/bao-cao', icon: 'report' },
     ];
   };
 
@@ -116,46 +124,31 @@ export function AppTopbar({
       ];
     }
 
-    if (path === '/') return [{ label: user.role === 'student' ? 'Trang chủ' : 'Tổng quan' }];
-    if (
-      path === '/chuyen-de' ||
-      path === '/tu-hoc' ||
-      path === '/ban-do-tri-thuc' ||
-      path === '/mon-hoc' ||
-      path === '/hoc-phan' ||
-      path === '/on-tap' ||
-      path === '/luyen-vo-han' ||
-      path === '/nhiem-vu' ||
-      path === '/so-tay-loi-sai' ||
-      path === '/loi-sai' ||
-      path === '/ghi-chu'
-    ) {
-      return [{ label: 'Chuyên đề' }];
-    }
+    if (path === '/') return [{ label: 'Tổng quan' }];
+    if (path === '/so-tay-loi-sai' || path === '/loi-sai' || path === '/ghi-chu') return [{ label: 'Đề thi', href: '#/luyen-tap' }, { label: 'Sổ tay lỗi' }];
     if (path === '/dao-de' || path === '/tron-de') return [{ label: 'Đảo đề' }];
     if (path === '/lop-hoc') return [{ label: 'Lớp học' }];
-    if (user.role === 'student' && (path === '/luyen-tap' || path === '/de-thi' || path === '/kho-de' || path === '/thu-vien')) {
-      return [{ label: 'Luyện đề' }];
-    }
     if (path === '/thu-vien') return [{ label: 'Kho đề' }];
     if (path === '/ngan-hang') return [{ label: 'Ngân hàng' }];
     if (path === '/nhap-de') return [{ label: 'Nhập đề' }];
     if (path === '/ra-de') return [{ label: 'Tạo đề' }];
     if (path.startsWith('/de-thi')) return [{ label: 'Kho đề', href: '#/thu-vien' }, { label: 'Chi tiết đề' }];
-    if (path === '/luyen-tap') return [{ label: 'Luyện đề' }];
-    if (path === '/lich-su' || path === '/ho-so' || path === '/ket-qua') return [{ label: 'Lịch sử' }];
-    if (path.startsWith('/ket-qua/')) return [{ label: 'Lịch sử', href: '#/lich-su' }, { label: 'Chi tiết bài làm' }];
+    if (path === '/luyen-vo-han') return [{ label: 'Luyện tập' }];
+    if (path === '/ban-do-tri-thuc' || path === '/tu-hoc') return [{ label: 'Tự học' }];
+    if (path === '/luyen-tap') return [{ label: 'Đề thi' }];
+    if (path === '/ho-so' || path === '/ket-qua') return [{ label: 'Hồ sơ' }];
+    if (path.startsWith('/ket-qua/')) return [{ label: 'Hồ sơ' }, { label: 'Báo cáo bài làm' }];
     if (path === '/tien-bo') return [{ label: 'Tiến độ' }];
     if (path === '/khieu-nai') return [{ label: 'Khiếu nại' }];
     if (path === '/tai-khoan') return [{ label: 'Cài đặt' }];
-    if (path === '/bai-tu-hoc') return [{ label: 'Bài tự học' }];
-    if (path === '/chuong-trinh') return [{ label: 'Chương trình chuẩn' }];
+    if (path === '/nguoi-dung') return [{ label: 'Người dùng' }];
+    if (path === '/nhat-ky') return [{ label: 'Nhật ký' }];
     if (path === '/bao-cao') return [{ label: 'Báo cáo' }];
     return [{ label: 'SmartExam' }];
   };
 
   const breadcrumbs = getBreadcrumbs();
-  const roleLabel = { admin: 'Quản trị nội dung', teacher: 'Giáo viên', student: 'Học sinh' }[user.role];
+  const roleLabel = { admin: 'Quản lý', teacher: 'Giáo viên', student: 'Học sinh' }[user.role];
   const initials = user.displayName
     .trim()
     .split(/\s+/)
@@ -286,7 +279,7 @@ export function AppTopbar({
             <div className="account-menu-header">
               <div className="account-menu-header-info">
                 <strong>{user.displayName}</strong>
-                <small>@{user.username}</small>
+                <small>{user.school.name}</small>
               </div>
               <span className="account-menu-tag">{roleLabel}</span>
             </div>
@@ -325,19 +318,19 @@ export function AppTopbar({
               <Icon name="user" />
               <span>Cài đặt tài khoản</span>
             </a>
-            {user.role === 'teacher' && (
+            {user.role === 'admin' && (
               <>
-                <a href="#/chuong-trinh">
-                  <Icon name="book" />
-                  <span>Chương trình chuẩn (YCCĐ)</span>
+                <a href="#/nguoi-dung">
+                  <Icon name="class" />
+                  <span>Người dùng & phân công</span>
                 </a>
-                <a href="#/bai-tu-hoc">
-                  <Icon name="book" />
-                  <span>Bài tự học</span>
+                <a href="#/nhat-ky">
+                  <Icon name="log" />
+                  <span>Nhật ký hệ thống</span>
                 </a>
                 <a href="#/bao-cao">
                   <Icon name="report" />
-                  <span>Báo cáo định kỳ</span>
+                  <span>Báo cáo toàn trường</span>
                 </a>
               </>
             )}

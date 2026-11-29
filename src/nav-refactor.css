@@ -1,71 +1,37 @@
 /* ==========================================================================
-   SmartExam Navigation Shell — Unified Editorial Atelier Rail (Light & Dark)
+   SmartExam Navigation Refactor — Minimalist, Clean Light Blue & White System
    ========================================================================== */
 
 :root {
-  --nav-bg: #f3f3f1;
+  --nav-bg: #ffffff;
   --nav-surface: #ffffff;
-  --nav-soft: var(--primary-soft);
-  --nav-hover: #e8e8e4;
-  --nav-primary: var(--primary);
-  --nav-accent: var(--primary);
-  --nav-ink: #09090b;
-  --nav-muted: #71717a;
-  --nav-border: #e4e4e7;
-  --nav-active-bg: #ffffff;
-  --nav-active-border: #e4e4e7;
-  --nav-active-shadow: none;
-  --nav-pop-ink: #09090b;
-  --nav-pop-muted: #71717a;
-  --nav-pop-hover: #f3f3f1;
-  --nav-pop-border: #e4e4e7;
-  --nav-shadow: 0 8px 24px -4px rgba(9, 9, 11, 0.1), 0 0 0 1px rgba(9, 9, 11, 0.04);
+  --nav-soft: #e8f2ec;
+  --nav-hover: #f3f8f5;
+  --nav-primary: #1e4d3b;
+  --nav-ink: #14263d;
+  --nav-muted: #64748b;
+  --nav-border: #e5edf5;
+  --nav-shadow: 0 10px 30px -6px rgba(20, 38, 61, 0.14), 0 2px 8px rgba(20, 38, 61, 0.06);
 }
 
 [data-theme='dark'] {
-  --nav-bg: #121215;
-  --nav-surface: #18181c;
-  --nav-soft: var(--primary-soft);
+  --nav-bg: #111827;
+  --nav-surface: #172133;
+  --nav-soft: rgba(16, 185, 129, 0.16);
   --nav-hover: rgba(255, 255, 255, 0.05);
-  --nav-primary: var(--primary);
-  --nav-accent: var(--primary);
-  --nav-ink: #fafafa;
-  --nav-muted: #a1a1aa;
-  --nav-border: #27272a;
-  --nav-active-bg: #18181c;
-  --nav-active-border: #27272a;
-  --nav-active-shadow: none;
-  --nav-pop-ink: #fafafa;
-  --nav-pop-muted: #a1a1aa;
-  --nav-pop-hover: rgba(255, 255, 255, 0.06);
-  --nav-pop-border: #27272a;
-  --nav-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+  --nav-primary: #34d399;
+  --nav-ink: #f1f5f9;
+  --nav-muted: #94a3b8;
+  --nav-border: #24324a;
+  --nav-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
 }
 
-/* Harmonious Editorial Sidebar Rail */
+/* Override Sidebar to clean white & soft blue */
 .workspace-app > .sidebar {
   background: var(--nav-bg);
   border-right: 1px solid var(--nav-border);
-  color: var(--nav-ink);
   overflow: visible;
   z-index: 120;
-}
-
-.workspace-app > .sidebar .brand,
-.workspace-app > .sidebar .brand-title {
-  color: var(--nav-ink);
-  letter-spacing: -0.02em;
-  font-weight: 700;
-}
-
-.workspace-app > .sidebar .sidebar-collapse-toggle {
-  color: var(--nav-muted);
-  background: transparent;
-  border-color: var(--nav-border);
-}
-.workspace-app > .sidebar .sidebar-collapse-toggle:hover {
-  color: var(--nav-ink);
-  background: var(--nav-hover);
 }
 
 /* Align mobile/tablet breakpoint with styles.css (900px) so sidebar and tabbar never overlap */
@@ -97,19 +63,7 @@
 }
 
 .workspace-app > .sidebar .sidebar-nav-list {
-  gap: 3px;
-}
-
-.sidebar-section-label {
-  padding: 12px 11px 4px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  color: var(--nav-muted);
-  text-transform: uppercase;
-}
-.workspace-app > .sidebar.collapsed .sidebar-section-label {
-  display: none;
+  gap: 4px;
 }
 
 .nav-item-group {
@@ -120,12 +74,11 @@
 }
 
 .nav-item-row {
-  position: relative;
   display: flex;
   align-items: center;
   gap: 2px;
-  border-radius: 4px;
-  transition: background-color 0.12s ease;
+  border-radius: 10px;
+  transition: background-color 0.15s ease;
 }
 
 .nav-item-row:hover {
@@ -133,35 +86,30 @@
 }
 
 .nav-item-row.is-active {
-  background: var(--nav-active-bg);
-  box-shadow: inset 0 0 0 1px var(--nav-active-border);
-}
-
-.nav-item-row.is-active::before {
-  display: none;
+  background: var(--nav-soft);
 }
 
 .workspace-app .sidebar a.nav.nav-primary-link,
 .workspace-app .sidebar button.nav.nav-primary-link {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   flex: 1;
   min-width: 0;
-  height: 34px;
-  min-height: 34px;
-  padding: 0 10px;
-  border-radius: 4px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0 11px;
+  border-radius: 10px;
   background: transparent;
   color: var(--nav-muted);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   text-decoration: none;
   border: none;
   cursor: pointer;
   text-align: left;
   font-family: inherit;
-  transition: color 0.12s ease, background-color 0.12s ease;
+  transition: color 0.15s ease, background-color 0.15s ease;
 }
 
 .workspace-app .sidebar.collapsed a.nav.nav-primary-link,
@@ -173,11 +121,11 @@
 
 .workspace-app .sidebar a.nav.nav-primary-link svg,
 .workspace-app .sidebar button.nav.nav-primary-link svg {
-  width: 17px;
-  height: 17px;
+  width: 18px;
+  height: 18px;
   flex-shrink: 0;
   color: var(--nav-muted);
-  transition: color 0.14s ease;
+  transition: color 0.15s ease;
 }
 
 .nav-item-row:hover a.nav.nav-primary-link,
@@ -194,26 +142,13 @@
 .nav-item-row.is-active a.nav.nav-primary-link,
 .nav-item-row.is-active button.nav.nav-primary-link {
   background: transparent !important;
-  color: var(--nav-ink);
+  color: var(--nav-primary);
   font-weight: 600;
 }
 
 .nav-item-row.is-active a.nav.nav-primary-link svg,
 .nav-item-row.is-active button.nav.nav-primary-link svg {
-  color: var(--nav-accent);
-}
-
-.workspace-app > .sidebar .sidebar-footer-account {
-  color: var(--nav-ink);
-}
-.workspace-app > .sidebar .sidebar-footer-account:hover,
-.workspace-app > .sidebar .sidebar-footer-account.is-active {
-  background: var(--nav-hover);
-}
-.workspace-app > .sidebar .workspace-avatar {
-  background: var(--nav-soft);
   color: var(--nav-primary);
-  border: 1px solid color-mix(in srgb, var(--nav-primary) 24%, transparent);
 }
 
 .nav-inline-chevron {
@@ -240,12 +175,12 @@
   color: var(--nav-muted);
   cursor: pointer;
   flex-shrink: 0;
-  transition: background-color 0.14s ease, color 0.14s ease, transform 0.14s ease;
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
 }
 
 .nav-chevron-btn:hover {
-  background: var(--nav-hover);
-  color: var(--nav-ink);
+  background: rgba(30, 77, 59, 0.09);
+  color: var(--nav-primary);
 }
 
 .nav-chevron-btn svg {
@@ -256,72 +191,16 @@
 
 .nav-chevron-btn[aria-expanded='true'] svg {
   transform: rotate(90deg);
-  color: var(--nav-accent);
-}
-
-/* Inline nested sidebar sub-tree (Linear / Notion style — Single Source of Navigation) */
-.nav-sub-tree {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 2px 0 4px 19px;
-  padding-left: 11px;
-  border-left: 1px solid var(--nav-border);
-}
-
-.nav-sub-link {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 30px;
-  padding: 0 9px;
-  border-radius: 4px;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--nav-muted);
-  text-decoration: none;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  transition: background-color 0.12s ease, color 0.12s ease;
-}
-
-.nav-sub-link svg {
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
-  opacity: 0.8;
-}
-
-.nav-sub-link:hover {
-  background: var(--nav-hover);
-  color: var(--nav-ink);
-}
-
-.nav-sub-link.is-active {
-  background: var(--nav-active-bg);
-  color: var(--nav-ink);
-  font-weight: 600;
-  box-shadow: inset 0 0 0 1px var(--nav-active-border);
-}
-
-.nav-sub-link.is-active svg {
-  color: var(--nav-accent);
-  opacity: 1;
-}
-
-.workspace-app > .sidebar .teacher-notif-trigger,
-.workspace-app > .sidebar [class*='notif'] button {
-  color: var(--nav-ink);
+  color: var(--nav-primary);
 }
 
 .sidebar-footer-account {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   width: 100%;
-  padding: 7px 9px;
-  border-radius: 4px;
+  padding: 8px 10px;
+  border-radius: 10px;
   border: none;
   background: transparent;
   font-family: inherit;
@@ -329,7 +208,7 @@
   cursor: pointer;
   text-decoration: none;
   color: var(--nav-ink);
-  transition: background-color 0.12s ease, color 0.12s ease;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .sidebar-footer-account:hover {
@@ -364,14 +243,14 @@
 /* Compact Popover / Dropdown for Sidebar & Mobile Tabbar */
 .nav-popover {
   position: absolute;
-  left: calc(100% + 8px);
+  left: calc(100% + 10px);
   top: 0;
   min-width: 232px;
   background: var(--nav-surface);
-  border: 1px solid var(--nav-pop-border);
-  border-radius: 6px;
+  border: 1px solid var(--nav-border);
+  border-radius: 12px;
   box-shadow: var(--nav-shadow);
-  padding: 5px;
+  padding: 6px;
   z-index: 130;
   display: flex;
   flex-direction: column;
@@ -384,16 +263,16 @@
 }
 
 .nav-popover-header {
-  padding: 6px 9px 8px;
-  border-bottom: 1px solid var(--nav-pop-border);
-  margin-bottom: 3px;
+  padding: 6px 10px 8px;
+  border-bottom: 1px solid var(--nav-border);
+  margin-bottom: 4px;
 }
 
 .nav-popover-header strong {
   display: block;
   font-size: 13px;
   font-weight: 600;
-  color: var(--nav-pop-ink);
+  color: var(--nav-ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -402,20 +281,20 @@
 .nav-popover-header small {
   display: block;
   font-size: 11.5px;
-  color: var(--nav-pop-muted);
+  color: var(--nav-muted);
 }
 
 .nav-popover-item {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   width: 100%;
-  padding: 7px 9px;
+  padding: 8px 10px;
   border: none;
-  border-radius: 4px;
+  border-radius: 8px;
   background: transparent;
-  color: var(--nav-pop-ink);
-  font-size: 13px;
+  color: var(--nav-ink);
+  font-size: 13.5px;
   font-weight: 500;
   font-family: inherit;
   text-decoration: none;
@@ -428,30 +307,30 @@
 .nav-popover-item svg {
   width: 16px;
   height: 16px;
-  color: var(--nav-pop-muted);
+  color: var(--nav-muted);
   flex-shrink: 0;
 }
 
 .nav-popover-item:hover,
 .nav-popover-item:focus-visible {
-  background: var(--nav-pop-hover);
-  color: var(--primary);
+  background: var(--nav-hover);
+  color: var(--nav-primary);
   outline: none;
 }
 
 .nav-popover-item:hover svg,
 .nav-popover-item:focus-visible svg {
-  color: var(--primary);
+  color: var(--nav-primary);
 }
 
 .nav-popover-item.is-active {
-  background: var(--primary-soft);
-  color: var(--primary);
+  background: var(--nav-soft);
+  color: var(--nav-primary);
   font-weight: 600;
 }
 
 .nav-popover-item.is-active svg {
-  color: var(--primary);
+  color: var(--nav-primary);
 }
 
 .nav-popover-item.is-danger {
@@ -469,7 +348,7 @@
 
 .nav-popover-divider {
   height: 1px;
-  background: var(--nav-pop-border);
+  background: var(--nav-border);
   margin: 4px 2px;
 }
 
@@ -700,33 +579,3 @@
     transition: none;
   }
 }
-
-/* Teacher notifications use the same rail tokens in both themes. */
-.workspace-app > .sidebar .teacher-notif-wrap { position: relative; width: 100%; }
-.workspace-app > .sidebar .teacher-notif-trigger,
-.teacher-notif-trigger.is-mobile {
-  display: flex; align-items: center; gap: 9px; width: 100%; min-height: 36px;
-  padding: 7px 9px; border: 0; border-radius: 6px;
-  background: transparent; color: var(--nav-muted); font: inherit;
-  text-align: left; cursor: pointer; box-shadow: none;
-}
-.workspace-app > .sidebar .teacher-notif-trigger:hover,
-.workspace-app > .sidebar .teacher-notif-trigger.is-active,
-.teacher-notif-trigger.is-mobile:hover,
-.teacher-notif-trigger.is-mobile.is-active { background: var(--nav-hover); color: var(--nav-ink); }
-.teacher-notif-trigger:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-.teacher-notif-icon { position: relative; display: grid; place-items: center; width: 20px; height: 20px; flex: 0 0 20px; }
-.teacher-notif-icon svg { width: 17px; height: 17px; }
-.teacher-notif-label { flex: 1; font-size: 13px; font-weight: 600; }
-.teacher-notif-count { color: var(--nav-ink); background: var(--nav-hover); border-radius: 6px; padding: 2px 6px; font-size: 11px; font-weight: 700; }
-.teacher-notif-dot { position: absolute; top: 0; right: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--bad); box-shadow: 0 0 0 2px var(--nav-bg); }
-.workspace-app > .sidebar.collapsed .teacher-notif-trigger { justify-content: center; padding: 7px 0; }
-.teacher-notif-panel { width: 340px; max-width: calc(100vw - 32px); padding: 0; overflow: hidden; z-index: 150; background: var(--nav-surface); border: 1px solid var(--nav-border); border-radius: 12px; box-shadow: var(--nav-shadow); }
-.workspace-app > .sidebar .teacher-notif-panel { bottom: 0; top: auto; left: calc(100% + 8px); }
-.teacher-notif-panel .notif-header { padding: 12px 14px; border-bottom: 1px solid var(--nav-border); background: var(--nav-surface); }
-.teacher-notif-panel .notif-body { overflow-y: auto; max-height: min(360px, 55vh) !important; padding: 10px; }
-.teacher-notif-panel .notif-empty { padding: 18px 10px; text-align: center; color: var(--nav-muted); }
-.teacher-notif-panel .notif-list { display: grid; gap: 6px; }
-.teacher-notif-mobile { display: inline-flex; }
-.teacher-notif-trigger.is-mobile { width: 34px; height: 34px; min-height: 34px; padding: 0; justify-content: center; }
-.teacher-notif-mobile-panel { position: fixed; top: 56px; right: 12px; left: auto; }

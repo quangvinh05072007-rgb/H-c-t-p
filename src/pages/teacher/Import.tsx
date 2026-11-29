@@ -1,27 +1,50 @@
-import { importProblems } from '../../../shared/importQuality.mjs';
 import { PackageImport } from '../../ui/PackageImport';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
+  ClipboardPaste,
   CopyCheck,
   FilePlus2,
   KeyRound,
   Send,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
-import { api, get, post } from '../../api';
+import { api, download, get, post } from '../../api';
 import { MathText } from '../../ui/MathText';
-import { formLabel, go, LevelBadge, topicName, TypeBadge, Icon, useApp, useRoute } from '../../ui/kit';
+import { PageHeading, go, LevelBadge, topicName, TypeBadge, Icon, useApp, useRoute, Modal } from '../../ui/kit';
 import { QuestionEditor } from '../../ui/QuestionEditor';
 import ImportJobsPanel from '../../ui/ImportJobsPanel';
+import { CreateExamActionBar } from '../../ui/TeacherNavBars';
 import { AssignExamDrawer } from '../../ui/AssignExamDrawer';
-import { ImportSourceCard } from '../../ui/import/ImportSourceCard';
-import { ImportModals } from '../../ui/import/ImportModals';
 import { saveBuilderHandoff } from '../../utils/examHandoff';
-import { TeacherBankHubTabs } from '../../ui/HubSwitchers';
 
-const problems = importProblems;
+const SAMPLE = `PHẦN I
+Câu 1. Đạo hàm của hàm số $y = x^4$ là
+A. $4x^3$   B. $x^3$   C. $4x$   D. $x^4$
+Đáp án: A
+Câu 2. Trong không gian Oxyz, mặt cầu $(x-2)^2+y^2+(z+1)^2=4$ có bán kính bằng
+A. 4
+*B. 2
+C. 16
+D. $\\sqrt2$
+PHẦN III
+Câu 1. Tính $\\int_0^3 2x\\,dx$.
+Đáp án: 9`;
+
+function problems(q: any) {
+  const p: string[] = [];
+  if (!q.stem?.trim()) p.push('thiếu đề bài');
+  if (!q.topic) p.push('chưa chọn chuyên đề');
+  if (q.type === 'mcq' && !Number.isInteger(q.answer)) p.push('chưa chọn đáp án');
+  if (q.type === 'mcq' && q.options?.some((o: string) => !o?.trim())) p.push('thiếu phương án');
+  if (q.type === 'tf' && (!Array.isArray(q.answer) || q.answer.some((x: any) => typeof x !== 'boolean'))) {
+    p.push('chưa đủ Đúng/Sai 4 ý');
+  }
+  if (q.type === 'short' && !String(q.answer ?? '').trim()) p.push('chưa có đáp án');
+  return p;
+}
 
 export function ImportPage() {
   const { meta, toast } = useApp();
@@ -30,7 +53,6 @@ export function ImportPage() {
   const defaultClassId = classId && /^\d+$/.test(classId) ? Number(classId) : null;
   const classSuffix = defaultClassId ? `?classId=${defaultClassId}` : '';
 
-  const [scanMode, setScanMode] = useState(false);
   const [mode, setMode] = useState<'file' | 'text'>('file');
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -242,7 +264,7 @@ export function ImportPage() {
     try {
       let queued = 0;
       for (const file of files) {
-        await api('POST', `/api/import/jobs?filename=${encodeURIComponent(file.name)}${scanMode ? '&scan=1' : ''}`, undefined, {
+        await api('POST', `/api/import/jobs?filename=${encodeURIComponent(file.name)}`, undefined, {
           raw: await file.arrayBuffer(),
         });
         queued++;
@@ -365,16 +387,13 @@ export function ImportPage() {
     if (!result) return;
     setBusy(true);
     try {
-      const r = await post<{ ids: number[]; approved: number; drafts: number }>('/api/import/commit', {
+      const r = await post<{ ids: number[] }>('/api/import/save', {
         questions: result.questions,
         origin: result.origin,
         jobId,
-        autoApprove: true,
       });
       setSaved(r.ids);
-      toast(
-        `Đã lưu ${r.ids.length} câu vào ngân hàng (${r.approved} câu đủ chuẩn đã duyệt ngay${r.drafts ? `, ${r.drafts} câu nháp` : ''}).`,
-      );
+      toast(`Đã lưu ${r.ids.length} câu vào ngân hàng ở trạng thái nháp.`);
     } catch (e: any) {
       toast(e.message);
     } finally {
@@ -389,7 +408,7 @@ export function ImportPage() {
       const ids = saved.filter((_, i) => problems(result?.questions[i] ?? {}).length === 0);
       const r = await post<any>('/api/questions/approve', { ids });
       toast(
-        `Đã duyệt ${r.approved.length} câu.${r.rejected.length ? ` ${r.rejected.length} câu cần sửa thêm.` : ''}`,
+        `Đã duyệt ${r.approved.length} câu.${r.pending?.length ? ` ${r.pending.length} câu chờ người thứ hai.` : ''}${r.rejected.length ? ` ${r.rejected.length} câu cần sửa thêm.` : ''}`,
       );
       go(`/ngan-hang${classSuffix}`);
     } catch (e: any) {
@@ -405,20 +424,21 @@ export function ImportPage() {
     try {
       let ids = saved;
       if (!ids) {
-        const commitRes = await post<{ ids: number[]; approved: number }>('/api/import/commit', {
+        const saveRes = await post<{ ids: number[] }>('/api/import/save', {
           questions: result.questions,
           origin: result.origin,
           jobId,
-          autoApprove: true,
         });
-        ids = commitRes.ids || [];
+        ids = saveRes.ids || [];
         setSaved(ids);
       }
+      const approveRes = await post<{ approved: number[] }>('/api/questions/approve', { ids });
+      const usableIds = approveRes.approved?.length ? approveRes.approved : ids;
       const bankRes = await get<{ questions: any[] }>('/api/questions?status=approved&limit=500');
       const byId: Record<number, any> = {};
       for (const q of bankRes.questions || []) byId[q.id] = q;
 
-      const items = ids
+      const items = usableIds
         .map((qid) => byId[qid])
         .filter(Boolean)
         .map((q) => ({ qid: q.id, type: q.type, topic: q.topic, level: q.level }));
@@ -450,50 +470,35 @@ export function ImportPage() {
     if (!result || !result.questions.length || !newExamTitle.trim()) return;
     setCreatingExam(true);
     try {
-      let examId: number;
-      let examCount = result.questions.length;
-      if (!saved) {
-        const commitRes = await post<{
-          ids: number[];
-          approved: number;
-          exam?: { id: number; title: string; count: number } | null;
-        }>('/api/import/commit', {
+      let ids = saved;
+      if (!ids) {
+        const saveRes = await post<{ ids: number[] }>('/api/import/save', {
           questions: result.questions,
           origin: result.origin,
           jobId,
-          autoApprove: true,
-          createExam: {
-            title: newExamTitle.trim(),
-            durationMin: Number(newExamDuration) || 90,
-            variants: 4,
-          },
         });
-        setSaved(commitRes.ids || []);
-        if (!commitRes.exam?.id) throw new Error('Không tạo được đề từ các câu đã nhập.');
-        examId = commitRes.exam.id;
-        examCount = commitRes.exam.count;
-      } else {
-        const examRes = await post<{ id: number }>('/api/exams', {
-          title: newExamTitle.trim(),
-          items: saved.map((qid) => ({ qid })),
-          durationMin: Number(newExamDuration) || 90,
-          variants: 4,
-        });
-        examId = examRes.id;
-        examCount = saved.length;
+        ids = saveRes.ids || [];
+        setSaved(ids);
       }
+      await post('/api/questions/approve', { ids }).catch(() => {});
+      const examRes = await post<{ id: number }>('/api/exams', {
+        title: newExamTitle.trim(),
+        items: ids.map((qid) => ({ qid })),
+        durationMin: Number(newExamDuration) || 90,
+        variants: 4,
+      });
       setCreateExamModalOpen(false);
       if (assignAfterCreate) {
-        toast(`Đã lưu & tạo đề "${newExamTitle}" (${examCount} câu). Chọn lớp để giao ngay!`);
+        toast(`Đã tạo đề "${newExamTitle}" (${ids.length} câu). Chọn lớp để giao ngay!`);
         setAssignDrawer({
           open: true,
-          examId,
+          examId: examRes.id,
           examTitle: newExamTitle.trim(),
           durationMin: Number(newExamDuration) || 90,
         });
       } else {
-        toast(`Đã lưu & tạo đề "${newExamTitle}" vào Kho đề!`);
-        go(`/de-thi/${examId}${classSuffix}`);
+        toast(`Đã tạo đề "${newExamTitle}" vào Kho đề!`);
+        go(`/de-thi/${examRes.id}${classSuffix}`);
       }
     } catch (e: any) {
       toast(e.message || 'Lỗi khi tạo đề thi từ file.');
@@ -520,17 +525,14 @@ export function ImportPage() {
   }, [qs, filterMode, riskFirst, dupMatches]);
 
   return (
-    <div className="su-page import-page" style={{ gap: 14 }}>
-      <header className="nx-header">
-        <div className="nx-header-main">
-          <h1>Nhập đề &amp; Học liệu</h1>
-          <p className="nx-header-sub">
-            Nhập gói chuẩn đã xử lý sẵn, hoặc tách câu từ Word, PDF có chữ, Excel và văn bản rồi đối chiếu trước khi lưu.
-          </p>
-        </div>
-      </header>
+    <div className="stack import-page" style={{ gap: 14 }}>
+      <CreateExamActionBar active="import" classSuffix={classSuffix} />
 
-      <TeacherBankHubTabs active="import" />
+      <PageHeading
+        title="Nhập đề"
+        icon="import"
+        description="Nhập gói chuẩn đã xử lý sẵn, hoặc tách câu từ Word, PDF có chữ, Excel và văn bản rồi đối chiếu trước khi lưu."
+      />
 
       {!result && <PackageImport />}
 
@@ -573,20 +575,105 @@ export function ImportPage() {
         }}
       />
 
-      {!result && <label className="row small"><input type="checkbox" checked={scanMode} disabled={busy} onChange={e => setScanMode(e.target.checked)} /> Đọc PDF scan cục bộ · tối đa 8 trang/file, giữ ảnh nguồn và đối chiếu trước khi lưu</label>}
       {!result && (
-        <ImportSourceCard
-          mode={mode}
-          onChangeMode={setMode}
-          text={text}
-          onChangeText={setText}
-          busy={busy}
-          error={error}
-          fileRef={fileRef}
-          onParseFiles={parseFiles}
-          onParseText={parseText}
-          onToast={toast}
-        />
+        <div className="card">
+          <div className="row between wrap mb" style={{ gap: 10 }}>
+            <div className="seg">
+              <button type="button" className={mode === 'file' ? 'on' : ''} onClick={() => setMode('file')}>
+                Chọn file hoặc Dán ảnh
+              </button>
+              <button type="button" className={mode === 'text' ? 'on' : ''} onClick={() => setMode('text')}>
+                Dán văn bản đề
+              </button>
+            </div>
+            <span className="import-paste-image-hint">
+              <ClipboardPaste size={14} /> Mẹo: Bấm Ctrl+V để dán trực tiếp ảnh chụp đề thi
+            </span>
+          </div>
+
+          {mode === 'file' ? (
+            <div className="stack" style={{ gap: 12 }}>
+              <label
+                className="import-dropzone"
+                style={{ borderStyle: 'dashed', cursor: 'pointer' }}
+                role="button"
+                tabIndex={0}
+                aria-label="Chọn file đề thi"
+                aria-disabled={busy}
+                onKeyDown={(e) => {
+                  if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault();
+                    if (!busy) fileRef.current?.click();
+                  }
+                }}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (e.dataTransfer.files.length) parseFiles(Array.from(e.dataTransfer.files));
+                }}
+              >
+                <input
+                  ref={fileRef}
+                  type="file"
+                  multiple
+                  hidden
+                  disabled={busy}
+                  accept=".docx,.pdf,.xlsx,.csv,.txt,.png,.jpg,.jpeg,.webp"
+                  onChange={(e) => e.target.files?.length && parseFiles(Array.from(e.target.files))}
+                />
+                <span className="page-intro-icon">
+                  <Icon name="upload" />
+                </span>
+                <div className="strong" role="status">
+                  {busy ? 'Đang đưa file vào hàng đợi…' : 'Kéo thả tới 10 file vào đây hoặc bấm để chọn'}
+                </div>
+                <div className="small muted">
+                  Word (.docx giữ công thức), PDF có chữ, Excel/CSV và văn bản. Gói .json/.zip: dùng khung Gói nhập chuẩn phía trên.
+                </div>
+              </label>
+
+              <div className="row between wrap small" style={{ gap: 10 }}>
+                <button
+                  type="button"
+                  className="btn sm"
+                  onClick={() =>
+                    download('/api/import/template.csv', 'mau-nhap-cau-hoi.csv').catch((e) => toast(e.message))
+                  }
+                >
+                  Tải file Excel/CSV mẫu
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="stack" style={{ gap: 10 }}>
+              <textarea
+                className="input"
+                aria-label="Nội dung đề thi"
+                style={{ minHeight: 200, fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 13 }}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                placeholder={
+                  'Dán đề vào đây. Mỗi câu bắt đầu bằng "Câu 1.", phương án "A. B. C. D.", ý đúng/sai "a) b) c) d)". Đánh dấu đáp án bằng * hoặc dòng "Đáp án: B".'
+                }
+              />
+              <div className="row between">
+                <button type="button" className="btn ghost sm" onClick={() => setText(SAMPLE)}>
+                  Điền đoạn đề mẫu chuẩn 2025
+                </button>
+                <button
+                  type="button"
+                  className="btn primary"
+                  disabled={busy || !text.trim()}
+                  onClick={parseText}
+                >
+                  {busy ? 'Đang tách câu…' : 'Tách câu hỏi'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {error && <div className="alert error mt">{error}</div>}
+        </div>
       )}
 
       {result && (
@@ -642,16 +729,16 @@ export function ImportPage() {
 
                 {!saved ? (
                   <button type="button" className="btn sm" disabled={busy || !qs.length} onClick={save}>
-                    <Icon name="bank" /> Lưu &amp; Duyệt nhanh ({qs.length})
+                    <Icon name="bank" /> Lưu Ngân hàng ({qs.length})
                   </button>
                 ) : (
                   <button
                     type="button"
                     className="btn sm good"
                     disabled={busy || readyCount === 0}
-                    onClick={() => go(`/ngan-hang${classSuffix}`)}
+                    onClick={approveValid}
                   >
-                    <Check size={14} /> Mở Ngân hàng ({saved.length} câu)
+                    <Check size={14} /> Duyệt {readyCount} câu đủ chuẩn
                   </button>
                 )}
 
@@ -968,11 +1055,6 @@ export function ImportPage() {
                         {topicName(meta, q.topic)}
                         {low ? ' · cần xem' : ''}
                       </span>
-                      {q.form && (
-                        <span className="tiny" style={{ color: 'var(--primary)', fontWeight: 600 }} title={`Mã dạng chuẩn: ${q.form}`}>
-                          Dạng: {formLabel(meta, q.form)}
-                        </span>
-                      )}
                       {p.length > 0 && <span className="badge red">{p.join(', ')}</span>}
                       {dup && (
                         <span className="badge amber">
@@ -1109,8 +1191,6 @@ export function ImportPage() {
                       </div>
                     )}
 
-                    {(q.ocrText || q.visualMath) && <label className="row small"><input type="checkbox" checked={q.sourceReviewed === true} onChange={e => update(i, { ...q, sourceReviewed: e.target.checked })} /> Đã đối chiếu ảnh cắt, loại câu và nội dung với bản gốc</label>}
-                    {q.answerConflict && <label className="row small"><input type="checkbox" checked={q.answerReviewed === true} onChange={e => update(i, { ...q, answerReviewed: e.target.checked })} /> Đã đối chiếu và xác nhận đáp án mâu thuẫn</label>}
                     {open === i ? (
                       <QuestionEditor q={q} onChange={(nq) => update(i, nq)} />
                     ) : (
@@ -1213,26 +1293,168 @@ export function ImportPage() {
         </>
       )}
 
-      <ImportModals
-        qs={qs}
-        readyCount={readyCount}
-        saved={saved}
-        createExamModalOpen={createExamModalOpen}
-        onCloseCreateExam={() => setCreateExamModalOpen(false)}
-        newExamTitle={newExamTitle}
-        onChangeExamTitle={setNewExamTitle}
-        newExamDuration={newExamDuration}
-        onChangeExamDuration={setNewExamDuration}
-        assignAfterCreate={assignAfterCreate}
-        onChangeAssignAfterCreate={setAssignAfterCreate}
-        creatingExam={creatingExam}
-        onCreateExam={handleCreateExamFromImport}
-        dupCompareIdx={dupCompareIdx}
-        onCloseDupCompare={() => setDupCompareIdx(null)}
-        dupMatches={dupMatches}
-        onRemoveQuestion={remove}
-        onToast={toast}
-      />
+      {createExamModalOpen && (
+        <Modal
+          title={`Tạo đề thi mới từ ${qs.length} câu đã bóc tách`}
+          onClose={() => setCreateExamModalOpen(false)}
+        >
+          <div className="stack" style={{ gap: 14 }}>
+            <label>
+              <span className="small strong">Tên đề thi</span>
+              <input
+                className="input"
+                value={newExamTitle}
+                onChange={(e) => setNewExamTitle(e.target.value)}
+                placeholder="Nhập tên đề thi..."
+                autoFocus
+              />
+            </label>
+            <div className="grid-2" style={{ gap: 12 }}>
+              <label>
+                <span className="small strong">Thời gian làm bài</span>
+                <select
+                  className="input"
+                  value={newExamDuration}
+                  onChange={(e) => setNewExamDuration(Number(e.target.value))}
+                >
+                  <option value={15}>15 phút (kiểm tra nhanh)</option>
+                  <option value={45}>45 phút (1 tiết)</option>
+                  <option value={60}>60 phút</option>
+                  <option value={90}>90 phút (chuẩn tốt nghiệp)</option>
+                  <option value={120}>120 phút</option>
+                </select>
+              </label>
+              <div>
+                <span className="small strong">Số câu trong đề</span>
+                <div
+                  className="input tabular-nums"
+                  style={{ background: 'var(--surface-subtle)', display: 'flex', alignItems: 'center' }}
+                >
+                  <strong>
+                    {qs.length} câu ({readyCount} đủ chuẩn)
+                  </strong>
+                </div>
+              </div>
+            </div>
+
+            <label className="row small" style={{ gap: 8, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={assignAfterCreate}
+                onChange={(e) => setAssignAfterCreate(e.target.checked)}
+              />
+              Mở ngay ngăn kéo Giao đề cho lớp sau khi tạo
+            </label>
+
+            <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => setCreateExamModalOpen(false)}
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                className="btn primary"
+                disabled={creatingExam || !newExamTitle.trim()}
+                onClick={handleCreateExamFromImport}
+              >
+                <Sparkles size={14} />{' '}
+                {creatingExam
+                  ? 'Đang tạo đề…'
+                  : assignAfterCreate
+                  ? 'Tạo đề & Chọn lớp giao →'
+                  : 'Tạo đề & Xem chi tiết →'}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {dupCompareIdx !== null && qs[dupCompareIdx] && dupMatches[String(dupCompareIdx)] && (
+        <Modal
+          title={`Đối chiếu câu nghi trùng · Câu ${qs[dupCompareIdx].num || dupCompareIdx + 1}`}
+          onClose={() => setDupCompareIdx(null)}
+          width={860}
+        >
+          {(() => {
+            const cur = qs[dupCompareIdx];
+            const matchInfo = dupMatches[String(dupCompareIdx)];
+            const bankDup = matchInfo.bank?.[0];
+            const batchDup = matchInfo.batch?.[0];
+            const peerQ = batchDup ? qs[batchDup.batchIndex] : null;
+            return (
+              <div className="stack" style={{ gap: 14 }}>
+                <div className="grid-2" style={{ gap: 12, alignItems: 'stretch' }}>
+                  <div style={{ padding: 12, borderRadius: 10, border: '1px solid var(--line)', background: 'var(--surface)' }}>
+                    <div className="tiny strong muted mb" style={{ marginBottom: 6 }}>
+                      CÂU ĐANG NHẬP MỚI
+                    </div>
+                    <MathText as="div" className="q-stem" text={cur.stem} />
+                    {cur.type !== 'short' && cur.options?.length > 0 && (
+                      <div className="stack mt" style={{ gap: 4, marginTop: 8 }}>
+                        {cur.options.map((o: string, k: number) => (
+                          <div key={k} className="small">
+                            <b>{cur.type === 'tf' ? 'abcd'[k] + ')' : 'ABCD'[k] + '.'}</b> <MathText text={o} />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div style={{ padding: 12, borderRadius: 10, border: '1px solid #f59e0b', background: 'var(--surface-subtle)' }}>
+                    <div className="row between tiny strong mb" style={{ marginBottom: 6, color: '#b45309' }}>
+                      <span>
+                        {bankDup
+                          ? `CÂU #${bankDup.id} ĐÃ CÓ TRONG NGÂN HÀNG`
+                          : `CÂU ${batchDup.batchIndex + 1} TRONG CÙNG FILE`}
+                      </span>
+                      <span className="tabular-nums">
+                        Tương đồng {Math.round((bankDup?.score ?? batchDup?.score ?? 0) * 100)}%
+                      </span>
+                    </div>
+                    <MathText as="div" className="q-stem" text={bankDup?.stem ?? peerQ?.stem ?? ''} />
+                    {peerQ && peerQ.type !== 'short' && peerQ.options?.length > 0 && (
+                      <div className="stack mt" style={{ gap: 4, marginTop: 8 }}>
+                        {peerQ.options.map((o: string, k: number) => (
+                          <div key={k} className="small">
+                            <b>{peerQ.type === 'tf' ? 'abcd'[k] + ')' : 'ABCD'[k] + '.'}</b> <MathText text={o} />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {bankDup?.reason && (
+                      <div className="tiny muted mt" style={{ marginTop: 8 }}>
+                        Nhận định hệ thống: {bankDup.reason}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
+                  <button type="button" className="btn ghost" onClick={() => setDupCompareIdx(null)}>
+                    Giữ lại để xem sau
+                  </button>
+                  {!saved && (
+                    <button
+                      type="button"
+                      className="btn primary"
+                      onClick={() => {
+                        remove(dupCompareIdx);
+                        setDupCompareIdx(null);
+                        toast('Đã loại bỏ câu trùng khỏi đợt nhập.');
+                      }}
+                    >
+                      Bỏ câu đang nhập này
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+        </Modal>
+      )}
 
       {assignDrawer && (
         <AssignExamDrawer

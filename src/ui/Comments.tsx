@@ -26,7 +26,7 @@ export function Comments({ kind, id }: { kind: 'question' | 'exam'; id: number }
     <form onSubmit={send} className="stack">
       <label className="field">Góp ý của bạn<textarea className="input" value={body} maxLength={1000} rows={3} onChange={e => setBody(e.target.value)} required /></label>
       {sendError && <ErrorBox error={sendError} />}
-      <div><button className="btn sm" disabled={busy || !body.trim()}>{busy ? 'Đang gửi…' : 'Gửi góp ý'}</button></div>
+      <div><button className="btn primary" disabled={busy || !body.trim()}>{busy ? 'Đang gửi…' : 'Gửi góp ý'}</button></div>
     </form>
   </section>;
 }

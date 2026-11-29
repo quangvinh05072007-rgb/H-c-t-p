@@ -59,20 +59,11 @@ export function acceptedShortAnswers(answer) {
     .filter(Boolean);
 }
 
-function expandPlainMathInput(raw) {
-  return String(raw ?? '')
-    .trim()
-    .replace(/,/g, '.')
-    .replace(/\bsqrt\(([^)]+)\)/gi, '\\sqrt{$1}')
-    .replace(/\bpi\b/gi, '\\pi');
-}
-
 export function shortMatches(answer, response) {
   const rawResp = String(response ?? '').trim();
   const r = normalizeShort(rawResp);
   if (!r) return false;
   const rn = parseNumber(r);
-  const expandedResp = expandPlainMathInput(rawResp);
   for (const a of acceptedShortAnswers(answer)) {
     const an = parseNumber(a);
     if (!Number.isNaN(an) && !Number.isNaN(rn)) {
@@ -80,8 +71,8 @@ export function shortMatches(answer, response) {
       continue;
     }
     if (normalizeShort(a) === r) return true;
-    // Dự phòng bằng Compute Engine cho phân số/căn thức/biểu thức tương đương (vd: \sqrt{8} vs 2\sqrt{2}, sqrt(2)/2 vs \frac{\sqrt{2}}{2})
-    const eq = verifyMathEquivalence(expandPlainMathInput(a), expandedResp);
+    // Dự phòng bằng Compute Engine cho phân số/căn thức/biểu thức tương đương (vd: \sqrt{8} vs 2\sqrt{2})
+    const eq = verifyMathEquivalence(a, rawResp);
     if (eq.valid && eq.equivalent) return true;
   }
   return false;

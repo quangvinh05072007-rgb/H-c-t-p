@@ -1,13 +1,12 @@
 // Phòng thi / luyện tập. Đáng tin cậy: lưu ngay vào máy (localStorage) mỗi lần chọn, đồng bộ lên máy chủ khi có mạng,
 // đồng hồ theo giờ máy chủ, nộp bài thử lại tới khi thành công; hết giờ máy chủ tự chốt bằng bản lưu cuối.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Clock, Flag, ShieldAlert } from 'lucide-react';
 import { api, get, post } from '../../api';
-import { ErrorBox, go, Loading, Modal, useApp, Mascot, Icon } from '../../ui/kit';
+import { ErrorBox, go, Loading, Modal, useApp, Mascot, Icon, topicName } from '../../ui/kit';
 import { isAnswered, Item, QuestionView, Review } from '../../ui/Question';
+import { ExamScratchpad } from '../../ui/ExamScratchpad';
 import { ImageZoomModal } from '../../ui/ImageZoomModal';
-import { ResultPage } from './Result';
-import { AnswerReviewRoom } from './AnswerReviewRoom';
+import { ExamShortcutsModal } from '../../ui/ExamShortcutsModal';
 
 type Attempt = {
   id: number;
@@ -61,7 +60,7 @@ function fmtClock(ms: number) {
 }
 
 export function ExamRoom({ attemptId }: { attemptId: number }) {
-  const { toast } = useApp();
+  const { toast, meta } = useApp();
   const [att, setAtt] = useState<Attempt | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cur, setCur] = useState(0);
@@ -70,16 +69,20 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
   // Bản sao để hàm nộp bài luôn đọc được danh sách đánh dấu mới nhất
   const flagsRef = useRef<Record<string, boolean>>({});
   flagsRef.current = flags;
+  const [saveState, setSaveState] = useState<'saved' | 'saving' | 'offline'>('saved');
+  const [savedAt, setSavedAt] = useState<number | null>(null);
   const [now, setNow] = useState(Date.now());
   const [confirm, setConfirm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [checks, setChecks] = useState<Record<string, Review & { points?: number }>>({});
   const [checking, setChecking] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(true);
+  const [scratchpadOpen, setScratchpadOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [zoomImageUrl, setZoomImageUrl] = useState<string | null>(null);
   const [eliminations, setEliminations] = useState<Record<number, number[]>>({});
   const [tabSwitchCount, setTabSwitchCount] = useState<number>(0);
-  const [submittedView, setSubmittedView] = useState<'summary' | 'answers' | null>(null);
-  const [submittedKind, setSubmittedKind] = useState<'assignment' | 'practice'>('practice');
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
 
   const offset = useRef(0); // giờ máy chủ - giờ máy
   const version = useRef(0);
@@ -98,8 +101,7 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
       .then((a) => {
         if (a.status !== 'in_progress') {
           finished.current = true;
-          setSubmittedKind(a.kind);
-          setSubmittedView('summary');
+          go(`/ket-qua/${a.id}`);
           return;
         }
         offset.current = a.serverNow - Date.now();
@@ -112,6 +114,7 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
           resp = local.responses;
           version.current = local.version;
           times.current = local.times ?? times.current;
+          setSaveState('offline');
         }
         setResponses(resp);
         respRef.current = resp;
@@ -129,6 +132,7 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
   const flush = useCallback(async () => {
     if (!att || finished.current) return;
     if (version.current <= serverVersion.current && !events.current.length) return;
+    setSaveState('saving');
     const sending = events.current.splice(0);
     const v = version.current;
     try {
@@ -137,13 +141,15 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
       if (r.closed) {
         finished.current = true;
         toast(r.late ? 'Đã hết giờ. Bài được chốt bằng bản lưu đúng hạn; phần làm khi mất mạng được gửi để giáo viên xem xét.' : 'Đã hết giờ. Bài được chốt bằng bản lưu cuối.');
-        setSubmittedKind(att.kind);
-        setSubmittedView('summary');
+        go(`/ket-qua/${att.id}`);
         return;
       }
       serverVersion.current = Math.max(serverVersion.current, r.version);
+      setSaveState(version.current > serverVersion.current ? 'saving' : 'saved');
+      setSavedAt(Date.now());
     } catch {
       events.current.unshift(...sending);
+      setSaveState('offline');
     }
   }, [att, cid, responses, toast]);
 
@@ -167,6 +173,7 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
     };
     const offline = () => {
       events.current.push({ type: 'offline', at: Date.now() + offset.current });
+      setSaveState('offline');
     };
     window.addEventListener('online', online);
     window.addEventListener('offline', offline);
@@ -189,8 +196,10 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
       }
     };
     const paste = () => events.current.push({ type: 'paste', at: Date.now() + offset.current });
+    const fsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
     document.addEventListener('visibilitychange', vis);
     document.addEventListener('paste', paste);
+    document.addEventListener('fullscreenchange', fsChange);
     const before = (e: BeforeUnloadEvent) => {
       if (version.current > serverVersion.current) {
         e.preventDefault();
@@ -201,9 +210,22 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
     return () => {
       document.removeEventListener('visibilitychange', vis);
       document.removeEventListener('paste', paste);
+      document.removeEventListener('fullscreenchange', fsChange);
       window.removeEventListener('beforeunload', before);
     };
   }, [att, flush, toast]);
+
+  const toggleFullscreen = () => {
+    try {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.();
+      } else {
+        document.exitFullscreen?.();
+      }
+    } catch {
+      /* ignore iframe restriction */
+    }
+  };
 
   // đồng hồ
   useEffect(() => {
@@ -235,6 +257,7 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
     setResponses(next);
     version.current += 1;
     writeLocal(att.id, { responses: next, times: times.current, version: version.current, flags });
+    setSaveState('saving');
     scheduleSave();
   };
 
@@ -271,17 +294,14 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
           } catch {
             /* bỏ qua */
           }
-          setSubmitting(false);
-          setConfirm(false);
-          setSubmittedKind(att.kind);
-          setSubmittedView('summary');
-          window.scrollTo(0, 0);
+          go(`/ket-qua/${att.id}`);
           return;
         } catch (e: any) {
           if (e.status && e.status !== 0 && e.status < 500) {
             setError(e.message);
             break;
           }
+          setSaveState('offline');
           toast(auto ? 'Hết giờ — đang nộp bài, chờ có mạng…' : 'Mất mạng — đang thử nộp lại. Bài làm vẫn lưu trên máy.');
           await new Promise((r) => setTimeout(r, 3000 + i * 2000));
         }
@@ -325,8 +345,12 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
         if (cur > 0) goTo(cur - 1);
       } else if (e.key === 'ArrowRight') {
         if (cur < att.items.length - 1) goTo(cur + 1);
-      } else if (e.key.toLowerCase() === 'f') {
+      } else if (e.key.toLowerCase() === 'f' && !isPracticeMode) {
         toggleFlag(currentItem.qid);
+      } else if (e.key.toLowerCase() === 'n') {
+        setScratchpadOpen((prev) => !prev);
+      } else if (e.key === '?' || (e.shiftKey && e.key === '/')) {
+        setShortcutsOpen((prev) => !prev);
       } else if (e.key.toLowerCase() === 'z') {
         const imgMatches = [...(currentItem.stem?.matchAll(/\[\[img:(\d+)\]\]/g) ?? [])];
         if (imgMatches.length > 0) {
@@ -349,22 +373,6 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [cur, att, checks, responses]);
 
-  if (submittedView === 'answers') {
-    return <AnswerReviewRoom attemptId={attemptId} onBack={() => setSubmittedView('summary')} />;
-  }
-  if (submittedView === 'summary') {
-    const backTarget = submittedKind === 'assignment' ? '/lop-hoc' : '/luyen-tap';
-    const backText = submittedKind === 'assignment' ? 'Quay lại Lớp học' : 'Quay lại Luyện đề';
-    return (
-      <ResultPage
-        attemptId={attemptId}
-        embedded
-        backLabel={backText}
-        onBack={() => go(backTarget)}
-        onViewAnswers={() => setSubmittedView('answers')}
-      />
-    );
-  }
   if (error) return <ErrorBox error={error} />;
   if (!att) return <Loading text="Đang mở bài…" />;
   const it = att.items[cur];
@@ -379,69 +387,151 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
   const unanswered = att.items.length - answered;
 
   return (
-    <div className="exam-session exam-zen-mode palette-open">
-      {/* 1. Minimal Single-Row Sticky Exam Header */}
-      <header className="exam-top-bar is-minimal" aria-label="Thanh trạng thái phòng thi">
-        <div className="exam-top-left">
+    <div className={`exam-session exam-zen-mode ${paletteOpen ? 'palette-open' : 'palette-closed'}`}>
+      {/* 1. IELTS Computer-Delivered Sticky Header */}
+      <header className="exam-top-bar" aria-label="Thanh trạng thái phòng thi" style={{ display: 'grid', gridTemplateColumns: 'minmax(240px, 1fr) auto minmax(240px, 1fr)', alignItems: 'center', gap: 12, padding: '10px 20px', background: 'var(--surface)', borderBottom: '1px solid var(--line)' }}>
+        {/* Left: Test Identity */}
+        <div className="exam-top-left" style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
           <button
-            type="button"
             className="exam-exit-btn"
             onClick={() => setConfirm(true)}
             aria-label="Rời phòng thi"
-            title="Rời phòng thi"
+            title="Bài làm được lưu tự động trên hệ thống"
+            style={{ padding: '5px 10px', fontSize: 12, borderRadius: 6, minHeight: 32 }}
           >
             <Icon name="arrow-left" />
             <span>Rời phòng</span>
           </button>
 
-          <div className="exam-title-inline">
-            <span className="exam-mode-tag">
-              {isMock ? 'Thi thử' : att.mode === 'timed' ? 'Thi thật' : isPractice ? 'Luyện tập' : 'Chính thức'}
-            </span>
-            <span className="academic-sep" aria-hidden="true">·</span>
-            <h1 className="exam-main-title" title={att.title}>
-              {att.title}
-            </h1>
+          <div className="exam-info-block" style={{ minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, overflow: 'hidden' }}>
+              <span style={{ fontSize: 10, fontWeight: 700, padding: '1px 6px', borderRadius: 3, background: 'var(--primary-soft)', color: 'var(--primary)', textTransform: 'uppercase', flexShrink: 0 }}>
+                {isMock ? 'Thi thử' : att.mode === 'timed' ? 'Thi thật' : isPractice ? 'Luyện tập' : 'Chính thức'}
+              </span>
+              <h1 className="exam-main-title" title={att.title} style={{ fontSize: 14, fontWeight: 700, color: 'var(--ink)' }}>
+                {att.title}
+              </h1>
+            </div>
+            <div className="exam-sub-meta" style={{ fontSize: 11, color: 'var(--ink-3)', marginTop: 2 }}>
+              <span className="tabular-nums" style={{ fontWeight: 600, color: 'var(--ink-2)' }}>Câu {it.no} / {att.items.length}</span>
+              <span className="academic-sep" aria-hidden="true">·</span>
+              <span className="tabular-nums">Đã làm: <strong>{answered}</strong>/{att.items.length}</span>
+            </div>
           </div>
         </div>
 
-        <div className="exam-top-right">
-          {tabSwitchCount > 0 && att.kind === 'assignment' && (
-            <span
-              className="exam-tab-alert tabular-nums"
-              title="Cảnh báo: Bạn đã rời khỏi cửa sổ thi"
-            >
-              <ShieldAlert size={13} aria-hidden="true" /> {tabSwitchCount}
-            </span>
-          )}
-
+        {/* Center: Prominent Digital Timer (IELTS Focus) */}
+        <div className="exam-top-center" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
           {remaining !== null && !isPractice ? (
             <div
               className={`exam-countdown-timer ${remaining < 5 * 60000 ? 'is-urgent' : ''}`}
               title="Thời gian làm bài còn lại"
+              style={{
+                fontSize: 16,
+                fontWeight: 800,
+                padding: '5px 14px',
+                borderRadius: 8,
+                letterSpacing: '0.04em',
+                background: remaining < 5 * 60000 ? '#fef2f2' : 'var(--surface-subtle)',
+                color: remaining < 5 * 60000 ? '#b91c1c' : 'var(--ink)',
+                border: remaining < 5 * 60000 ? '1px solid #fca5a5' : '1px solid var(--line)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+              }}
             >
-              <Clock size={14} aria-hidden="true" />
+              <Icon name="clock" />
               <span className="timer-digits tabular-nums">{fmtClock(remaining)}</span>
             </div>
           ) : (
-            <div className="exam-countdown-timer is-free">
-              <Clock size={13} aria-hidden="true" />
-              <span>Luyện tập tự do</span>
+            <div
+              className="exam-countdown-timer"
+              style={{
+                fontSize: 13,
+                fontWeight: 600,
+                padding: '5px 12px',
+                borderRadius: 8,
+                color: 'var(--ink-2)',
+                background: 'var(--surface-subtle)',
+                border: '1px solid var(--line)',
+              }}
+            >
+              <span>⏱ Luyện tập tự do</span>
             </div>
           )}
+        </div>
 
+        {/* Right: Actions & Tools */}
+        <div className="exam-top-right" style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8 }}>
+          {/* Cloud Auto-save Status Chip */}
+          <span className={`exam-save-status ${saveState === 'offline' ? 'is-offline' : saveState === 'saving' ? 'is-saving' : 'is-saved'}`} role="status" style={{ fontSize: 11, padding: '3px 7px' }}>
+            <span className="save-dot" aria-hidden="true" />
+            <span>{saveState === 'offline' ? 'Mất mạng' : saveState === 'saving' ? 'Đang lưu…' : 'Đã lưu'}</span>
+          </span>
+
+          {/* Anti-Cheat Proctoring Status if active */}
+          {tabSwitchCount > 0 && (
+            <span
+              className="tabular-nums"
+              style={{
+                padding: '3px 8px',
+                borderRadius: 4,
+                fontSize: 11,
+                fontWeight: 700,
+                background: '#fef2f2',
+                color: '#b91c1c',
+                border: '1px solid #fecaca',
+              }}
+              title="Cảnh báo: Bạn đã rời khỏi cửa sổ thi"
+            >
+              🛡 {tabSwitchCount} rời tab
+            </span>
+          )}
+
+          {/* Interactive Scratchpad Tool Button */}
           <button
             type="button"
-            className="btn primary sm exam-submit-top-btn"
+            className={`exam-tool-chip-btn ${scratchpadOpen ? 'is-active' : ''}`}
+            onClick={() => setScratchpadOpen(!scratchpadOpen)}
+            title="Mở bảng nháp điện tử (Phím N)"
+            style={{ fontSize: 12, padding: '4px 10px', minHeight: 32 }}
+          >
+            <span aria-hidden="true">✏️</span>
+            <span className="chip-label">Nháp</span>
+          </button>
+
+          {/* Shortcuts Guide Button */}
+          <button
+            type="button"
+            className="exam-tool-chip-btn"
+            onClick={() => setShortcutsOpen(true)}
+            title="Phím tắt làm bài (?)"
+            style={{ fontSize: 12, padding: '4px 8px', minHeight: 32 }}
+          >
+            <span>?</span>
+          </button>
+
+          {/* Palette toggle button */}
+          <button
+            type="button"
+            className={`exam-palette-toggle-btn ${paletteOpen ? 'active' : ''}`}
+            onClick={() => setPaletteOpen(!paletteOpen)}
+            title="Bật/Tắt bảng câu hỏi"
+            style={{ fontSize: 12, padding: '4px 10px', minHeight: 32 }}
+          >
+            <span aria-hidden="true">📋</span>
+            <span className="toggle-label tabular-nums">{answered}/{att.items.length}</span>
+          </button>
+
+          {/* Submit Action Button */}
+          <button
+            type="button"
+            className="exam-submit-primary-btn"
             onClick={() => setConfirm(true)}
+            style={{ fontWeight: 700, padding: '6px 16px', minHeight: 32, fontSize: 12.5 }}
           >
             {isPractice ? 'Kết thúc' : 'Nộp bài'}
           </button>
-        </div>
-
-        {/* Seamless 2px progress hairline along bottom of header */}
-        <div className="exam-top-progress" aria-hidden="true">
-          <span style={{ width: `${Math.round((answered / Math.max(1, att.items.length)) * 100)}%` }} />
         </div>
       </header>
 
@@ -449,21 +539,33 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
       <div className="exam-focus-workspace">
         {/* Left / Center Viewport: Question Card */}
         <main className="exam-question-viewport">
-          <div className="card exam-question-card is-clean">
-            {/* Minimal Question Header: Only Câu N + Flag */}
+          <div className="card exam-question-card">
+            {/* Question Header Bar */}
             <div className="exam-card-nav-row">
-              <h2 className="exam-q-title tabular-nums">Câu {it.no}</h2>
+              <div className="question-identity">
+                <span className="question-order-badge">Câu {it.no}</span>
+                <span className="academic-sep" aria-hidden="true">·</span>
+                <span className="question-type-label">
+                  {it.type === 'mcq' ? 'Trắc nghiệm 4 lựa chọn' : it.type === 'tf' ? 'Đúng / Sai' : 'Trả lời ngắn'}
+                </span>
+                {it.topic && (
+                  <>
+                    <span className="academic-sep" aria-hidden="true">·</span>
+                    <span className="question-topic-label">{topicName(meta, it.topic)}</span>
+                  </>
+                )}
+              </div>
 
-              <button
-                type="button"
-                title="Đánh dấu câu cần xem lại (Phím F)"
-                className={`exam-flag-btn ${flags[it.qid] ? 'is-flagged' : ''}`}
-                onClick={() => toggleFlag(it.qid)}
-                aria-pressed={Boolean(flags[it.qid])}
-              >
-                <Flag size={13} aria-hidden="true" />
-                <span>{flags[it.qid] ? 'Đã đánh dấu' : 'Xem lại'}</span>
-              </button>
+              {(
+                <button
+                  type="button"
+                  title="Câu đánh dấu sẽ được đưa vào Sổ tay lỗi sai khi nộp bài"
+                  className={`exam-flag-btn ${flags[it.qid] ? 'is-flagged' : ''}`}
+                  onClick={() => toggleFlag(it.qid)}
+                >
+                  <span>{flags[it.qid] ? '★ Đã đánh dấu' : '☆ Đánh dấu xem lại'}</span>
+                </button>
+              )}
             </div>
 
             {/* Question Body Rendering */}
@@ -473,7 +575,6 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
                 response={responses[it.qid]}
                 onChange={review ? undefined : (v) => setAnswer(it.qid, v)}
                 review={review}
-                compact
                 eliminatedOptions={eliminations[it.qid]}
                 onToggleEliminate={(idx) => toggleEliminate(it.qid, idx)}
                 onZoomImage={(url) => setZoomImageUrl(url)}
@@ -484,16 +585,18 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
             <div className="exam-card-action-bar">
               <button
                 type="button"
-                className="btn secondary-btn exam-nav-btn"
+                className="btn secondary-btn"
                 disabled={cur === 0}
                 onClick={() => goTo(cur - 1)}
               >
                 ← Câu trước
               </button>
 
-              <span className="exam-card-progress-count tabular-nums" aria-label={`Câu ${cur + 1} trên ${att.items.length}`}>
-                {cur + 1} / {att.items.length}
-              </span>
+              <div className="action-bar-center-tip">
+                <span className="kbd-shortcut-hint">
+                  Mẹo: <strong>1-4</strong> chọn đáp án · <strong>← →</strong> chuyển câu · <strong>X</strong> gạch loại trừ · <strong>N</strong> nháp · <strong>Z</strong> phóng to hình
+                </span>
+              </div>
 
               {isPractice && !review ? (
                 <button
@@ -525,14 +628,23 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
           </div>
         </main>
 
-        {/* Right Docked Question Palette */}
-        <aside className="exam-floating-palette" aria-label="Bảng câu hỏi">
-          <div className="palette-header">
-            <div className="palette-title-group">
-              <h3>Bảng câu hỏi</h3>
-              <span className="palette-count-pill tabular-nums">{answered}/{att.items.length} câu</span>
+        {/* Right Floating / Docked Question Palette */}
+        {paletteOpen && (
+          <aside className="exam-floating-palette" aria-label="Bảng câu hỏi">
+            <div className="palette-header">
+              <div className="palette-title-group">
+                <h3>Bảng câu hỏi</h3>
+                <span className="palette-count-pill tabular-nums">{answered}/{att.items.length} câu</span>
+              </div>
+              <button
+                type="button"
+                className="palette-close-btn"
+                onClick={() => setPaletteOpen(false)}
+                title="Thu gọn bảng câu hỏi"
+              >
+                ✕
+              </button>
             </div>
-          </div>
 
             {/* Progress Bar */}
             <div className="palette-progress-wrap">
@@ -614,6 +726,7 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
               {isPractice ? 'Kết thúc bài luyện tập' : 'Nộp bài thi'}
             </button>
           </aside>
+        )}
       </div>
 
       {/* Confirmation Modal */}
@@ -648,12 +761,26 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
         </Modal>
       )}
 
+      {/* Electronic Scratchpad */}
+      <ExamScratchpad
+        currentQid={it.qid}
+        isOpen={scratchpadOpen}
+        onClose={() => setScratchpadOpen(false)}
+      />
+
       {/* Image Zoom Modal */}
       <ImageZoomModal
         isOpen={Boolean(zoomImageUrl)}
         onClose={() => setZoomImageUrl(null)}
         imageUrl={zoomImageUrl ?? ''}
         title={`Đồ thị / Hình vẽ minh họa - Câu ${it.no}`}
+      />
+
+      {/* Shortcuts Cheat Sheet */}
+      <ExamShortcutsModal
+        isOpen={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
+        isPractice={isPractice}
       />
     </div>
   );

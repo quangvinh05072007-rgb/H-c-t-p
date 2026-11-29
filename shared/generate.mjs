@@ -45,7 +45,6 @@ export function generateExam(pool, blueprint) {
   const rng = makeRng(bp.seed ?? 'smartexam');
   const avoid = new Set(bp.avoidIds ?? []);
   const topicFilter = bp.topics && bp.topics.length ? new Set(bp.topics) : null;
-  const formFilter = bp.forms && bp.forms.length ? new Set(bp.forms) : null;
   const items = [];
   const shortages = [];
   const warnings = [];
@@ -54,13 +53,7 @@ export function generateExam(pool, blueprint) {
     const n = Number(bp.counts?.[type] ?? 0);
     if (n <= 0) continue;
     const cands = shuffle(
-      pool.filter(
-        (q) =>
-          q.type === type &&
-          q.status === 'approved' &&
-          (!topicFilter || topicFilter.has(q.topic)) &&
-          (!formFilter || (q.form && formFilter.has(q.form))),
-      ),
+      pool.filter((q) => q.type === type && q.status === 'approved' && (!topicFilter || topicFilter.has(q.topic))),
       rng,
     );
     const topics = [...new Set(cands.map((q) => q.topic))];
@@ -88,14 +81,7 @@ export function generateExam(pool, blueprint) {
       if (best) {
         taken.add(best.id);
         topicCount[best.topic]++;
-        items.push({
-          qid: best.id,
-          type,
-          topic: best.topic,
-          ...(best.form ? { form: best.form } : {}),
-          level: best.level,
-          ...(imageOptions(best) ? { fixedOptions: true } : {}),
-        });
+        items.push({ qid: best.id, type, topic: best.topic, level: best.level, ...(imageOptions(best) ? {fixedOptions:true} : {}) });
       }
       return best;
     };

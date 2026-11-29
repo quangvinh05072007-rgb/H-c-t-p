@@ -60,7 +60,7 @@ function splitByLabels(text, seq) {
 function parseTfTokens(s) {
   // Dạng viết liền "ĐSĐS" (rất hay gặp trong đáp án): từng chữ là một ý.
   const compact = s.replace(/[\s,;.\-–]/g, '');
-  if (/^[ĐSđsTFtf]{4}$/u.test(compact)) return [...compact.toUpperCase()].map((c) => c === 'Đ' || c === 'T');
+  if (/^[ĐSđs]{4}$/u.test(compact)) return [...compact.toUpperCase()].map((c) => c === 'Đ');
   const t = s.replace(/\b[a-d]\s*[).:-]\s*/giu, ' ');
   const tokens = [...t.matchAll(/(Đúng|Sai|ĐÚNG|SAI|Đ|S|T|F|true|false)(?![\p{L}])/giu)].map((m) => m[1].toLowerCase());
   const vals = tokens.map((x) => x === 'đúng' || x === 'đ' || x === 't' || x === 'true');
@@ -71,7 +71,7 @@ function parseKeyValue(raw) {
   const v = raw.trim();
   if (/^[A-D]$/i.test(v)) return { kind: 'mcq', value: 'ABCD'.indexOf(v.toUpperCase()) };
   const tf = parseTfTokens(v);
-  if (tf && /^[\sĐSđsTFtfa-d).,:;-]+$|đúng|sai/iu.test(v)) return { kind: 'tf', value: tf };
+  if (tf && /^[\sĐSđsa-d).:-]+$|đúng|sai/iu.test(v)) return { kind: 'tf', value: tf };
   if (/^[-−+]?\d+(?:[.,]\d+)?(?:\/\d+)?$/.test(v.replace(/\s/g, ''))) return { kind: 'short', value: v.replace(/\s/g, '').replace('−', '-') };
   return { kind: 'text', value: v };
 }
@@ -111,7 +111,7 @@ export function parseAnswerKey(lines) {
       }
     }
     // "Câu 13: ĐSĐS", "1.A 2.B", "1-A", "Câu 17: 1,5"
-    const re = /(?:Câu\s*)?(\d+)\s*[.:\-)]?\s*((?:[a-d]\s*\)\s*(?:Đúng|Sai|Đ|S)\s*[,;]?\s*){4}|[ĐSTF]{4}(?![\p{L}\d])|[A-D](?![\p{L}\d])|[-−+]?\d+(?:[.,]\d+)?(?:\s*\/\s*\d+)?(?![\p{L}\d.]))/giu;
+    const re = /(?:Câu\s*)?(\d+)\s*[.:\-)]?\s*((?:[a-d]\s*\)\s*(?:Đúng|Sai|Đ|S)\s*[,;]?\s*){4}|[ĐS]{4}(?![\p{L}\d])|[A-D](?![\p{L}\d])|[-−]?\d+(?:,\d+)?(?![\p{L}\d.]))/giu;
     let m;
     while ((m = re.exec(line))) {
       const kv = parseKeyValue(m[2]);
@@ -250,10 +250,7 @@ export function applyAnswerEntries(questions, entries, src = 'key') {
   let applied = 0;
   const unmatched = [];
   for (const e of entries) {
-    const candidates = questions.filter(q => q.num === e.num && compatible(q, e) && (!e.part || q.part === e.part));
-    const fallback = !candidates.length && e.part ? questions.filter(q => q.num === e.num && !q.part && compatible(q, e)) : [];
-    const matches = candidates.length ? candidates : fallback;
-    const target = matches.length === 1 ? matches[0] : null;
+    const target = questions.find((q) => q.num === e.num && e.part && q.part === e.part && compatible(q, e)) ?? questions.find((q) => q.num === e.num && !e.part && compatible(q, e)) ?? (e.part ? questions.find((q) => q.num === e.num && !q.part && compatible(q, e)) : null);
     if (!target) {
       unmatched.push(e);
       continue;

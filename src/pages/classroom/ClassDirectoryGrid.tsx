@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  ClipboardCheck,
   ArrowRight,
   BookOpen,
   Calendar,
@@ -27,7 +26,7 @@ import {
 import type { ClassroomSummary } from './types';
 
 interface ClassDirectoryGridProps {
-  role: 'student' | 'teacher';
+  role: 'student' | 'teacher' | 'admin';
   classes: ClassroomSummary[];
   loading: boolean;
   error: string | null;
@@ -35,6 +34,10 @@ interface ClassDirectoryGridProps {
   onOpenClass: (cls: ClassroomSummary) => void | Promise<void>;
   onJoinByCode?: (code: string) => Promise<void>;
   onCreateClass?: (name: string, grade: number) => Promise<void>;
+  adminScope?: 'mine' | 'all';
+  onAdminScopeChange?: (scope: 'mine' | 'all') => void;
+  totalAllCount?: number;
+  myCount?: number;
 }
 
 const GRADE_THEME: Record<number, { tint: string; iconColor: string; label: string }> = {
@@ -52,9 +55,13 @@ export function ClassDirectoryGrid({
   onOpenClass,
   onJoinByCode,
   onCreateClass,
+  adminScope,
+  onAdminScopeChange,
+  totalAllCount,
+  myCount,
 }: ClassDirectoryGridProps) {
   const [filters, setFilters] = useState<DirectoryFilterState>(() =>
-    loadDirectoryState('mine'),
+    loadDirectoryState(role === 'admin' ? 'all' : 'mine'),
   );
   const [openingId, setOpeningId] = useState<number | null>(null);
 
@@ -170,127 +177,155 @@ export function ClassDirectoryGrid({
       : classes.reduce((s, c) => s + Number(c.active_assignments || 0), 0);
 
   return (
-    <div className="cls-scope cls-directory su-page">
-      <header className="nx-header">
-        <div className="nx-header-main">
-          <h1>Lớp học của tôi</h1>
-          <p className="nx-header-sub tabular-nums">
+    <div className="cls-scope cls-directory">
+      {/* Header */}
+      <header className="cls-dir-header">
+        <div>
+          <h1 className="cls-dir-title">Lớp học của tôi</h1>
+          <p className="cls-dir-subtitle">
             {classes.length} lớp học
-            {totalStudents > 0 ? ` · ${totalStudents} học sinh` : ''}
-            {activeTasksCount > 0 ? ` · ${activeTasksCount} bài đang mở` : ''}
+            {totalStudents > 0 && role !== 'student' ? ` · ${totalStudents} học sinh` : ''}
+            {activeTasksCount > 0
+              ? role === 'student'
+                ? ` · ${activeTasksCount} nhiệm vụ cần hoàn thành`
+                : ` · ${activeTasksCount} bài đang mở`
+              : ''}
           </p>
         </div>
 
-        <div className="nx-header-actions">
+        <div className="cls-dir-actions">
+          {role === 'admin' && onAdminScopeChange && (
+            <div className="cls-segmented" role="group" aria-label="Phạm vi lớp">
+              <button
+                type="button"
+                className={adminScope === 'mine' ? 'is-active' : ''}
+                onClick={() => onAdminScopeChange('mine')}
+              >
+                Phụ trách ({myCount ?? 0})
+              </button>
+              <button
+                type="button"
+                className={adminScope === 'all' ? 'is-active' : ''}
+                onClick={() => onAdminScopeChange('all')}
+              >
+                Toàn trường ({totalAllCount ?? classes.length})
+              </button>
+            </div>
+          )}
+
           {role === 'student' && onJoinByCode && (
             <button
               type="button"
-              className="btn primary"
+              className="cls-btn cls-btn-primary"
               onClick={() => {
                 setJoinTargetClass(null);
                 setJoinErr(null);
                 setShowJoin(true);
               }}
             >
-              <KeyRound size={15} aria-hidden="true" /> Tham gia bằng mã
+              <KeyRound size={16} />
+              <span>Tham gia lớp bằng mã</span>
             </button>
           )}
 
-          {role === 'teacher' && <a className="btn" href="#/bao-cao">Báo cáo định kỳ</a>}
           {role !== 'student' && onCreateClass && (
             <button
               type="button"
-              className="btn primary"
+              className="cls-btn cls-btn-primary"
               onClick={() => {
                 setCreateErr(null);
                 setShowCreate(true);
               }}
             >
-              <Plus size={15} aria-hidden="true" /> Tạo lớp mới
+              <Plus size={16} />
+              <span>Tạo lớp mới</span>
             </button>
           )}
         </div>
       </header>
 
+      {role === 'student' && !loading && classes.length > 0 && <StudentClassSummary classes={classes} />}
+
+      {/* Compact Filter Toolbar */}
       {showToolbar && (
-        <div className="nx-filter-bar" role="search" aria-label="Lọc lớp học">
-          <label className="nx-search-wrap">
-            <Search size={14} aria-hidden="true" />
+      <div className="cls-filter-bar">
+        <div className="cls-filter-left">
+          <div className="cls-search-box">
+            <Search size={16} className="cls-search-icon" />
             <input
-              type="text"
+              type="search"
               aria-label="Tìm lớp học theo tên hoặc mã"
-              placeholder="Tìm tên lớp, mã lớp…"
+              placeholder="Tìm lớp theo tên, mã lớp hoặc giáo viên…"
               value={filters.search}
               onChange={(e) => updateFilter('search', e.target.value)}
             />
             {filters.search && (
               <button
                 type="button"
-                className="nx-search-clear"
+                className="cls-search-clear"
                 onClick={() => updateFilter('search', '')}
                 aria-label="Xóa từ khóa tìm kiếm"
               >
-                <X size={13} aria-hidden="true" />
+                <X size={14} />
               </button>
             )}
-          </label>
+          </div>
 
-          <select
-            aria-label="Trạng thái lớp"
-            className="nx-select"
-            value={filters.statusFilter}
-            onChange={(e) => updateFilter('statusFilter', e.target.value as DirectoryFilterState['statusFilter'])}
-          >
-            <option value="all">Tất cả ({statusCounts.all})</option>
-            <option value="active">Đang học ({statusCounts.active})</option>
-            <option value="ended">Đã kết thúc ({statusCounts.ended})</option>
-          </select>
+          <div className="cls-segmented" role="group" aria-label="Lọc trạng thái lớp">
+            {(
+              [
+                ['all', `Tất cả (${statusCounts.all})`],
+                ['active', `Đang học (${statusCounts.active})`],
+                ['ended', `Đã kết thúc (${statusCounts.ended})`],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                className={filters.statusFilter === key ? 'is-active' : ''}
+                onClick={() => updateFilter('statusFilter', key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
 
+        <div className="cls-filter-right">
           <select
             aria-label="Lọc theo khối lớp"
-            className="nx-select"
+            className="cls-select"
             value={filters.gradeFilter}
             onChange={(e) => updateFilter('gradeFilter', e.target.value as DirectoryFilterState['gradeFilter'])}
           >
-            <option value="all">Mọi khối</option>
+            <option value="all">Tất cả khối</option>
             <option value="12">Khối 12</option>
             <option value="11">Khối 11</option>
             <option value="10">Khối 10</option>
           </select>
 
-          {(filters.search.trim() || filters.statusFilter !== 'all' || filters.gradeFilter !== 'all') && (
-            <button
-              type="button"
-              className="btn ghost sm"
-              onClick={() => setFilters((p) => ({ ...p, search: '', statusFilter: 'all', gradeFilter: 'all' }))}
-            >
-              <X size={13} aria-hidden="true" /> Xóa lọc
-            </button>
-          )}
-
           {role !== 'student' && (
-            <div className="ex-view-toggle" role="group" aria-label="Kiểu hiển thị" style={{ marginLeft: 'auto' }}>
+            <div className="cls-segmented" role="group" aria-label="Kiểu hiển thị">
               <button
                 type="button"
-                className={filters.viewMode === 'grid' ? 'on' : ''}
+                className={filters.viewMode === 'grid' ? 'is-active' : ''}
                 onClick={() => updateFilter('viewMode', 'grid')}
                 title="Dạng thẻ lớp học"
-                aria-label="Hiển thị dạng thẻ"
               >
-                <LayoutGrid size={15} aria-hidden="true" />
+                <LayoutGrid size={15} />
               </button>
               <button
                 type="button"
-                className={filters.viewMode === 'table' ? 'on' : ''}
+                className={filters.viewMode === 'table' ? 'is-active' : ''}
                 onClick={() => updateFilter('viewMode', 'table')}
                 title="Dạng bảng"
-                aria-label="Hiển thị dạng bảng"
               >
-                <List size={15} aria-hidden="true" />
+                <List size={15} />
               </button>
             </div>
           )}
         </div>
+      </div>
       )}
 
       {/* Loading Skeleton */}
@@ -324,7 +359,7 @@ export function ClassDirectoryGrid({
               ? 'Hãy thử xóa từ khóa tìm kiếm hoặc chuyển sang bộ lọc tất cả lớp.'
               : role === 'student'
               ? 'Nhập mã lớp do giáo viên cung cấp để tham gia vào lớp học của bạn.'
-              : 'Tạo lớp học đầu tiên để bắt đầu quản lý học sinh và giao bài tập.'}
+              : 'Tạo lớp học đầu tiên để bắt đầu xây dựng học phần và giao bài tập.'}
           </p>
           <div className="cls-empty-actions">
             {classes.length > 0 && (
@@ -389,7 +424,7 @@ export function ClassDirectoryGrid({
                   </div>
                   <div className="cls-class-card-top-meta">
                     <span className="cls-grade-text">
-                      {theme.label} · {c.academicYear || 'Chưa có năm học'}
+                      {theme.label} · {c.academicYear || '2026–2027'}
                     </span>
                     {c.enrolled && (
                       <span className="cls-status-tag is-primary">
@@ -417,6 +452,16 @@ export function ClassDirectoryGrid({
                   <span>
                     <Users size={14} /> {c.students} học sinh
                   </span>
+                  <span className="cls-dot" aria-hidden="true">·</span>
+                  <span>
+                    <Layers size={14} /> {c.module_count ?? 0} học phần
+                  </span>
+                  {role !== 'student' && c.code && (
+                    <>
+                      <span className="cls-dot" aria-hidden="true">·</span>
+                      <span className="cls-code-inline">{c.code}</span>
+                    </>
+                  )}
                 </div>
 
                 {/* Học sinh: chỉ một nhãn nhỏ khi có bài cần làm (cả thẻ đã bấm được để vào lớp) */}
@@ -506,6 +551,7 @@ export function ClassDirectoryGrid({
                 <th>Lớp học</th>
                 <th>Khối</th>
                 <th>Sĩ số</th>
+                <th>Học phần</th>
                 <th>Mã tham gia</th>
                 <th>Đang mở</th>
                 <th className="text-right">Thao tác</th>
@@ -522,6 +568,10 @@ export function ClassDirectoryGrid({
                   </td>
                   <td>Khối {c.grade}</td>
                   <td className="tabular-nums">{c.students} HS</td>
+                  <td className="tabular-nums">{c.module_count ?? 0}</td>
+                  <td>
+                    <code className="cls-code-chip">{c.code}</code>
+                  </td>
                   <td>
                     {(c.active_assignments ?? 0) > 0 ? (
                       <span className="cls-status-tag is-good">{c.active_assignments} bài mở</span>
@@ -624,82 +674,101 @@ export function ClassDirectoryGrid({
 }
 
 
-// ===================== Học sinh: thẻ lớp Compact Premium =====================
+// ===================== Học sinh: thẻ lớp & dải tóm tắt =====================
+const SC_TONE: Record<number, string> = { 12: 'is-g12', 11: 'is-g11', 10: 'is-g10' };
+
+function initialsOf(name?: string | null) {
+  const parts = String(name ?? '').replace(/^(Thầy|Cô)\s+/i, '').trim().split(/\s+/);
+  return parts.slice(-2).map((p) => p[0] ?? '').join('').toUpperCase() || 'GV';
+}
+
+function ProgressRing({ pct }: { pct: number }) {
+  const r = 22;
+  const c = 2 * Math.PI * r;
+  const v = Math.max(0, Math.min(100, pct));
+  return (
+    <svg className="sc-ring" viewBox="0 0 56 56" aria-hidden="true">
+      <circle cx="28" cy="28" r={r} className="sc-ring-bg" />
+      <circle cx="28" cy="28" r={r} className="sc-ring-fg" strokeDasharray={`${(v / 100) * c} ${c}`} transform="rotate(-90 28 28)" />
+      <text x="28" y="32" textAnchor="middle" className="sc-ring-text">{Math.round(v)}%</text>
+    </svg>
+  );
+}
+
 function StudentClassCard({ c, busy, onOpen }: { c: ClassroomSummary; busy: boolean; onOpen: () => void }) {
   const pending = c.pending_count ?? 0;
   const next = c.nextUrgent ?? null;
   const dl = next ? formatDeadlineShort(next.closeAt) : c.next_deadline ? formatDeadlineShort(c.next_deadline) : null;
-  const total = c.total_assignments ?? c.assignment_count ?? 0;
-  const done = c.done_count ?? c.completed_assignments ?? 0;
-  const pct = Math.max(0, Math.min(100, Math.round(total ? (done / total) * 100 : 0)));
-
+  const total = c.totalTasks ?? c.total_assignments ?? 0;
+  const done = c.doneTasks ?? c.done_count ?? 0;
   return (
-    <button
-      type="button"
-      className={`sc2-card ${busy ? 'is-busy' : ''}`}
-      onClick={onOpen}
-      aria-label={`Vào lớp ${c.name}`}
-    >
-      <div className="sc2-top">
-        <span className="sc2-kicker">
-          {c.subject || 'Toán học'} · Khối {c.grade}
+    <button type="button" className={`sc-card ${SC_TONE[c.grade] ?? 'is-g12'} ${busy ? 'is-busy' : ''}`} onClick={onOpen} aria-label={`Vào lớp ${c.name}`}>
+      <div className="sc-banner">
+        <div className="sc-banner-text">
+          <span className="sc-kicker">{c.subject || 'Toán học'} · Khối {c.grade}</span>
+          <strong className="sc-name">{c.name}</strong>
+        </div>
+        {c.enrolled ? <span className="sc-badge"><UserCheck size={12} aria-hidden="true" /> Đang học</span> : <span className="sc-badge"><KeyRound size={12} aria-hidden="true" /> Cần mã lớp</span>}
+      </div>
+      <div className="sc-teacher">
+        <span className="sc-avatar" aria-hidden="true">{initialsOf(c.teacher)}</span>
+        <span>
+          <small>Giáo viên</small>
+          <b>{c.teacher || 'Tổ Toán'}</b>
         </span>
-        {!c.enrolled ? (
-          <span className="sc2-state is-need-code">
-            <KeyRound size={12} aria-hidden="true" /> Cần mã lớp
-          </span>
-        ) : pending > 0 ? (
-          <span className={`sc2-state ${dl?.urgent ? 'is-urgent' : 'is-warn'}`}>
-            {pending} bài cần làm
-          </span>
-        ) : (
-          <span className="sc2-state is-done">
-            <CheckCircle2 size={12} aria-hidden="true" /> Đã xong
-          </span>
-        )}
       </div>
-
-      <div className="sc2-heading">
-        <h2 className="sc2-name">Lớp {c.name}</h2>
-        <span className="sc2-teacher">{c.teacher || 'Tổ Toán'}</span>
-      </div>
-
-      <div className="sc2-progress">
-        <div className="sc2-progress-row">
-          <span className="sc2-progress-label">
-            {total ? `Đã nộp ${done}/${total} bài` : 'Chưa có bài giao'}
-          </span>
-          {total > 0 && <strong className="tabular-nums">{pct}%</strong>}
-        </div>
-        <div className="su-bar" aria-hidden="true">
-          <span style={{ width: `${pct}%` }} />
-        </div>
-        {busy ? (
-          <div className="sc2-deadline">Đang mở lớp…</div>
-        ) : pending > 0 ? (
-          <div className={`sc2-deadline ${dl?.urgent ? 'is-urgent' : ''}`}>
-            <Clock size={12} aria-hidden="true" />
-            <span>
+      <div className="sc-body">
+        <ProgressRing pct={c.progressPct ?? (total ? (done / total) * 100 : 0)} />
+        <div className="sc-body-text">
+          <b>{total ? `Đã xong ${done}/${total} việc` : 'Chưa có bài giao'}</b>
+          {busy ? (
+            <span className="sc-next">Đang mở lớp…</span>
+          ) : pending > 0 ? (
+            <span className={`sc-next ${dl?.urgent ? 'is-urgent' : ''}`}>
+              <Clock size={13} aria-hidden="true" />
               {next ? next.title : `${pending} bài cần làm`}
               {dl ? ` · ${dl.label}` : ''}
             </span>
-          </div>
-        ) : null}
+          ) : (
+            <span className="sc-next is-done"><CheckCircle2 size={13} aria-hidden="true" /> Không còn bài phải làm</span>
+          )}
+        </div>
+        {pending > 0 && <span className="sc-pending" title="Bài cần làm">{pending}</span>}
       </div>
-
-      <div className="sc2-foot">
-        <span className="tabular-nums">
-          <Users size={13} aria-hidden="true" /> {c.students} học sinh
-        </span>
-        <span className="sc2-dot" aria-hidden="true">·</span>
-        <span className="tabular-nums">
-          <ClipboardCheck size={13} aria-hidden="true" /> {total} bài giao
-        </span>
-        <span className="sc2-go">
-          Vào lớp <ArrowRight size={14} aria-hidden="true" />
-        </span>
+      <div className="sc-foot">
+        <span><Users size={13} aria-hidden="true" /> {c.students} học sinh</span>
+        <span><Layers size={13} aria-hidden="true" /> {c.module_count ?? 0} học phần</span>
+        <span className="sc-go">Vào lớp <ArrowRight size={14} aria-hidden="true" /></span>
       </div>
     </button>
   );
 }
 
+function StudentClassSummary({ classes }: { classes: ClassroomSummary[] }) {
+  const mine = classes.filter((c) => c.enrolled !== false);
+  const pending = mine.reduce((s, c) => s + Number(c.pending_count || 0), 0);
+  const done = mine.reduce((s, c) => s + Number(c.doneTasks ?? c.done_count ?? 0), 0);
+  const total = mine.reduce((s, c) => s + Number(c.totalTasks ?? c.total_assignments ?? 0), 0);
+  const nearest = mine
+    .map((c) => ({ c, at: c.nextUrgent?.closeAt ?? c.next_deadline ?? null }))
+    .filter((x) => x.at && x.at > Date.now())
+    .sort((a, b) => (a.at as number) - (b.at as number))[0];
+  const dl = nearest ? formatDeadlineShort(nearest.at) : null;
+  return (
+    <div className="sc-summary">
+      <div className={`sc-sum ${pending ? 'is-warn' : 'is-good'}`}>
+        <span>Bài cần làm</span>
+        <b>{pending}</b>
+      </div>
+      <div className={`sc-sum ${dl?.urgent ? 'is-bad' : ''}`}>
+        <span>Hạn gần nhất</span>
+        <b className="sc-sum-small">{dl ? dl.label : 'Không có'}</b>
+        {nearest?.c.nextUrgent?.title && <small>{nearest.c.nextUrgent.title}</small>}
+      </div>
+      <div className="sc-sum">
+        <span>Đã hoàn thành</span>
+        <b>{done}<small>/{total}</small></b>
+      </div>
+    </div>
+  );
+}

@@ -12,9 +12,6 @@ let base;
 before(async () => {
   app = createApp({ dbFile: ':memory:', clock: () => clock, aiImpl: { enabled: false } });
   seedSample(app);
-  const school2 = Number(app.db.run('INSERT INTO schools (name, sample) VALUES (?,0)', 'Trường kiểm thử riêng').lastInsertRowid);
-  const hash = app.db.get("SELECT pass_hash FROM users WHERE username='gv.lan'").pass_hash;
-  app.db.run('INSERT INTO users (school_id, role, username, display_name, pass_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)', school2, 'teacher', 'gv.khac', 'Giáo viên trường khác', hash, clock);
   server = http.createServer(app.handle);
   await new Promise((r) => server.listen(0, r));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -132,13 +129,12 @@ test('Variant regeneration, private practice start, and unapproved bank endpoint
   await lan.login('gv.lan');
   await minh.login('gv.minh');
   await student.login('hs.an.nm');
-  await admin.login('admin');
+  await admin.login('quanly');
 
   // Draft question (not approved)
   const draftQ = await lan.post('/api/questions', {
     type: 'mcq',
     stem: 'Câu hỏi nháp chưa duyệt',
-    autoApprove: false,
     options: ['A', 'B', 'C', 'D'],
     answer: 0,
     topic: 'T11.DAOHAM',
@@ -163,7 +159,7 @@ test('Variant regeneration, private practice start, and unapproved bank endpoint
   assert.notEqual(qRow.created_by, 9999);
 
   // Approved question + shared exam
-  assert.equal((await admin.post('/api/questions/approve', { ids: [draftQ.data.id] })).status, 200);
+  await lan.post('/api/questions/approve', { ids: [draftQ.data.id] });
   const sharedExam = await lan.post('/api/exams', {
     title: 'Đề chung trường cho RBAC test',
     items: [{ qid: draftQ.data.id }],
@@ -216,14 +212,15 @@ test('Retake blocks un-released assignments and student class isolation enforces
   assert.equal(allClsRes.data.classes.length, 0, 'cannot search other teacher class by join code');
   const allClsList = await minh.get('/api/classes?scope=all');
   const class1 = allClsList.data.classes.find((c) => c.name === '12A1');
-  assert.equal(class1, undefined, 'other teacher classes must not be listed');
+  assert.ok(class1);
+  assert.equal(class1.code, null, 'other teacher class code must be masked');
 
   // Student class directory masks codes of unenrolled classes and blocks switching/viewing without join code
   const sCls = await student.get('/api/student/class');
   assert.equal(sCls.status, 200);
-  const class2 = app.db.get('SELECT id FROM classes WHERE name = ?', '12A2');
-  assert.ok(class2);
-  assert.ok(sCls.data.allClasses.every((c) => c.enrolled && c.id !== class2.id), 'unenrolled classes must not appear in student directory');
+  const class2 = sCls.data.allClasses.find((c) => !c.enrolled);
+  assert.ok(class2, 'student should see another school class in directory');
+  assert.equal(class2.code, null, 'unenrolled class code must be masked for student');
   assert.equal((await student.get(`/api/student/class?classId=${class2.id}`)).status, 403);
   assert.equal((await student.post('/api/student/class/switch', { classId: class2.id })).status, 403);
 

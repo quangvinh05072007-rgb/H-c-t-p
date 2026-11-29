@@ -5,7 +5,7 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Clock,
-  LibraryBig,
+  Edit3,
   MessageSquareText,
 } from 'lucide-react';
 import { fmtDateTime, fmtScore, go, scoreColor } from '../../ui/kit';
@@ -24,14 +24,64 @@ export function GradesTab({ assignments, onStartExam, busy }: GradesTabProps) {
   const avg = graded.length
     ? graded.reduce((sum, a) => sum + Number(a.score10 || 0), 0) / graded.length
     : null;
-  const best = graded.length ? Math.max(...graded.map(a => Number(a.score10))) : null;
+  const latestFeedback = done.find((a) => a.teacher_feedback || a.teacher_stamp);
 
   return (
     <div className="cls-grades-wrap">
-      <div className="cc-metrics cc-metrics-three" aria-label="Kết quả học tập">
-        <div><strong>{avg === null ? '—' : fmtScore(avg)}</strong><span>Điểm trung bình</span></div>
-        <div><strong>{best === null ? '—' : fmtScore(best)}</strong><span>Cao nhất</span></div>
-        <div><strong>{graded.length}/{done.length}</strong><span>Bài đã có điểm</span></div>
+      {/* Summary Strip */}
+      <div className="cls-kpi-grid cls-kpi-grid-3">
+        <div className="cls-kpi-card">
+          <div className="cls-kpi-icon is-primary">
+            <Award size={18} />
+          </div>
+          <div>
+            <div className="cls-kpi-label">Điểm trung bình</div>
+            <div className="cls-kpi-value tabular-nums" style={{ color: avg !== null ? scoreColor(avg) : undefined }}>
+              {avg !== null ? `${fmtScore(avg)} đ` : 'Chưa có điểm'}
+            </div>
+            <div className="cls-kpi-hint">
+              {graded.length > 0 ? `Tính trên ${graded.length} bài đã công bố điểm` : 'Chưa có bài được chấm điểm'}
+            </div>
+          </div>
+        </div>
+
+        <div className="cls-kpi-card">
+          <div className="cls-kpi-icon is-good">
+            <CheckCircle2 size={18} />
+          </div>
+          <div>
+            <div className="cls-kpi-label">Bài đã hoàn thành</div>
+            <div className="cls-kpi-value tabular-nums">
+              {done.length}/{assignments.length}
+            </div>
+            <div className="cls-kpi-hint">Tổng số bài kiểm tra và bài tập</div>
+          </div>
+        </div>
+
+        <div className="cls-kpi-card">
+          <div className="cls-kpi-icon is-soft">
+            <MessageSquareText size={18} />
+          </div>
+          <div>
+            <div className="cls-kpi-label">Nhận xét từ giáo viên</div>
+            <div className="cls-kpi-value cls-kpi-value-sm">
+              {latestFeedback ? latestFeedback.teacher_stamp || 'Đã có nhận xét' : 'Chưa có nhận xét'}
+            </div>
+            <div className="cls-kpi-hint">
+              {latestFeedback?.teacher_feedback || 'Lời phê của giáo viên hiển thị theo từng bài'}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Quick Study Links */}
+      <div className="cls-grades-links">
+        <a href="#/so-tay-loi-sai" className="cls-btn cls-btn-sm cls-btn-ghost">
+          <Edit3 size={14} /> Ôn tập Sổ tay lỗi sai
+        </a>
+        <a href="#/tu-hoc" className="cls-btn cls-btn-sm cls-btn-ghost">
+          <BookOpen size={14} /> Mở tài liệu Tự học
+        </a>
       </div>
 
       {assignments.length === 0 ? (

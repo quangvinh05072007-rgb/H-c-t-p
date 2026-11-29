@@ -7,7 +7,6 @@ import { TOPICS } from '../shared/topics.mjs';
 
 export function registerCurriculum({ route, db, now, fail, audit }) {
   const ALL = ['admin', 'teacher', 'student'];
-const ADMIN = ['admin'];
   const view = (o) => ({ code: o.code, grade: o.grade, topic: o.topic, strand: o.strand ?? null, content: o.content ?? '', text: o.text, competencies: o.competencies ?? [] });
   const outcomesOf = (curriculumId, topic) =>
     (topic
@@ -99,14 +98,14 @@ const ADMIN = ['admin'];
     };
   });
 
-  // ---- Quản lý chương trình (Quản trị nội dung) ----
-  route('GET', '/api/curricula/ai-prompt', ADMIN, () => ({ text: buildCurriculumPrompt() }));
-  route('GET', '/api/curricula', ADMIN, ({ user }) => ({
+  // ---- Quản lý (chủ web) ----
+  route('GET', '/api/curricula/ai-prompt', ['admin'], () => ({ text: buildCurriculumPrompt() }));
+  route('GET', '/api/curricula', ['admin'], ({ user }) => ({
     versions: db.all("SELECT * FROM curricula WHERE school_id = ? ORDER BY status = 'published' DESC, created_at DESC, id DESC", user.school_id).map(header),
     strands: STRANDS,
     competencies: COMPETENCIES,
   }));
-  route('GET', '/api/curricula/:id', ADMIN, ({ user, params }) => {
+  route('GET', '/api/curricula/:id', ['admin'], ({ user, params }) => {
     const c = own(user, params.id);
     const outcomes = outcomesOf(c.id);
     // Số câu đã duyệt gắn với từng YCCĐ (độ phủ ngân hàng)
@@ -125,7 +124,7 @@ const ADMIN = ['admin'];
       diff,
     };
   });
-  route('POST', '/api/curricula/:id/publish', ADMIN, ({ user, params, ip }) => {
+  route('POST', '/api/curricula/:id/publish', ['admin'], ({ user, params, ip }) => {
     const c = own(user, params.id);
     if (c.status === 'published') return { ok: true };
     db.tx(() => {
@@ -135,7 +134,7 @@ const ADMIN = ['admin'];
     audit(user, 'curriculum_publish', `${c.name} (#${c.id})`, ip);
     return { ok: true };
   });
-  route('DELETE', '/api/curricula/:id', ADMIN, ({ user, params, ip }) => {
+  route('DELETE', '/api/curricula/:id', ['admin'], ({ user, params, ip }) => {
     const c = own(user, params.id);
     if (c.status === 'published') fail(409, 'Đang dùng bản này. Công bố bản khác trước rồi mới xóa được.');
     db.tx(() => {

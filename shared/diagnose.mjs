@@ -1,6 +1,6 @@
-// Chẩn đoán lỗi sai, ước lượng năng lực theo chuyên đề & dạng bài, gợi ý học tiếp, sổ lỗi sai giãn cách.
+// Chẩn đoán lỗi sai, ước lượng năng lực theo chuyên đề, gợi ý học tiếp, sổ lỗi sai giãn cách.
 import { gradeQuestion, parseNumber, acceptedShortAnswers, normalizeShort } from './grading.mjs';
-import { ERROR_TYPES, TOPIC_BY_CODE, FORM_BY_CODE, formName, LEVELS } from './topics.mjs';
+import { ERROR_TYPES, TOPIC_BY_CODE, LEVELS } from './topics.mjs';
 import { makeRng, shuffle } from './rng.mjs';
 
 // Thời gian gợi ý (giây) cho mỗi loại câu theo mức độ — dùng để nhận ra làm "quá nhanh".
@@ -33,12 +33,12 @@ function carelessNumeric(answer, response) {
 /**
  * Chẩn đoán một câu đã chấm.
  * q: câu hỏi (có distractors tùy chọn), response: không gian gốc, seconds: thời gian làm (có thể undefined)
- * Trả về null nếu đúng hoàn toàn; ngược lại { qid, topic, form, level, kind: 'blank'|'error', errors: [{type, note}] }
+ * Trả về null nếu đúng hoàn toàn; ngược lại { qid, topic, level, kind: 'blank'|'error', errors: [{type, note}] }
  */
 export function diagnoseItem(q, response, seconds) {
   const g = gradeQuestion(q, response);
   if (g.correct) return null;
-  const base = { qid: q.id, topic: q.topic, form: q.form ?? null, level: q.level, type: q.type };
+  const base = { qid: q.id, topic: q.topic, level: q.level, type: q.type };
   if (!g.answered) return { ...base, kind: 'blank', errors: [], note: 'Bỏ trống' };
   const errors = [];
   const tooFast = Number.isFinite(seconds) && seconds > 0 && seconds < 0.2 * (EXPECTED_SEC[q.type]?.[q.level] ?? 90);
@@ -51,7 +51,7 @@ export function diagnoseItem(q, response, seconds) {
     g.parts.forEach((ok, i) => {
       if (ok || typeof response?.[i] !== 'boolean') return;
       const tag = d[`s${i}`];
-      errors.push({ type: tag?.error ?? defaultErrorForLevel(q.level), note: tag?.note || `Ý ${'abcd'[i]}) sai`, statement: i });
+      errors.push({ type: tag?.error ?? defaultErrorForLevel(q.level), note: tag?.note || `Ý ${'abcd'[i]}) sai` , statement: i });
     });
   } else if (q.type === 'short') {
     const known = (Array.isArray(d.wrong) ? d.wrong : []).find((w) => normalizeShort(w.value) === normalizeShort(response) || parseNumber(w.value) === parseNumber(response));
@@ -63,12 +63,11 @@ export function diagnoseItem(q, response, seconds) {
   return { ...base, kind: 'error', errors, points: g.points, max: g.max };
 }
 
-/** Chẩn đoán cả bài: danh sách câu sai + thống kê kiểu lỗi + chuyên đề + dạng bài. */
+/** Chẩn đoán cả bài: danh sách câu sai + thống kê kiểu lỗi + chuyên đề. */
 export function diagnoseAttempt(questions, responses, times = {}) {
   const items = [];
   const errorCount = { concept: 0, formula: 0, transform: 0, careless: 0 };
   const topicStats = {};
-  const formStats = {};
   let blank = 0;
   for (const q of questions) {
     const g = gradeQuestion(q, responses?.[q.id]);
@@ -76,17 +75,9 @@ export function diagnoseAttempt(questions, responses, times = {}) {
     ts.points += g.points;
     ts.max += g.max;
     ts.total++;
-    let fs = null;
-    if (q.form) {
-      fs = (formStats[q.form] ??= { form: q.form, topic: q.topic, points: 0, max: 0, wrong: 0, total: 0 });
-      fs.points += g.points;
-      fs.max += g.max;
-      fs.total++;
-    }
     const di = diagnoseItem(q, responses?.[q.id], times?.[q.id]);
     if (!di) continue;
     ts.wrong++;
-    if (fs) fs.wrong++;
     items.push(di);
     if (di.kind === 'blank') blank++;
     for (const e of di.errors) errorCount[e.type] = (errorCount[e.type] ?? 0) + 1;
@@ -94,16 +85,12 @@ export function diagnoseAttempt(questions, responses, times = {}) {
   const topics = Object.values(topicStats)
     .map((t) => ({ ...t, ratio: t.max ? t.points / t.max : 0, name: TOPIC_BY_CODE[t.topic]?.name ?? t.topic }))
     .sort((a, b) => a.ratio - b.ratio);
-  const forms = Object.values(formStats)
-    .map((f) => ({ ...f, ratio: f.max ? f.points / f.max : 0, name: formName(f.form) }))
-    .sort((a, b) => a.ratio - b.ratio);
   const dominant = Object.entries(errorCount).sort((a, b) => b[1] - a[1])[0];
   return {
     items,
     errorCount,
     blank,
     topics,
-    forms,
     dominantError: dominant && dominant[1] > 0 ? dominant[0] : null,
   };
 }
@@ -116,7 +103,6 @@ export function diagnoseAttempt(questions, responses, times = {}) {
 export function computeMastery(evidence, now = Date.now()) {
   const acc = {};
   for (const e of evidence) {
-    if (!e.topic) continue;
     const w = (1 + 0.5 * (Number(e.level) - 1)) * Math.pow(0.5, Math.max(0, now - e.at) / (30 * 86400000));
     const a = (acc[e.topic] ??= { w: 0, s: 0, n: 0, last: 0 });
     a.w += w;
@@ -134,40 +120,6 @@ export function computeMastery(evidence, now = Date.now()) {
       value: Math.round(value * 1000) / 1000,
       n: a.n,
       confident: a.n >= 4,
-      band: value < 0.5 ? 'weak' : value < 0.75 ? 'ok' : 'strong',
-      last: a.last,
-    };
-  }
-  return out;
-}
-
-/**
- * Năng lực chi tiết tới cấp Dạng bài (Tầng 4).
- * evidence: [{topic, form, level, score (0..1), at (ms)}]
- */
-export function computeFormMastery(evidence, now = Date.now()) {
-  const acc = {};
-  for (const e of evidence) {
-    if (!e.form) continue;
-    const w = (1 + 0.5 * (Number(e.level || 2) - 1)) * Math.pow(0.5, Math.max(0, now - e.at) / (30 * 86400000));
-    const a = (acc[e.form] ??= { topic: e.topic ?? FORM_BY_CODE[e.form]?.topic ?? null, w: 0, s: 0, n: 0, last: 0 });
-    a.w += w;
-    a.s += w * e.score;
-    a.n++;
-    a.last = Math.max(a.last, e.at);
-  }
-  const PRIOR_W = 1.5;
-  const out = {};
-  for (const [form, a] of Object.entries(acc)) {
-    const value = (a.s + 0.5 * PRIOR_W) / (a.w + PRIOR_W);
-    out[form] = {
-      form,
-      topic: a.topic,
-      name: formName(form),
-      topicName: TOPIC_BY_CODE[a.topic]?.name ?? a.topic,
-      value: Math.round(value * 1000) / 1000,
-      n: a.n,
-      confident: a.n >= 3,
       band: value < 0.5 ? 'weak' : value < 0.75 ? 'ok' : 'strong',
       last: a.last,
     };
@@ -218,20 +170,14 @@ export function updateReview(item, correct, now = Date.now()) {
 
 /**
  * Chọn câu luyện tập thích ứng.
- * pool: câu đã duyệt; topics: chuyên đề cần luyện; forms?: danh sách dạng bài ưu tiên;
- * mastery: kết quả computeMastery; history: { [qid]: { lastCorrect: bool, lastAt: ms } };
- * due: Set qid đến hạn ôn; count; seed.
+ * pool: câu đã duyệt; topics: chuyên đề cần luyện; mastery: kết quả computeMastery;
+ * history: { [qid]: { lastCorrect: bool, lastAt: ms } }; due: Set qid đến hạn ôn; count; seed.
+ * Ưu tiên: câu đến hạn ôn → câu chưa làm đúng mức → câu chưa làm mức lân cận → câu làm sai từ lâu. Tránh câu vừa làm đúng trong 3 ngày.
  */
-export function selectPractice({ pool, topics, forms = [], mastery = {}, history = {}, due = new Set(), count = 8, seed = 'practice', now = Date.now() }) {
+export function selectPractice({ pool, topics, mastery = {}, history = {}, due = new Set(), count = 8, seed = 'practice', now = Date.now() }) {
   const rng = makeRng(seed);
   const topicSet = new Set(topics);
-  const formSet = new Set((forms ?? []).filter(Boolean));
-  let filtered = pool.filter((q) => q.status === 'approved' && (!topicSet.size || topicSet.has(q.topic)));
-  if (formSet.size) {
-    const exactForm = filtered.filter((q) => q.form && formSet.has(q.form));
-    if (exactForm.length > 0) filtered = exactForm;
-  }
-  const cands = shuffle(filtered, rng);
+  const cands = shuffle(pool.filter((q) => q.status === 'approved' && topicSet.has(q.topic)), rng);
   const scored = cands.map((q, i) => {
     const h = history[q.id];
     const lv = targetLevel(mastery[q.topic]?.value);
@@ -248,7 +194,7 @@ export function selectPractice({ pool, topics, forms = [], mastery = {}, history
   const byTopic = {};
   for (const x of scored) (byTopic[x.q.topic] ??= []).push(x.q);
   const out = [];
-  const keys = (topics.length ? topics : Object.keys(byTopic)).filter((t) => byTopic[t]);
+  const keys = topics.filter((t) => byTopic[t]);
   while (out.length < count && keys.some((k) => byTopic[k].length)) {
     for (const k of keys) {
       if (out.length >= count) break;

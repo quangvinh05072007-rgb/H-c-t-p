@@ -42,7 +42,7 @@ export function InstallApp() {
       <details className="pwa-help">
         <summary>Cài đặt &amp; ngoại tuyến</summary>
         <div className="pwa-help-content">
-          <p>{state.installed ? 'Ứng dụng đã mở ở chế độ độc lập.' : 'Bạn có thể thêm SmartExam vào màn hình chính để mở nhanh.'}</p>
+          <p>{state.installed ? 'Ứng dụng đã mở ở chế độ độc lập.' : 'Bạn có thể thêm SmartExam AI vào màn hình chính để mở nhanh.'}</p>
           {!state.supported ? (
             <p>Cài ứng dụng và giao diện ngoại tuyến cần HTTPS hoặc localhost. Khi dùng địa chỉ IP qua HTTP trong mạng trường, hãy tiếp tục sử dụng bằng trình duyệt.</p>
           ) : !state.installed && !state.installable ? (

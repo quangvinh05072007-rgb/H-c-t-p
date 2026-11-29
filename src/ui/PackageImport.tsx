@@ -223,7 +223,7 @@ export function PackageImport() {
       <div className="su-card-head">
         <h2><FileArchive size={16} aria-hidden="true" style={{ verticalAlign: -3, color: 'var(--primary)' }} /> Nhập đề do AI chuyển đổi</h2>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
-          <button type="button" className="btn sm" onClick={() => setPromptOpen(true)}>
+          <button type="button" className="btn sm primary" onClick={() => setPromptOpen(true)}>
             <Bot size={14} aria-hidden="true" /> Lời nhắc cho AI
           </button>
           <button type="button" className="su-link" onClick={() => download('/api/import/package-sample.json', 'goi-nhap-mau.json').catch((e) => toast(e.message))}>

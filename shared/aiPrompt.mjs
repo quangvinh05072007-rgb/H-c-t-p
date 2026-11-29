@@ -63,7 +63,7 @@ CẤU TRÚC (một gói = một đề):
   "source": "Đơn vị – Kỳ thi – Lần – Năm (lấy từ đầu đề)",
   "exam": {
     "title": "Tên đề như trên bản gốc",
-    "category": "thpt",
+    "category": "khao-sat",
     "schoolYear": "2025-2026", "grade": 12, "term": "HK2",
     "session": "Lần 1", "source": "Sở GD&ĐT Hà Nội", "date": "2026-03-15",
     "durationMin": 90, "variants": 4, "shareWithSchool": true,

@@ -1,8 +1,6 @@
 // Hiển thị một câu hỏi: làm bài, xem lại có đáp án, hoặc chỉ xem.
-import { Check, RotateCcw, X, ZoomIn } from 'lucide-react';
 import { MathText } from './MathText';
 import { ErrorTypeBadge, SourceBadge, useApp } from './kit';
-import { shouldUseTwoColumnMcq } from '../utils/questionLayout';
 
 export type Item = { qid: number; type: 'mcq' | 'tf' | 'short'; stem: string; options: string[]; no: number; topic?: string; level?: number };
 export type Review = { correctAnswer: any; explanation?: string; source?: string; grade?: { points: number; max: number; correct: boolean; parts?: boolean[] } | null; diagnosis?: any };
@@ -31,11 +29,9 @@ export function QuestionView({
   const ro = !onChange;
   const imgMatches = [...(item.stem?.matchAll(/\[\[img:(\d+)\]\]/g) ?? [])];
   const imageUrls = imgMatches.map((m) => `/api/images/${m[1]}`);
-  const twoColMcq = item.type === 'mcq' && shouldUseTwoColumnMcq(item.options);
-  const canEliminate = !ro && !review && Boolean(onToggleEliminate);
 
   return (
-    <div className="q-view">
+    <div>
       {!compact && (
         <div className="row small muted mb between">
           <div className="row" style={{ gap: 8, alignItems: 'center' }}>
@@ -50,46 +46,26 @@ export function QuestionView({
               type="button"
               className="btn ghost sm q-zoom-btn"
               onClick={() => onZoomImage(imageUrls[0])}
-              title="Phóng to đồ thị hoặc hình vẽ (Phím Z)"
+              title="Phóng to đồ thị hoặc hình học không gian (Phím Z)"
             >
-              <ZoomIn size={14} aria-hidden="true" />
-              <span>Phóng to hình vẽ</span>
+              🔍 Phóng to hình vẽ (Z)
             </button>
           )}
         </div>
       )}
-
-      <div className="q-stem-wrap">
-        <MathText as="div" className="q-stem" text={item.stem} />
-        {compact && imageUrls.length > 0 && onZoomImage && (
-          <button
-            type="button"
-            className="q-zoom-inline-btn"
-            onClick={() => onZoomImage(imageUrls[0])}
-            title="Phóng to đồ thị hoặc hình vẽ (Phím Z)"
-          >
-            <ZoomIn size={14} aria-hidden="true" />
-            <span>Phóng to hình vẽ</span>
-          </button>
-        )}
-      </div>
-
+      <MathText as="div" className="q-stem mb" text={item.stem} />
       {item.type === 'mcq' && (
-        <div className={`q-opt-grid ${twoColMcq ? 'is-two-col' : ''}`} role="group" aria-label="Các phương án trả lời">
+        <div className="stack" style={{ gap: 8 }}>
           {item.options.map((o, i) => {
-            const isElim = Boolean(eliminatedOptions?.includes(i));
-            const isSelected = !review && response === i;
-            let stateCls = isSelected ? 'is-selected' : '';
-            if (review) {
-              stateCls = i === review.correctAnswer ? 'is-right' : response === i ? 'is-wrong' : '';
-            }
-            if (isElim && !review) stateCls += ' is-eliminated';
-            const letter = 'ABCD'[i] ?? String(i + 1);
+            const isElim = eliminatedOptions?.includes(i);
+            let cls = response === i ? 'on' : '';
+            if (review) cls = i === review.correctAnswer ? 'right' : response === i ? 'wrong' : '';
+            if (isElim) cls += ' is-eliminated';
             return (
-              <div key={i} className={`q-opt-card ${stateCls} ${canEliminate ? 'has-elim' : ''}`}>
+              <div key={i} className={`opt-row-container ${isElim ? 'is-elim-row' : ''}`}>
                 <button
                   type="button"
-                  className="q-opt-main"
+                  className={`opt ${cls}`}
                   disabled={ro}
                   onClick={() => {
                     if (isElim) {
@@ -100,24 +76,24 @@ export function QuestionView({
                   }}
                   aria-pressed={response === i}
                 >
-                  <span className="q-opt-letter" aria-hidden="true">{letter}</span>
-                  <span className="q-opt-body">
+                  <span className="letter">{'ABCD'[i]}</span>
+                  <div className="opt-text-wrap" style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                     <MathText text={o} />
-                  </span>
-                  {isElim && !review && <span className="q-opt-elim-note">Đã loại</span>}
+                    {isElim && <span className="elim-badge">Đã loại</span>}
+                  </div>
                 </button>
-                {canEliminate && (
+                {!ro && !review && onToggleEliminate && (
                   <button
                     type="button"
-                    className={`q-opt-elim ${isElim ? 'is-active' : ''}`}
+                    className={`btn-opt-strike ${isElim ? 'active' : ''}`}
                     onClick={(e) => {
                       e.stopPropagation();
-                      onToggleEliminate?.(i);
+                      onToggleEliminate(i);
                     }}
-                    title={isElim ? 'Khôi phục phương án này' : 'Loại trừ phương án này'}
-                    aria-label={isElim ? `Khôi phục phương án ${letter}` : `Loại trừ phương án ${letter}`}
+                    title={isElim ? 'Bỏ gạch phương án này' : 'Gạch loại trừ phương án này (Phím X)'}
+                    aria-label={isElim ? `Bỏ gạch phương án ${'ABCD'[i]}` : `Gạch loại trừ phương án ${'ABCD'[i]}`}
                   >
-                    {isElim ? <RotateCcw size={13} aria-hidden="true" /> : <X size={13} aria-hidden="true" />}
+                    {isElim ? '↩' : '✕'}
                   </button>
                 )}
               </div>
@@ -125,89 +101,55 @@ export function QuestionView({
           })}
         </div>
       )}
-
       {item.type === 'tf' && (
-        <div className="q-tf-wrap">
-          <div className="q-tf-list" role="group" aria-label="Các ý Đúng hoặc Sai">
-            {item.options.map((s, i) => {
-              const v = Array.isArray(response) ? response[i] : undefined;
-              const set = (x: boolean) => {
-                const next = Array.isArray(response) ? [...response] : [null, null, null, null];
-                next[i] = next[i] === x ? null : x;
-                onChange?.(next);
-              };
-              const correct = review ? review.correctAnswer?.[i] : undefined;
-              const label = 'abcd'[i] ?? String(i + 1);
-              return (
-                <div className={`q-tf-row ${typeof v === 'boolean' ? 'is-answered' : ''}`} key={i}>
-                  <div className="q-tf-content">
-                    <span className="q-tf-badge" aria-hidden="true">{label}</span>
-                    <div className="q-tf-text">
-                      <MathText text={s} />
-                      {review && typeof v === 'boolean' && v !== correct && (
-                        <span className="q-tf-wrong-tag">Chưa đúng</span>
-                      )}
-                    </div>
-                  </div>
-                  <div className="q-tf-seg" role="group" aria-label={`Ý ${label}`}>
-                    <button
-                      type="button"
-                      className={`q-tf-opt ${v === true ? 'is-true' : ''} ${review && correct === true ? 'is-mark' : ''}`}
-                      disabled={ro}
-                      onClick={() => set(true)}
-                      aria-pressed={v === true}
-                    >
-                      {v === true && <Check size={13} aria-hidden="true" />}
-                      <span>Đúng</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={`q-tf-opt ${v === false ? 'is-false' : ''} ${review && correct === false ? 'is-mark' : ''}`}
-                      disabled={ro}
-                      onClick={() => set(false)}
-                      aria-pressed={v === false}
-                    >
-                      {v === false && <X size={13} aria-hidden="true" />}
-                      <span>Sai</span>
-                    </button>
-                  </div>
+        <div>
+          {item.options.map((s, i) => {
+            const v = Array.isArray(response) ? response[i] : undefined;
+            const set = (x: boolean) => {
+              const next = Array.isArray(response) ? [...response] : [null, null, null, null];
+              next[i] = next[i] === x ? null : x;
+              onChange?.(next);
+            };
+            const correct = review ? review.correctAnswer?.[i] : undefined;
+            return (
+              <div className="tf-row" key={i}>
+                <div>
+                  <b>{'abcd'[i]})</b> <MathText text={s} />
+                  {review && typeof v === 'boolean' && v !== correct && <span className="badge red" style={{ marginLeft: 6 }}>sai</span>}
                 </div>
-              );
-            })}
-          </div>
-          {review && <div className="q-tf-review-note">Viền nổi là đáp án đúng.</div>}
+                <div className="tf-btns">
+                  <button className={`${v === true ? 'on-t' : ''} ${review && correct === true ? 'mark' : ''}`} disabled={ro} onClick={() => set(true)} aria-pressed={v === true}>
+                    Đúng
+                  </button>
+                  <button className={`${v === false ? 'on-f' : ''} ${review && correct === false ? 'mark' : ''}`} disabled={ro} onClick={() => set(false)} aria-pressed={v === false}>
+                    Sai
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+          {review && <div className="tiny muted">Viền vàng là đáp án đúng.</div>}
         </div>
       )}
-
       {item.type === 'short' && (
-        <div className="q-short-panel">
-          <label className="q-short-label" htmlFor={`q-short-${item.qid}`}>
-            Đáp án của bạn
-          </label>
-          <div className="q-short-row">
-            <input
-              id={`q-short-${item.qid}`}
-              className="q-short-input tabular-nums"
-              inputMode="decimal"
-              maxLength={12}
-              placeholder="Ví dụ: -1,5"
-              value={response ?? ''}
-              readOnly={ro}
-              onChange={(e) => onChange?.(e.target.value.replace(/[^0-9,.\-−/]/g, ''))}
-              aria-label="Đáp án của bạn"
-            />
-            {review && (
-              <span className={`q-short-review ${review.grade?.correct ? 'is-right' : 'is-wrong'}`}>
-                Đáp án đúng: <strong>{String(review.correctAnswer).split(';')[0]}</strong>
-              </span>
-            )}
-          </div>
-          {!ro && !review && (
-            <p className="q-short-hint">Dùng dấu phẩy (,) cho số thập phân.</p>
+        <div className="row">
+          <input
+            className="input short-input"
+            inputMode="decimal"
+            maxLength={8}
+            placeholder="VD: -1,5"
+            value={response ?? ''}
+            readOnly={ro}
+            onChange={(e) => onChange?.(e.target.value.replace(/[^0-9,.\-−/]/g, ''))}
+            aria-label="Đáp số"
+          />
+          {review && (
+            <span className={`badge ${review.grade?.correct ? 'green' : 'red'}`}>
+              Đáp án: {String(review.correctAnswer).split(';')[0]}
+            </span>
           )}
         </div>
       )}
-
       {review && <ReviewBox review={review} type={item.type} />}
     </div>
   );

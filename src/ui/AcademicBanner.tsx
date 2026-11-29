@@ -5,6 +5,7 @@ export interface StudentAcademicBannerProps {
   user: {
     displayName: string;
     class?: { name: string } | null;
+    school: { name: string };
   };
   data: {
     streak: number;
@@ -68,7 +69,9 @@ export function StudentAcademicBanner({ user, data, onSelectTopic }: StudentAcad
             <span className="academic-kicker-dot" aria-hidden="true" />
             <span className="academic-kicker-text">Toán học THPT · Chương trình GDPT 2018</span>
             <span className="academic-sep" aria-hidden="true">·</span>
-            <span>{user.class?.name ? `Lớp ${user.class.name}` : 'SmartExam'}</span>
+            <span>Lớp {user.class?.name ?? '12A1'}</span>
+            <span className="academic-sep" aria-hidden="true">·</span>
+            <span>{user.school.name}</span>
           </div>
 
           <h1 className="academic-title">
@@ -237,6 +240,7 @@ export function StudentAcademicBanner({ user, data, onSelectTopic }: StudentAcad
 export interface TeacherAcademicBannerProps {
   user: {
     displayName: string;
+    school?: { name: string };
   };
   data: {
     classes: any[];
@@ -266,6 +270,12 @@ export function TeacherAcademicBanner({
             <span className="academic-kicker-text">Trung tâm Khảo thí & Quản trị Học thuật</span>
             <span className="academic-sep" aria-hidden="true">·</span>
             <span>Bộ môn Toán THPT</span>
+            {user.school?.name && (
+              <>
+                <span className="academic-sep" aria-hidden="true">·</span>
+                <span>{user.school.name}</span>
+              </>
+            )}
           </div>
 
           <h1 className="academic-title">

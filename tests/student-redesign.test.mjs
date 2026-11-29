@@ -42,13 +42,12 @@ test('Loại đề: đoán theo tên, giáo viên chọn thì dùng loại đã 
   assert.equal(guessCategory('Kiểm tra giữa kì I'), 'giua-ky');
   assert.equal(guessCategory('Đề thi cuối học kỳ II'), 'cuoi-ky');
   assert.equal(guessCategory('Đề minh họa tốt nghiệp THPT 2026'), 'thpt');
-  assert.equal(guessCategory('Thi thử Sở Hà Nội lần 2'), 'thpt');
+  assert.equal(guessCategory('Thi thử Sở Hà Nội lần 2'), 'khao-sat');
   assert.equal(guessCategory('Bài tập về nhà: Khảo sát hàm số'), 'on-tap', '"khảo sát hàm số" là tên chuyên đề');
   assert.equal(guessCategory('Ôn luyện hàm số', 90), 'on-tap');
   assert.equal(guessCategory('Kiểm tra 15 phút', 15), 'kiem-tra');
-  assert.equal(guessCategory('Đề số 3', 90), 'thpt');
+  assert.equal(guessCategory('Đề số 3', 90), 'khao-sat');
   assert.equal(examCategory('cuoi-ky', 'Kiểm tra giữa kì I', 90), 'cuoi-ky');
-  assert.equal(cleanCategory('khao-sat'), 'thpt');
   assert.equal(cleanCategory('lung-tung'), null);
 });
 

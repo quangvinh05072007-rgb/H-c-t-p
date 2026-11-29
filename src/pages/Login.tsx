@@ -1,59 +1,51 @@
-import { FormEvent, useEffect, useState } from 'react';
-import {
-  ArrowRight,
-  BookOpen,
-  GraduationCap,
-  KeyRound,
-  Layers,
-  UserCheck,
-  Zap,
-} from 'lucide-react';
-import { get, post, setSessionToken } from '../api';
-import { AzotaLogo, Modal, User } from '../ui/kit';
+import { FormEvent, useState } from 'react';
+import { post, setSessionToken } from '../api';
+import { User, Modal, Icon } from '../ui/kit';
 
 interface DemoAccount {
-  u: string;
+  username: string;
   role: User['role'];
-  who: string;
+  name: string;
+  code: string;
+  unit: string;
+  badge: string;
 }
 
-const DEMO_FALLBACK: Record<string, { name: string; sub: string }> = {
-  admin: { name: 'Quản trị nội dung', sub: 'Ngân hàng câu hỏi, Lộ trình học & Đề có sẵn' },
-  'gv.lan': { name: 'Cô Nguyễn Thị Lan', sub: 'Giáo viên · Quản lý lớp, giao bài & tham khảo đề' },
-  'hs.an.nm': { name: 'Nguyễn Minh An', sub: 'Học sinh · Lớp 12A1' },
-};
-
-const DEMO_ALLOWED =
-  (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_ENABLE_DEMO !== 'false';
+const DEMO_ACCOUNTS: DemoAccount[] = [
+  {
+    username: 'hs.an.nm',
+    role: 'student',
+    name: 'Nguyễn Minh An',
+    code: 'SBD: 2601737',
+    unit: 'Lớp 12A1 · Ban Tự nhiên (KHTN)',
+    badge: 'Học sinh',
+  },
+  {
+    username: 'gv.lan',
+    role: 'teacher',
+    name: 'Cô Nguyễn Thị Lan',
+    code: 'GV-10492',
+    unit: 'Tổ Toán – Tin học THPT',
+    badge: 'Giáo viên bộ môn',
+  },
+  {
+    username: 'quanly',
+    role: 'admin',
+    name: 'Ban Giám Hiệu & Chuyên Môn',
+    code: 'AD-001',
+    unit: 'Hội đồng Khảo thí & Kiểm định',
+    badge: 'Quản lý trường',
+  },
+];
 
 export function Login({ onLogin }: { onLogin: (u: User) => void }) {
-  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
-  const [role, setRole] = useState<User['role']>('student');
-  const [displayName, setDisplayName] = useState('');
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
+  const [username, setUsername] = useState('hs.an.nm');
+  const [password, setPassword] = useState('demo1234');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [showRoleModal, setShowRoleModal] = useState(false);
-  const [demoAccounts, setDemoAccounts] = useState<DemoAccount[]>([]);
 
-  useEffect(() => {
-    if (!DEMO_ALLOWED) return;
-    let cancelled = false;
-    get<{ sample?: boolean; accounts?: DemoAccount[] }>('/api/demo')
-      .then((res) => {
-        if (cancelled) return;
-        if (res?.sample && Array.isArray(res.accounts) && res.accounts.length > 0) {
-          setDemoAccounts(res.accounts.filter((a) => a.role === 'admin' || a.role === 'student' || a.role === 'teacher'));
-        }
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const doLogin = async (u: string, p: string, r?: User['role']) => {
+  const doLogin = async (u: string, p: string, role?: User['role']) => {
     setBusy(true);
     setError(null);
     try {
@@ -61,9 +53,11 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
         username: u.trim(),
         password: p,
       };
-      if (r) payload.role = r;
+      if (role) payload.role = role;
       const res = await post('/api/login', payload);
-      if (res.token) setSessionToken(res.token);
+      if (res.token) {
+        setSessionToken(res.token);
+      }
       onLogin(res.user);
     } catch (err: any) {
       setError(err?.message || 'Đăng nhập không thành công. Vui lòng kiểm tra lại thông tin.');
@@ -72,329 +66,350 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
     }
   };
 
-  const doRegister = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const payload: Record<string, string> = {
-        displayName: displayName.trim(),
-        username: username.trim(),
-        password,
-        role,
-      };
-      const res = await post('/api/register', payload);
-      if (res.token) setSessionToken(res.token);
-      onLogin(res.user);
-    } catch (err: any) {
-      setError(err?.message || 'Đăng ký không thành công. Vui lòng thử lại.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const minPasswordLength = authMode === 'register' && role === 'teacher' ? 8 : 6;
-
   const handleFormSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (authMode === 'login') {
-      if (!username.trim() || !password) return;
-      doLogin(username, password);
-    } else {
-      if (!displayName.trim() || !username.trim() || password.length < minPasswordLength) return;
-      doRegister();
-    }
-  };
-
-  const switchMode = (next: 'login' | 'register') => {
-    setAuthMode(next);
-    setError(null);
+    if (!username || !password) return;
+    doLogin(username, password);
   };
 
   return (
-    <div className="lg-split">
-      {/* Left Architectural Editorial Showcase */}
-      <section className="lg-showcase" aria-label="Giới thiệu SmartExam">
-        <div className="lg-showcase-inner">
-          <div className="lg-showcase-brand">
-            <AzotaLogo size={36} />
-            <span>SmartExam</span>
-          </div>
-
-          <div>
-            <h1>Học chắc lý thuyết. Luyện trúng từng dạng bài Toán THPT.</h1>
-            <p className="lg-showcase-lead">
-              Nền tảng tự học, luyện thi và giảng dạy Toán 10–11–12 theo chương trình GDPT 2018.
-            </p>
-          </div>
-
-          <div className="lg-pillars">
-            <div className="lg-pillar">
-              <span className="lg-pillar-icon" aria-hidden="true">
-                <Layers size={17} />
-              </span>
-              <div>
-                <strong>Lộ trình chuẩn theo từng dạng bài</strong>
-                <span>Khối lớp · 3 mạch kiến thức · 23 chuyên đề cùng hệ thống dạng bài trọng tâm.</span>
-              </div>
-            </div>
-
-            <div className="lg-pillar">
-              <span className="lg-pillar-icon" aria-hidden="true">
-                <Zap size={17} />
-              </span>
-              <div>
-                <strong>Luyện tức thì &amp; Sổ lỗi sai thông minh</strong>
-                <span>Chấm từng câu ngay lập tức, phân tích độ thành thạo và nhắc ôn đúng lúc dễ quên.</span>
-              </div>
-            </div>
-
-            <div className="lg-pillar">
-              <span className="lg-pillar-icon" aria-hidden="true">
-                <BookOpen size={17} />
-              </span>
-              <div>
-                <strong>Quản lý lớp học &amp; Ra đề linh hoạt</strong>
-                <span>Giáo viên giao bài, trộn mã đề in A4 và theo dõi tiến độ từng học sinh.</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="lg-showcase-foot">
-          <span>3 vai trò: Quản trị · Giáo viên · Học sinh</span>
-          <span aria-hidden="true">·</span>
-          <span>Chuẩn GDPT 2018</span>
-          <span aria-hidden="true">·</span>
-          <span>Toán lớp 10, 11, 12</span>
-        </div>
-      </section>
-
-      {/* Right Clean Auth Studio */}
-      <section className="lg-auth-pane" aria-label="Đăng nhập hoặc đăng ký">
-        <div className="lg-auth-box">
-          <div className="lg-auth-head">
-            <h2>{authMode === 'login' ? 'Đăng nhập tài khoản' : 'Tạo tài khoản mới'}</h2>
-            <p>
-              {authMode === 'login'
-                ? 'Vào bàn học hoặc không gian soạn đề của bạn.'
-                : 'Chọn vai trò Học sinh hoặc Giáo viên để bắt đầu ngay.'}
-            </p>
-          </div>
-
+    <div
+      className="login-wrap"
+      style={{
+        minHeight: '100vh',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '32px 16px',
+        background: 'var(--paper-bg, #FAF7F2)',
+        fontFamily: "'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+      }}
+    >
+      {/* Clean Warm Paper Login Card */}
+      <div
+        className="login-card"
+        style={{
+          maxWidth: 440,
+          width: '100%',
+          borderRadius: 16,
+          padding: '36px 32px 34px',
+          background: 'var(--paper-card, #FFFFFF)',
+          boxShadow: '0 12px 36px -8px rgba(44, 40, 37, 0.08), 0 2px 6px rgba(44, 40, 37, 0.03)',
+          border: '1px solid var(--paper-border, #E7E0D6)',
+        }}
+      >
+        {/* Brand & Heading */}
+        <div style={{ textAlign: 'center', marginBottom: 26 }}>
           <div
-            role="tablist"
-            aria-label="Chọn đăng nhập hoặc đăng ký"
             style={{
-              display: 'grid',
-              gridTemplateColumns: '1fr 1fr',
-              gap: 4,
-              padding: 3,
-              borderRadius: 6,
-              background: 'var(--surface-2)',
-              border: '1px solid var(--line)',
+              width: 48,
+              height: 48,
+              borderRadius: 12,
+              background: 'linear-gradient(135deg, #1E4D3B 0%, #2D6A4F 100%)',
+              color: '#ffffff',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: 24,
+              marginBottom: 14,
+              boxShadow: '0 4px 12px rgba(30, 77, 59, 0.2)',
             }}
           >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={authMode === 'login'}
-              onClick={() => switchMode('login')}
-              style={{
-                padding: '7px 10px',
-                borderRadius: 4,
-                border: authMode === 'login' ? '1px solid var(--line)' : '1px solid transparent',
-                cursor: 'pointer',
-                fontWeight: 600,
-                fontSize: 13,
-                background: authMode === 'login' ? 'var(--surface)' : 'transparent',
-                color: authMode === 'login' ? 'var(--ink)' : 'var(--ink-3)',
-                boxShadow: 'none',
-              }}
-            >
-              Đăng nhập
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={authMode === 'register'}
-              onClick={() => switchMode('register')}
-              style={{
-                padding: '7px 10px',
-                borderRadius: 4,
-                border: authMode === 'register' ? '1px solid var(--line)' : '1px solid transparent',
-                cursor: 'pointer',
-                fontWeight: 600,
-                fontSize: 13,
-                background: authMode === 'register' ? 'var(--surface)' : 'transparent',
-                color: authMode === 'register' ? 'var(--ink)' : 'var(--ink-3)',
-                boxShadow: 'none',
-              }}
-            >
-              Đăng ký tài khoản
-            </button>
+            📐
           </div>
+          <h1
+            style={{
+              margin: 0,
+              fontSize: 20,
+              fontWeight: 800,
+              lineHeight: 1.3,
+              letterSpacing: '-0.02em',
+              color: 'var(--ink, #1C1917)',
+            }}
+          >
+            SmartExam AI
+          </h1>
+          <p
+            style={{
+              margin: '6px 0 0',
+              fontSize: 13.5,
+              color: 'var(--ink-muted, #78716C)',
+              lineHeight: 1.45,
+            }}
+          >
+            Hệ thống Khảo thí & Luyện thi THPT Quốc gia
+          </p>
+        </div>
 
-          {authMode === 'login' && demoAccounts.length > 0 && (
-            <>
-              <button type="button" className="lg-demo-btn" onClick={() => setShowRoleModal(true)}>
-                <div className="lg-demo-main">
-                  <span className="lg-demo-icon" aria-hidden="true">
-                    <KeyRound size={16} />
-                  </span>
-                  <div>
-                    <strong>Đăng nhập nhanh bằng tài khoản mẫu</strong>
-                    <small>Quản trị nội dung · Giáo viên · Học sinh 12A1</small>
-                  </div>
-                </div>
-                <span className="lg-demo-go">
-                  Chọn <ArrowRight size={14} aria-hidden="true" />
-                </span>
-              </button>
+        {/* Quick Demo Role Picker Button */}
+        <button
+          type="button"
+          onClick={() => setShowRoleModal(true)}
+          style={{
+            width: '100%',
+            background: '#F5EFEB',
+            border: '1px dashed #D3C9BD',
+            borderRadius: 10,
+            padding: '10px 14px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            cursor: 'pointer',
+            transition: 'all 0.15s ease',
+            marginBottom: 20,
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.borderColor = '#1E4D3B';
+            e.currentTarget.style.background = '#EDE5DE';
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.borderColor = '#D3C9BD';
+            e.currentTarget.style.background = '#F5EFEB';
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ fontSize: 16 }}>⚡</span>
+            <div style={{ textAlign: 'left' }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: '#1C1917' }}>Đăng nhập nhanh theo vai trò</div>
+              <div style={{ fontSize: 11.5, color: '#78716C' }}>Học sinh 12A1 · Giáo viên · Quản lý</div>
+            </div>
+          </div>
+          <span style={{ fontSize: 12, fontWeight: 700, color: '#1E4D3B' }}>Chọn →</span>
+        </button>
 
-              <div className="lg-divider">
-                <span>hoặc tài khoản cá nhân</span>
-              </div>
-            </>
+        {/* Divider */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            margin: '0 0 20px',
+            gap: 12,
+          }}
+        >
+          <div style={{ flex: 1, height: 1, background: '#E7E0D6' }} />
+          <span style={{ fontSize: 12, color: '#A8A29E', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+            hoặc tài khoản cá nhân
+          </span>
+          <div style={{ flex: 1, height: 1, background: '#E7E0D6' }} />
+        </div>
+
+        {/* Credentials Form */}
+        <form onSubmit={handleFormSubmit} style={{ display: 'flex', flexDirection: 'column' }}>
+          <label
+            style={{
+              display: 'block',
+              fontSize: 13.5,
+              fontWeight: 600,
+              color: '#44403C',
+              marginBottom: 5,
+              textAlign: 'left',
+            }}
+          >
+            Tên đăng nhập
+          </label>
+          <input
+            className="input"
+            autoComplete="username"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            required
+            placeholder="Nhập tên đăng nhập hoặc email"
+            style={{
+              width: '100%',
+              padding: '9px 12px',
+              borderRadius: 8,
+              border: '1px solid #D6CECE',
+              fontSize: 14,
+              color: '#1C1917',
+              background: '#FFFFFF',
+              outline: 'none',
+              marginBottom: 14,
+              transition: 'border-color 0.15s ease',
+            }}
+            onFocus={(e) => (e.currentTarget.style.borderColor = '#1E4D3B')}
+            onBlur={(e) => (e.currentTarget.style.borderColor = '#D6CECE')}
+          />
+
+          <label
+            style={{
+              display: 'block',
+              fontSize: 13.5,
+              fontWeight: 600,
+              color: '#44403C',
+              marginBottom: 5,
+              textAlign: 'left',
+            }}
+          >
+            Mật khẩu
+          </label>
+          <input
+            className="input"
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+            placeholder="Nhập mật khẩu"
+            style={{
+              width: '100%',
+              padding: '9px 12px',
+              borderRadius: 8,
+              border: '1px solid #D6CECE',
+              fontSize: 14,
+              color: '#1C1917',
+              background: '#FFFFFF',
+              outline: 'none',
+              transition: 'border-color 0.15s ease',
+            }}
+            onFocus={(e) => (e.currentTarget.style.borderColor = '#1E4D3B')}
+            onBlur={(e) => (e.currentTarget.style.borderColor = '#D6CECE')}
+          />
+
+          {error && (
+            <div
+              className="alert error"
+              role="alert"
+              style={{
+                fontSize: 13,
+                padding: '8px 12px',
+                borderRadius: 6,
+                marginTop: 14,
+                color: '#B91C1C',
+                background: '#FEF2F2',
+                border: '1px solid #FECACA',
+              }}
+            >
+              {error}
+            </div>
           )}
 
-          <form onSubmit={handleFormSubmit} className="lg-form">
-            {authMode === 'register' && (
-              <>
-                <div className="field">
-                  <span>Bạn là</span>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                    <button
-                      type="button"
-                      onClick={() => setRole('student')}
-                      className={`btn ${role === 'student' ? 'primary' : ''}`}
-                      style={{ justifyContent: 'center', gap: 6 }}
-                    >
-                      <GraduationCap size={16} aria-hidden="true" /> Học sinh
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setRole('teacher')}
-                      className={`btn ${role === 'teacher' ? 'primary' : ''}`}
-                      style={{ justifyContent: 'center', gap: 6 }}
-                    >
-                      <UserCheck size={16} aria-hidden="true" /> Giáo viên
-                    </button>
-                  </div>
-                </div>
+          {/* Submit button */}
+          <button
+            type="submit"
+            disabled={busy || !username || !password}
+            style={{
+              marginTop: 22,
+              background: '#1E4D3B',
+              color: '#ffffff',
+              fontWeight: 700,
+              fontSize: 14.5,
+              borderRadius: 8,
+              padding: '11px 20px',
+              border: 'none',
+              cursor: busy ? 'not-allowed' : 'pointer',
+              transition: 'background 0.15s ease, transform 0.1s ease',
+              boxShadow: '0 2px 8px rgba(30, 77, 59, 0.25)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 8,
+            }}
+            onMouseEnter={(e) => (e.currentTarget.style.background = '#15392B')}
+            onMouseLeave={(e) => (e.currentTarget.style.background = '#1E4D3B')}
+          >
+            {busy ? 'Đang xác thực…' : 'Đăng nhập vào hệ thống →'}
+          </button>
+        </form>
 
-                <label className="field">
-                  <span>Họ và tên</span>
-                  <input
-                    className="input"
-                    autoComplete="name"
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    required
-                    placeholder={role === 'teacher' ? 'VD: Thầy Trần Văn Minh' : 'VD: Nguyễn Minh An'}
-                  />
-                </label>
-
-              </>
-            )}
-
-            <label className="field">
-              <span>Tên đăng nhập</span>
-              <input
-                className="input"
-                autoComplete="username"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                required
-                placeholder={authMode === 'register' ? 'Viết liền không dấu, VD: minh.an' : 'Nhập tên đăng nhập'}
-              />
-            </label>
-
-            <label className="field">
-              <span>
-                {authMode === 'register'
-                  ? `Mật khẩu (tối thiểu ${minPasswordLength} ký tự)`
-                  : 'Mật khẩu'}
-              </span>
-              <input
-                className="input"
-                type="password"
-                autoComplete={authMode === 'register' ? 'new-password' : 'current-password'}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-                minLength={authMode === 'register' ? minPasswordLength : undefined}
-                placeholder="Nhập mật khẩu"
-              />
-            </label>
-
-            {error && (
-              <div className="alert error" role="alert">
-                {error}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              className="btn primary lg-submit"
-              disabled={
-                busy ||
-                !username.trim() ||
-                !password ||
-                (authMode === 'register' &&
-                  (!displayName.trim() ||
-                    password.length < minPasswordLength))
-              }
-            >
-              {busy
-                ? authMode === 'register'
-                  ? 'Đang tạo tài khoản…'
-                  : 'Đang xác thực…'
-                : authMode === 'register'
-                  ? role === 'teacher'
-                    ? 'Tạo tài khoản Giáo viên'
-                    : 'Tạo tài khoản Học sinh'
-                  : 'Đăng nhập'}
-              {!busy && <ArrowRight size={16} aria-hidden="true" />}
-            </button>
-          </form>
+        {/* Discreet footer */}
+        <div
+          style={{
+            marginTop: 22,
+            paddingTop: 14,
+            borderTop: '1px solid #E7E0D6',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            fontSize: 12,
+            color: '#78716C',
+          }}
+        >
+          <a
+            href="#/phu-huynh"
+            style={{ color: '#1E4D3B', fontWeight: 600, textDecoration: 'none', display: 'flex', alignItems: 'center', gap: 4 }}
+          >
+            <Icon name="user" /> Tra cứu điểm phụ huynh
+          </a>
+          <span>Chuẩn GDPT 2018</span>
         </div>
-      </section>
+      </div>
 
-      {showRoleModal && demoAccounts.length > 0 && (
-        <Modal title="Chọn tài khoản mẫu" onClose={() => setShowRoleModal(false)} width={450}>
-          <div className="lg-role-wrap">
-            <p className="lg-role-desc">
-              Dữ liệu mẫu đã sẵn sàng để bạn xem thử luồng tự học, luyện tức thì, thi thử và quản lý lớp học:
+      {/* Role Picker Modal */}
+      {showRoleModal && (
+        <Modal title="Chọn tài khoản mẫu để trải nghiệm" onClose={() => setShowRoleModal(false)} width={460}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <p style={{ margin: 0, fontSize: 13, color: '#57534E' }}>
+              Hệ thống đã chuẩn bị sẵn dữ liệu bài tập, đề thi và lớp học cho các vai trò:
             </p>
-            <div className="lg-role-list">
-              {demoAccounts.map((acc) => {
-                const info = DEMO_FALLBACK[acc.u];
-                const code = acc.role === 'admin' ? 'QT' : acc.role === 'student' ? 'HS' : 'GV';
-                return (
-                  <button
-                    key={acc.u}
-                    type="button"
-                    className={`lg-role-btn is-${acc.role}`}
-                    onClick={() => {
-                      setShowRoleModal(false);
-                      doLogin(acc.u, 'demo1234', acc.role);
-                    }}
-                  >
-                    <div className="lg-role-left">
-                      <span className="lg-role-avatar" aria-hidden="true">
-                        {code}
-                      </span>
-                      <div>
-                        <strong>{info?.name || acc.who}</strong>
-                        <small>{info?.sub || acc.u}</small>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {DEMO_ACCOUNTS.map((acc) => (
+                <button
+                  key={acc.username}
+                  type="button"
+                  onClick={() => {
+                    setShowRoleModal(false);
+                    doLogin(acc.username, 'demo1234', acc.role);
+                  }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '12px 14px',
+                    borderRadius: 10,
+                    border: '1px solid #E7E0D6',
+                    background: '#FAF7F2',
+                    textAlign: 'left',
+                    cursor: 'pointer',
+                    transition: 'all 0.15s ease',
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.borderColor = '#1E4D3B';
+                    e.currentTarget.style.background = '#F3ECE3';
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.borderColor = '#E7E0D6';
+                    e.currentTarget.style.background = '#FAF7F2';
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                    <div
+                      style={{
+                        width: 36,
+                        height: 36,
+                        borderRadius: '50%',
+                        background: acc.role === 'student' ? '#E8F5E9' : acc.role === 'teacher' ? '#E0F2FE' : '#FEF3C7',
+                        color: acc.role === 'student' ? '#1E4D3B' : acc.role === 'teacher' ? '#0369A1' : '#B45309',
+                        display: 'grid',
+                        placeItems: 'center',
+                        fontWeight: 800,
+                        fontSize: 13,
+                      }}
+                    >
+                      {acc.role === 'student' ? 'HS' : acc.role === 'teacher' ? 'GV' : 'QL'}
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 14, fontWeight: 700, color: '#1C1917' }}>{acc.name}</div>
+                      <div style={{ fontSize: 12, color: '#78716C' }}>
+                        {acc.code} · {acc.unit}
                       </div>
                     </div>
-                    <span className="lg-role-go">
-                      Vào <ArrowRight size={14} aria-hidden="true" />
-                    </span>
-                  </button>
-                );
-              })}
+                  </div>
+                  <span
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 700,
+                      color: '#1E4D3B',
+                      background: '#E8F5E9',
+                      padding: '4px 10px',
+                      borderRadius: 9999,
+                    }}
+                  >
+                    Vào →
+                  </span>
+                </button>
+              ))}
             </div>
           </div>
         </Modal>
