@@ -4,7 +4,7 @@ import path from 'node:path';
 import { chromium } from 'playwright';
 import { createApp } from '../server/app.mjs';
 import { seedSample, SAMPLE_PASSWORD } from '../server/seed.mjs';
-import { makeScanFixture } from './helpers/scanFixture.mjs';
+import { makeScanPhoto } from './helpers/scanFixture.mjs';
 
 const app = createApp({ dbFile: ':memory:', distDir: path.resolve('dist') });
 seedSample(app);
@@ -102,12 +102,12 @@ try {
   await navigate('/');
   await page.getByRole('heading', { name: /Chào buổi/ }).waitFor();
   assert.equal(await page.locator('.teacher-notif-trigger').count(), 0);
-  // Real raster PDF -> local OCR -> saved draft/reload -> reviewed answers -> private exam.
+  // Photo -> local OCR -> saved draft/reload -> original page crop -> private exam.
   assert.equal((await context.request.delete(base + '/api/teacher/exam-drafts/word', { headers: { 'content-type': 'application/json' } })).status(), 200);
   await navigate('/tai-de');
   await page.getByText('Đang kiểm tra bản nháp…', { exact: true }).waitFor({ state: 'hidden' });
-  await page.getByRole('checkbox', { name: /Đọc PDF scan tại máy chủ/ }).check();
-  await page.locator('.composer-upload input[type=file]').setInputFiles({ name: 'scan-ui.pdf', mimeType: 'application/pdf', buffer: await makeScanFixture() });
+  await page.getByLabel('Nhập từ ảnh chụp').setInputFiles({ name: 'scan-ui.png', mimeType: 'image/png', buffer: makeScanPhoto() });
+  await page.getByRole('button', { name: 'Ghép ảnh và đọc đề', exact: true }).click();
   await page.locator('.composer-word-summary').waitFor({ timeout: 90000 });
   assert.equal(await page.locator('.composer-import-question').count(), 2);
   assert.equal(await page.getByRole('button', { name: 'Lưu vào kho đề', exact: true }).isEnabled(), false);
@@ -116,6 +116,33 @@ try {
   await page.reload();
   await page.getByRole('button', { name: 'Khôi phục bản nháp', exact: true }).click();
   assert.equal(await page.locator('.composer-import-question').count(), 2);
+  const cropQuestion = page.locator('.composer-import-question').first();
+  const previousImage = await cropQuestion.locator('img').first().getAttribute('src');
+  await cropQuestion.getByRole('button', { name: 'Mở trang gốc và cắt lại' }).click();
+  const sourcePage = cropQuestion.getByRole('region', { name: 'Trang PDF gốc' });
+  async function selectRegion(top, height) {
+    await sourcePage.getByLabel('Trái (%)').fill('3');
+    await sourcePage.getByLabel('Trên (%)').fill(String(top));
+    await sourcePage.getByLabel('Rộng (%)').fill('92');
+    await sourcePage.getByLabel('Cao (%)').fill(String(height));
+  }
+  await selectRegion(16, 27);
+  await sourcePage.getByRole('button', { name: 'Thay ảnh câu bằng vùng chọn' }).click();
+  await sourcePage.waitFor({ state: 'hidden' });
+  const croppedImage = await cropQuestion.locator('img').first().getAttribute('src');
+  assert.ok(croppedImage && croppedImage !== previousImage);
+  assert.equal((await context.request.get(base + croppedImage)).status(), 200);
+  const cropSize = app.db.get('SELECT cx, cy FROM images WHERE id = ?', Number(croppedImage.split('/').at(-1)));
+  assert.ok(cropSize.cx / cropSize.cy > 4, 'the Word layout retains the wide crop proportions');
+  await cropQuestion.getByRole('button', { name: 'Mở trang gốc và cắt lại' }).click();
+  await selectRegion(36, 7);
+  await sourcePage.getByRole('button', { name: 'Tạo câu mới từ vùng chọn' }).click();
+  await page.getByText('3 câu đã tách', { exact: true }).waitFor();
+  page.once('dialog', dialog => dialog.accept());
+  await cropQuestion.getByRole('button', { name: 'Gộp nội dung câu tiếp theo' }).click();
+  await page.getByText('2 câu đã tách', { exact: true }).waitFor();
+  await cropQuestion.getByRole('button', { name: 'Thu gọn', exact: true }).click();
+  assert.equal(await cropQuestion.locator('img').count(), 2);
   for (const check of await page.getByRole('checkbox', { name: /Tôi đã đối chiếu công thức/ }).all()) await check.check();
   await page.getByRole('button', { name: 'Chọn tất cả câu', exact: true }).click();
   await page.getByRole('combobox', { name: 'Chuyên đề hàng loạt' }).selectOption('T10.MENHDE');
@@ -126,7 +153,7 @@ try {
   await page.getByRole('button', { name: 'Điền đáp án còn thiếu', exact: true }).click();
   await page.getByRole('button', { name: 'Lưu vào kho đề', exact: true }).click();
   await page.waitForURL(/#\/de-thi\/\d+/);
-  const savedScan = (await (await context.request.get(base + '/api/exams')).json()).exams.find(e => e.title === 'scan-ui');
+  const savedScan = (await (await context.request.get(base + '/api/exams')).json()).exams.find(e => e.title === 'scan-ui-scan');
   assert.ok(savedScan);
   const scanDetail = await (await context.request.get(base + '/api/exams/' + savedScan.id)).json();
   assert.equal(scanDetail.exam.items.length, 2);

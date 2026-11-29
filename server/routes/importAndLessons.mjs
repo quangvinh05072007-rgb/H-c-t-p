@@ -215,11 +215,21 @@ export function registerImportAndLessonRoutes(ctx) {
     return { __file: { name: `hinh-${params.id}`, type: r.mime, data: Buffer.from(r.data), inline: true } };
   });
 
-  route('POST', '/api/images', STAFF, ({ user, raw, ip }) => {
+  route('POST', '/api/images', STAFF, ({ user, query, raw, ip }) => {
     if (!raw?.length || raw.length > 5 * 1024 * 1024) fail(400, 'Hình cần nhỏ hơn 5 MB.');
     const mime = raw.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) ? 'image/png' : raw[0] === 255 && raw[1] === 216 && raw[2] === 255 ? 'image/jpeg' : null;
     if (!mime) fail(400, 'Chỉ nhận hình PNG hoặc JPG. Hình WebP/GIF/HEIC hãy lưu lại dạng PNG hoặc JPG rồi tải lên.');
-    const id = saveImage(user, { data: raw, mime });
+    const image = { data: raw, mime };
+    if (query.width !== undefined || query.height !== undefined) {
+      const width = Number(query.width);
+      const height = Number(query.height);
+      if (![width, height].every(n => Number.isInteger(n) && n > 0 && n <= 3000)) fail(400, 'Kích thước ảnh vùng chọn không hợp lệ.');
+      // Keep the crop proportional in Word and fit tall crops on the printed page.
+      const scale = Math.min(9525, 4500000 / width, 7200000 / height);
+      image.cx = Math.round(width * scale);
+      image.cy = Math.round(height * scale);
+    }
+    const id = saveImage(user, image);
     audit(user, 'image_upload', `#${id}`, ip);
     return { id };
   });
