@@ -56,6 +56,9 @@ try {
   await page.getByRole('button', { name: 'Thu gọn', exact: true }).waitFor();
   await navigate('/tao-de');
   await page.getByText('Tạo đề từ ngân hàng chung', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Lớp 12', exact: true }).click();
+  assert.equal(await page.getByRole('button', { name: 'Lớp 12', exact: true }).getAttribute('aria-pressed'), 'true');
+  await page.getByRole('button', { name: 'Sinh đề từ cấu trúc này' }).waitFor();
   await navigate('/lop/1');
   await page.locator('.cc-overview').waitFor();
   await navigate('/lop/1/cai-dat');
