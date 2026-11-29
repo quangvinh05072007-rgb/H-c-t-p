@@ -37,9 +37,63 @@ export function registerExamAndOmrRoutes(ctx) {
     finalize,
   } = ctx;
 
+  function bankPool(user) {
+    return db.all("SELECT id, type, topic, form, level, status FROM questions WHERE school_id = ? AND status = 'approved' AND (scope IS NULL OR scope != 'private')", user.school_id);
+  }
+  function recentIds(user) {
+    return new Set(db.all('SELECT items_json FROM exams WHERE school_id = ? AND created_by = ? AND trashed_at IS NULL ORDER BY created_at DESC LIMIT 5', user.school_id, user.id).flatMap(e => e.items.map(x => x.qid)));
+  }
+  function cleanCells(raw) {
+    if (!Array.isArray(raw) || !raw.length || raw.length > 300) fail(400, 'Ma trận chi tiết cần từ 1 đến 300 ô.');
+    const keys = new Set(), counts = { mcq: 0, tf: 0, short: 0 };
+    const cells = raw.map(c => {
+      if (!c || !Object.hasOwn(counts, c.type) || !Object.hasOwn(TOPIC_BY_CODE, c.topic) ||
+          ![1,2,3].includes(c.level) || !Number.isInteger(c.count) || c.count < 1 || c.count > 100) fail(400, 'Ô ma trận không hợp lệ.');
+      const key = c.topic + ':' + c.type + ':' + c.level;
+      if (keys.has(key)) fail(400, 'Ô ma trận bị trùng.');
+      keys.add(key); counts[c.type] += c.count;
+      return { topic: c.topic, type: c.type, level: c.level, count: c.count };
+    });
+    if (counts.mcq > 60 || counts.tf > 20 || counts.short > 20) fail(400, 'Ma trận tối đa 60 TN, 20 Đ/S, 20 trả lời ngắn.');
+    return { cells, counts };
+  }
+  route('GET', '/api/exams/bank-coverage', STAFF, ({ user }) => {
+    const recent = recentIds(user);
+    const cells = new Map();
+    for (const q of bankPool(user)) {
+      const key = q.topic + ':' + q.type + ':' + q.level;
+      const c = cells.get(key) ?? { topic: q.topic, type: q.type, level: q.level, available: 0, fresh: 0 };
+      c.available++; if (!recent.has(q.id)) c.fresh++;
+      cells.set(key, c);
+    }
+    return { cells: [...cells.values()] };
+  });
   route('POST', '/api/exams/generate', STAFF, ({ user, body }) => {
+    if (body.cells != null) {
+      const { cells, counts } = cleanCells(body.cells);
+      const recent = recentIds(user);
+      const rng = makeRng(String(body.seed ?? user.id + '-' + now()));
+      const pool = bankPool(user);
+      const items = [], matrix = {}, shortages = [], warnings = [];
+      for (const c of cells) {
+        const candidates = pool.filter(q => q.topic === c.topic && q.type === c.type && q.level === c.level && (!body.strictFresh || !recent.has(q.id)));
+        const ranked = candidates.map(q => ({ q, random: rng() })).sort((a,b) => Number(recent.has(a.q.id)) - Number(recent.has(b.q.id)) || a.random - b.random);
+        if (ranked.length < c.count) shortages.push({ ...c, need: c.count, got: ranked.length });
+        for (const { q } of ranked.slice(0, c.count)) {
+          items.push({ qid: q.id, type: q.type, topic: q.topic, level: q.level, ...(q.form ? { form: q.form } : {}) });
+          matrix[q.topic] ??= { 1: 0, 2: 0, 3: 0, total: 0 };
+          matrix[q.topic][q.level]++; matrix[q.topic].total++;
+        }
+      }
+      if (shortages.length) fail(409, 'Ngân hàng thiếu câu cho ' + shortages.length + ' ô ma trận. Không sinh đề thiếu hoặc bù sai mức độ.');
+      const reused = items.filter(i => recent.has(i.qid)).length;
+      if (reused) warnings.push(reused + ' câu đã dùng trong 5 đề gần đây.');
+      const qmap = questionsMap(user.school_id, items.map(i => i.qid));
+      for (const item of items) if (imageOptions(qmap[item.qid])) item.fixedOptions = true;
+      return { items, shortages, warnings, matrix, questions: qmap, blueprint: { cells, counts, strictFresh: body.strictFresh === true }, poolSize: pool.length };
+    }
     const pool = db.all("SELECT id, type, topic, form, level, status FROM questions WHERE school_id = ? AND status = 'approved' AND (scope IS NULL OR scope != 'private')", user.school_id);
-    const recent = db.all('SELECT items_json FROM exams WHERE school_id = ? ORDER BY created_at DESC LIMIT 5', user.school_id).flatMap((e) => e.items.map((x) => x.qid));
+    const recent = [...recentIds(user)];
     const bp = { ...OFFICIAL_BLUEPRINT, ...body, avoidIds: recent, seed: body.seed ?? `${user.id}-${now()}` };
     const res = generateExam(pool, bp);
     const qmap = questionsMap(user.school_id, res.items.map((x) => x.qid));
@@ -55,7 +109,8 @@ export function registerExamAndOmrRoutes(ctx) {
     for (const l of [1, 2, 3]) levels[l] = Math.max(0, Math.min(100, Number(bp?.levels?.[l]) || 0));
     if (levels[1] + levels[2] + levels[3] <= 0) fail(400, 'Tỉ lệ mức độ không được bằng 0.');
     const topics = (Array.isArray(bp?.topics) ? bp.topics : []).filter((t) => TOPIC_BY_CODE[t]);
-    return { counts, levels, topics, durationMin: Math.max(5, Math.min(300, Math.floor(Number(bp?.durationMin) || 90))) };
+    const detailed = bp?.cells != null ? cleanCells(bp.cells) : null;
+    return { counts: detailed?.counts ?? counts, levels, topics, ...(detailed ? { cells: detailed.cells, strictFresh: bp.strictFresh === true } : {}), durationMin: Math.max(5, Math.min(300, Math.floor(Number(bp?.durationMin) || 90))) };
   };
 
   route('GET', '/api/blueprints', STAFF, ({ user }) => ({
