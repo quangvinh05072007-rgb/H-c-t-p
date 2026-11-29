@@ -24,27 +24,27 @@ interface NotificationsPayload {
 function KindBadge({ kind }: { kind: TeacherNotificationItem['kind'] }) {
   if (kind === 'appeal') {
     return (
-      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5, fontWeight: 600, color: '#b91c1c' }}>
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5, fontWeight: 600, color: 'var(--bad)' }}>
         <MessageSquareWarning size={13} /> Khiếu nại điểm
       </span>
     );
   }
   if (kind === 'late') {
     return (
-      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5, fontWeight: 600, color: '#b45309' }}>
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5, fontWeight: 600, color: 'var(--warn)' }}>
         <Clock size={13} /> Nộp muộn chờ duyệt
       </span>
     );
   }
   if (kind === 'import') {
     return (
-      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5, fontWeight: 600, color: '#1d4ed8' }}>
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5, fontWeight: 600, color: 'var(--primary)' }}>
         <FileUp size={13} /> Nhập đề hoàn tất
       </span>
     );
   }
   return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5, fontWeight: 600, color: '#475569' }}>
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5, fontWeight: 600, color: 'var(--ink-2)' }}>
       <Clock size={13} /> Sắp hết hạn
     </span>
   );
@@ -60,16 +60,25 @@ export function TeacherNotifications({
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<NotificationsPayload>({ unreadCount: 0, totalCount: 0, notifications: [] });
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const requestInFlight = useRef(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
 
   const load = async () => {
+    if (requestInFlight.current) return;
+    requestInFlight.current = true;
     try {
       setLoading(true);
       const res = await get<NotificationsPayload>('/api/teacher/notifications');
       setData(res);
+      setError(false);
+      setLoaded(true);
     } catch {
-      // ignore background fetch errors
+      setError(true);
     } finally {
+      requestInFlight.current = false;
       setLoading(false);
     }
   };
@@ -86,7 +95,7 @@ export function TeacherNotifications({
       if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') { setOpen(false); triggerRef.current?.focus(); }
     };
     document.addEventListener('mousedown', onOutside);
     document.addEventListener('keydown', onKey);
@@ -97,139 +106,36 @@ export function TeacherNotifications({
   }, [open]);
 
   const badgeCount = data.totalCount || 0;
+  const toggle = () => { setOpen(v => !v); if (!open) void load(); };
 
   return (
     <div
       ref={wrapRef}
-      className={variant === 'sidebar' ? 'nav-item-group' : undefined}
-      style={variant === 'cockpit' ? { position: 'relative', display: 'inline-flex' } : undefined}
+      className={variant === 'sidebar' ? 'nav-item-group teacher-notif-wrap' : 'teacher-notif-mobile'}
     >
-      {variant === 'sidebar' ? (
-        <button
-          type="button"
-          className={`sidebar-footer-account ${open ? 'is-active' : ''}`}
-          aria-label={`Việc cần xử lý (${badgeCount})`}
-          aria-expanded={open}
-          title={collapsed ? `Thông báo (${badgeCount})` : 'Thông báo giáo viên'}
-          onClick={() => {
-            setOpen((prev) => !prev);
-            if (!open) load();
-          }}
-        >
-          <span
-            style={{
-              position: 'relative',
-              width: 28,
-              height: 28,
-              borderRadius: 8,
-              background: badgeCount > 0 ? '#eff6ff' : 'var(--bg-soft, #f1f5f9)',
-              color: badgeCount > 0 ? '#2563eb' : 'var(--nav-muted)',
-              display: 'grid',
-              placeItems: 'center',
-              flexShrink: 0,
-            }}
-          >
-            <Bell size={15} />
-            {badgeCount > 0 && collapsed && (
-              <span
-                className="tabular-nums"
-                style={{
-                  position: 'absolute',
-                  top: -4,
-                  right: -4,
-                  minWidth: 16,
-                  height: 16,
-                  borderRadius: 99,
-                  background: '#dc2626',
-                  color: '#fff',
-                  fontSize: 10,
-                  fontWeight: 700,
-                  display: 'grid',
-                  placeItems: 'center',
-                  padding: '0 3px',
-                }}
-              >
-                {badgeCount > 9 ? '9+' : badgeCount}
-              </span>
-            )}
-          </span>
-          {!collapsed && (
-            <>
-              <div style={{ minWidth: 0, flex: 1 }}>
-                <div style={{ fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                  <span>Thông báo</span>
-                  {badgeCount > 0 && (
-                    <span
-                      className="tabular-nums"
-                      style={{
-                        fontSize: 11,
-                        fontWeight: 700,
-                        padding: '1px 6px',
-                        borderRadius: 6,
-                        background: '#fee2e2',
-                        color: '#b91c1c',
-                      }}
-                    >
-                      {badgeCount}
-                    </span>
-                  )}
-                </div>
-                <div style={{ fontSize: 11, color: 'var(--nav-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {badgeCount > 0 ? `${badgeCount} việc cần xử lý` : 'Không có việc tồn đọng'}
-                </div>
-              </div>
-            </>
-          )}
-        </button>
-      ) : (
-        <button
-          type="button"
-          className="topbar-bell-btn"
-          aria-label={`Thông báo giáo viên (${badgeCount} việc cần xử lý)`}
-          aria-expanded={open}
-          title="Khiếu nại, bài nộp muộn & nhập đề hoàn tất"
-          onClick={() => {
-            setOpen((prev) => !prev);
-            if (!open) load();
-          }}
-        >
-          <Bell size={17} />
-          {badgeCount > 0 && (
-            <span
-              className="tabular-nums"
-              style={{
-                position: 'absolute',
-                top: -4,
-                right: -4,
-                minWidth: 18,
-                height: 18,
-                borderRadius: 99,
-                background: '#dc2626',
-                color: '#ffffff',
-                fontSize: 10,
-                fontWeight: 700,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                padding: '0 4px',
-                boxShadow: '0 0 0 2px #ffffff',
-              }}
-              aria-hidden="true"
-            >
-              {badgeCount > 9 ? '9+' : badgeCount}
-            </span>
-          )}
-        </button>
-      )}
+      <button
+        ref={triggerRef}
+        type="button"
+        className={`teacher-notif-trigger ${open ? 'is-active' : ''} ${variant === 'cockpit' ? 'is-mobile' : ''}`}
+        aria-label={`Thông báo giáo viên (${badgeCount} việc cần xử lý)`}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        title="Thông báo giáo viên"
+        onClick={toggle}
+      >
+        <span className="teacher-notif-icon">
+          <Bell size={17} strokeWidth={1.8} aria-hidden="true" />
+          {badgeCount > 0 && (collapsed || variant === 'cockpit') && <span className="teacher-notif-dot" aria-hidden="true" />}
+        </span>
+        {variant === 'sidebar' && !collapsed && <>
+          <span className="teacher-notif-label">Thông báo</span>
+          {badgeCount > 0 && <span className="teacher-notif-count tabular-nums">{badgeCount > 99 ? '99+' : badgeCount}</span>}
+        </>}
+      </button>
 
       {open && (
         <div
-          className={variant === 'sidebar' ? 'nav-popover is-utility' : 'topbar-notifications-dropdown'}
-          style={
-            variant === 'sidebar'
-              ? { width: 340, maxWidth: '88vw', padding: 0, overflow: 'hidden', zIndex: 140 }
-              : { width: 370, maxWidth: '92vw', zIndex: 140 }
-          }
+          className={variant === 'sidebar' ? 'nav-popover is-utility teacher-notif-panel' : 'teacher-notif-panel teacher-notif-mobile-panel'}
           role="dialog"
           aria-label="Trung tâm thông báo giáo viên"
         >
@@ -240,7 +146,7 @@ export function TeacherNotifications({
                   Việc cần xử lý
                 </div>
                 <div className="tiny muted tabular-nums">
-                  {badgeCount > 0 ? `${badgeCount} mục đang chờ thao tác` : 'Mọi công việc đã xử lý xong'}
+                  {error ? 'Không thể cập nhật thông báo' : !loaded ? 'Đang kiểm tra thông báo' : badgeCount > 0 ? `${badgeCount} mục đang chờ thao tác` : 'Không có việc cần xử lý'}
                 </div>
               </div>
               <button
@@ -248,7 +154,7 @@ export function TeacherNotifications({
                 className="btn ghost sm"
                 style={{ padding: '4px 6px' }}
                 aria-label="Đóng thông báo"
-                onClick={() => setOpen(false)}
+                onClick={() => { setOpen(false); triggerRef.current?.focus(); }}
               >
                 <X size={15} />
               </button>
@@ -256,11 +162,13 @@ export function TeacherNotifications({
           </div>
 
           <div className="notif-body" style={{ maxHeight: 360 }}>
-            {loading && data.notifications.length === 0 ? (
+            {error ? (
+              <div className="notif-empty" role="status">Không tải được thông báo. <button type="button" className="btn sm" disabled={loading} onClick={() => void load()}>Thử lại</button></div>
+            ) : (loading || !loaded) && data.notifications.length === 0 ? (
               <div className="notif-empty">Đang kiểm tra cập nhật…</div>
             ) : data.notifications.length === 0 ? (
               <div className="notif-empty">
-                <CheckCircle2 size={24} style={{ color: '#16a34a', margin: '0 auto 8px', display: 'block' }} />
+                <CheckCircle2 size={24} style={{ color: 'var(--good)', margin: '0 auto 8px', display: 'block' }} />
                 Không có khiếu nại, bài nộp muộn hay file nhập đề nào đang chờ duyệt.
               </div>
             ) : (
@@ -279,7 +187,7 @@ export function TeacherNotifications({
                       padding: '10px 12px',
                       borderRadius: 10,
                       border: '1px solid var(--line)',
-                      background: item.priority === 'high' ? '#fefce8' : '#ffffff',
+                      background: item.priority === 'high' ? 'var(--warn-soft)' : 'var(--surface-2)',
                       cursor: 'pointer',
                       fontFamily: 'inherit',
                       display: 'grid',

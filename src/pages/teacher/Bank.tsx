@@ -1,20 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Layers, Table2 } from 'lucide-react';
+import { Download, Plus } from 'lucide-react';
 import { download, get, post, put } from '../../api';
 import { MathText } from '../../ui/MathText';
-import { PageHeading, ErrorBox, Icon, LevelBadge, Loading, Modal, SourceBadge, topicName, TypeBadge, useApp, useAsync, useRoute, go } from '../../ui/kit';
+import { ErrorBox, Icon, LevelBadge, Loading, Modal, SourceBadge, topicName, TypeBadge, useApp, useAsync, useRoute, go } from '../../ui/kit';
 import { Draft, QuestionEditor } from '../../ui/QuestionEditor';
 import { OutcomePicker } from '../../ui/OutcomePicker';
 import { Comments } from '../../ui/Comments';
 import { QuestionHistory } from '../../ui/QuestionHistory';
 import { InfiniteQuestionBank } from './InfiniteQuestionBank';
-import { LibrarySubNavBar } from '../../ui/TeacherNavBars';
 import { saveBuilderHandoff } from '../../utils/examHandoff';
+import { TeacherBankHubTabs } from '../../ui/HubSwitchers';
 
 export function QuestionCard({ q, selected, onSelect, onEdit, actions }: { q: any; selected?: boolean; onSelect?: () => void; onEdit?: () => void; actions?: React.ReactNode }) {
   const { meta } = useApp();
   return (
-    <div className="card flat" style={{ borderRadius: 12, border: '1px solid var(--line)', background: selected ? 'var(--primary-soft)' : '#ffffff', boxShadow: 'var(--shadow-sm)', padding: '18px 20px', ...(selected ? { borderColor: 'var(--primary)' } : {}) }}>
+    <div className="card flat" style={{ borderRadius: 12, border: '1px solid var(--line)', background: selected ? 'var(--primary-soft)' : 'var(--surface)', boxShadow: 'var(--shadow-sm)', padding: '18px 20px', ...(selected ? { borderColor: 'var(--primary)' } : {}) }}>
       <div className="row mb" style={{ gap: 6 }}>
         {onSelect && <input type="checkbox" checked={!!selected} onChange={onSelect} aria-label={`Chọn câu #${q.id}`} />}
         <span className="tiny muted">#{q.id}</span>
@@ -64,17 +64,21 @@ export function QuestionCard({ q, selected, onSelect, onEdit, actions }: { q: an
 }
 
 export function Bank() {
-  const {query}=useRoute();
-  const requestedClass=query.get('classId');
-  const classSuffix=requestedClass&&/^\d+$/.test(requestedClass)?`?classId=${requestedClass}`:'';
+  const { query } = useRoute();
+  const requestedClass = query.get('classId');
+  const classSuffix = requestedClass && /^\d+$/.test(requestedClass) ? `?classId=${requestedClass}` : '';
   const { meta, toast, user } = useApp();
+  const viewMode: 'infinite' | 'standard' = 'infinite';
   const [f, setF] = useState({ status: 'all', type: '', topic: '', source: '', level: '', q: '' });
   const qs = useMemo(() => new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]).toString(), [f]);
-  const { data, error, loading, reload } = useAsync(() => get(`/api/questions?${qs}`), [qs]);
+  const { data, error, loading, reload } = useAsync(
+    () => (viewMode === 'infinite' ? Promise.resolve(null) : get(`/api/questions?${qs}`)),
+    [qs, viewMode],
+  );
+  const [bankCounts, setBankCounts] = useState<{ approved?: number; draft?: number } | null>(null);
   const [sel, setSel] = useState<number[]>([]);
   const [editing, setEditing] = useState<any | null>(null);
   const [listKey, setListKey] = useState(0);
-  // Mở thẳng trình sửa khi đến từ trang Câu cần sửa (?edit=ID)
   const editId = query.get('edit');
   useEffect(() => {
     if (!editId || !/^\d+$/.test(editId)) return;
@@ -84,7 +88,6 @@ export function Bank() {
   const [discussion, setDiscussion] = useState<number | null>(null);
   const [history, setHistory] = useState<number | null>(null);
   const [editReason, setEditReason] = useState('');
-  const viewMode: 'infinite' | 'standard' = 'infinite';
   const [createExamModalOpen, setCreateExamModalOpen] = useState(false);
   const [newExamTitle, setNewExamTitle] = useState('');
   const [newExamDuration, setNewExamDuration] = useState(45);
@@ -125,6 +128,7 @@ export function Bank() {
       toast(`Đã duyệt ${r.approved.length} câu${r.pending?.length ? `, ${r.pending.length} câu chờ người thứ hai` : ''}${r.rejected.length ? `, ${r.rejected.length} câu còn thiếu thông tin` : ''}.`);
       setSel([]);
       reload();
+      setListKey((k) => k + 1);
     } catch (e: any) {
       toast(e.message);
     } finally {
@@ -134,10 +138,11 @@ export function Bank() {
   const archive = async (ids: number[]) => {
     if (!confirm(`Ẩn ${ids.length} câu khỏi ngân hàng? Đề cũ đã dùng câu này vẫn giữ nguyên.`)) return;
     await post('/api/questions/archive', { ids });
+    toast(`Đã ẩn ${ids.length} câu khỏi ngân hàng.`);
     setSel([]);
     reload();
+    setListKey((k) => k + 1);
   };
-  // Thao tác hàng loạt: đổi chuyên đề / mức độ cho các câu đã chọn; có nút Hoàn tác ngay sau đó.
   const [lastBulk, setLastBulk] = useState<number | null>(null);
   const bulk = async (action: 'set_topic' | 'set_level', value: string) => {
     if (!value) return;
@@ -190,22 +195,29 @@ export function Bank() {
 
   const list: any[] = data?.questions ?? [];
   const drafts = list.filter((q) => q.status === 'draft');
+  const activeCounts = bankCounts ?? data?.counts ?? null;
   return (
-    <div className="stack">
-      <LibrarySubNavBar active="bank" />
-      <div className="row between wrap" style={{ gap: 12, alignItems: 'center' }}>
-        <PageHeading title="Ngân hàng câu hỏi" icon="bank" description={<>
-            {data?.counts?.approved ?? 0} câu đã duyệt · {data?.counts?.draft ?? 0} câu nháp
-          </>} />
-        <div className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <button className="btn sm" onClick={() => download('/api/questions/export.xlsx', 'ngan-hang-cau-hoi.xlsx').catch((e) => toast(e.message))}>
-            Xuất Excel
+    <div className="su-page">
+      <header className="nx-header">
+        <div className="nx-header-main">
+          <h1>Ngân hàng câu hỏi</h1>
+          <p className="nx-header-sub tabular-nums">
+            {activeCounts
+              ? `${activeCounts.approved ?? 0} câu đã duyệt · ${activeCounts.draft ?? 0} câu nháp chờ duyệt`
+              : 'Đang tải thống kê ngân hàng…'}
+          </p>
+        </div>
+        <div className="nx-header-actions">
+          <button type="button" className="btn sm" onClick={() => download('/api/questions/export.xlsx', 'ngan-hang-cau-hoi.xlsx').catch((e) => toast(e.message))}>
+            <Download size={14} aria-hidden="true" /> Xuất Excel
           </button>
-          <button className="btn sm primary" onClick={create}>
-            <Icon name="plus" /> Thêm câu
+          <button type="button" className="btn primary" onClick={create}>
+            <Plus size={15} aria-hidden="true" /> Thêm câu hỏi
           </button>
         </div>
-      </div>
+      </header>
+
+      <TeacherBankHubTabs active="questions" />
 
       {viewMode === 'infinite' ? (
         <InfiniteQuestionBank
@@ -214,6 +226,7 @@ export function Bank() {
           onHistory={(id) => setHistory(id)}
           onDiscuss={(id) => setDiscussion(id)}
           onCreateNew={create}
+          onCounts={setBankCounts}
           classId={requestedClass && /^\d+$/.test(requestedClass) ? Number(requestedClass) : null}
           onCreateExamFromIds={(ids) => {
             setSel(ids);
@@ -254,7 +267,7 @@ export function Bank() {
         </div>
       </section>
       {data?.reviewPolicy === 'double' && <div className="alert info small">Trường đang duyệt hai người: câu nháp cần hai người khác nhau xác nhận. Sửa nội dung sẽ bắt đầu lại lượt duyệt.</div>}
-      <div className="card flat" style={{ borderRadius: 12, border: '1px solid var(--line)', background: '#ffffff', boxShadow: 'var(--shadow-sm)', padding: '14px 18px' }}>
+      <div className="card flat" style={{ borderRadius: 12, border: '1px solid var(--line)', background: 'var(--surface)', boxShadow: 'var(--shadow-sm)', padding: '14px 18px' }}>
         <div className="bank-filters">
           <input className="input" style={{ flex: 2, minWidth: 180 }} aria-label="Tìm trong đề bài" placeholder="Tìm trong đề bài…" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} />
           <select className="input" style={{ flex: 1, minWidth: 130 }} value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })} aria-label="Trạng thái">

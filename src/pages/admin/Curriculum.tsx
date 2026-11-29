@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
+import { AlertCircle, BookOpen, CheckCircle2, Plus, Search, X } from 'lucide-react';
 import { del, get, post } from '../../api';
 import { MathText } from '../../ui/MathText';
-import { ErrorBox, fmtDate, go, Loading, Modal, PageHeading, useApp, useAsync } from '../../ui/kit';
+import { ErrorBox, fmtDate, go, Loading, Modal, useApp, useAsync } from '../../ui/kit';
 
 type Coded = { code: string; name: string };
 type Version = {
@@ -30,7 +31,7 @@ const STATUS: Record<Version['status'], { label: string; cls: string }> = {
   archived: { label: 'Lưu trữ', cls: '' },
 };
 
-/** Kho chương trình chuẩn: chủ web nhập văn bản chương trình (YCCĐ) qua gói, xem, so sánh, công bố. */
+/** Kho chương trình chuẩn: giáo viên nhập văn bản chương trình (YCCĐ) qua gói, xem, so sánh, công bố. */
 export function CurriculumAdmin() {
   const { data, error, loading, reload } = useAsync(() => get<{ versions: Version[]; strands: Coded[]; competencies: Coded[] }>('/api/curricula'), []);
   const [selected, setSelected] = useState<number | null>(null);
@@ -39,35 +40,38 @@ export function CurriculumAdmin() {
   useEffect(() => {
     if (versions.length && !versions.some((v) => v.id === selected)) setSelected(versions[0].id);
   }, [versions, selected]);
-  if (loading) return <Loading />;
-  if (error) return <ErrorBox error={error} onRetry={reload} />;
 
   return (
-    <div className="stack">
-      <div className="row between" style={{ alignItems: 'flex-start' }}>
-        <PageHeading
-          title="Chương trình chuẩn"
-          icon="book"
-          description="Yêu cầu cần đạt (YCCĐ) của chương trình môn Toán theo từng lớp, chuyên đề. Câu hỏi trong ngân hàng gắn với YCCĐ để biết phần nào đã đủ câu, phần nào còn thiếu."
-        />
-        <div className="row">
-          <button className="btn" onClick={() => setPromptOpen(true)}>
+    <div className="su-page">
+      <header className="nx-header">
+        <div className="nx-header-main">
+          <h1>Chương trình chuẩn (YCCĐ)</h1>
+          <p className="nx-header-sub">
+            Yêu cầu cần đạt môn Toán THPT theo lớp và chuyên đề. Đối chiếu độ phủ câu hỏi trong ngân hàng theo từng YCCĐ.
+          </p>
+        </div>
+        <div className="nx-header-actions">
+          <button type="button" className="btn sm" onClick={() => setPromptOpen(true)}>
             Lời nhắc cho AI
           </button>
-          <button className="btn primary" onClick={() => go('/nhap-de')}>
-            Nhập chương trình
+          <button type="button" className="btn primary" onClick={() => go('/nhap-de')}>
+            <Plus size={15} aria-hidden="true" /> Nhập chương trình
           </button>
         </div>
-      </div>
+      </header>
 
-      {versions.length === 0 ? (
-        <div className="card">
+      {loading ? (
+        <Loading text="Đang tải chương trình chuẩn…" />
+      ) : error ? (
+        <ErrorBox error={error} onRetry={reload} />
+      ) : versions.length === 0 ? (
+        <div className="su-card">
           <h2>Chưa có chương trình</h2>
           <ol className="cur-steps">
             <li>Bấm <b>Lời nhắc cho AI</b>, chép lời nhắc.</li>
-            <li>Dán vào AI bất kỳ (ChatGPT, Claude, Gemini…), đính kèm văn bản chương trình môn Toán chính thức (phần bảng yêu cầu cần đạt lớp 10–12).</li>
-            <li>Vào <b>Nhập đề</b>, dán JSON AI trả về, bấm kiểm tra rồi nhập. Chương trình được lưu thành bản nháp.</li>
-            <li>Quay lại đây xem lại từng YCCĐ, đối chiếu văn bản gốc, rồi bấm <b>Công bố</b>.</li>
+            <li>Dán vào AI bất kỳ, đính kèm văn bản chương trình môn Toán chính thức (phần bảng yêu cầu cần đạt lớp 10–12).</li>
+            <li>Vào <b>Nhập đề</b>, dán JSON trả về, bấm kiểm tra rồi nhập. Chương trình được lưu thành bản nháp.</li>
+            <li>Quay lại đây đối chiếu văn bản gốc, rồi bấm <b>Công bố</b>.</li>
           </ol>
           <p className="small muted">Mỗi lần nhập là một phiên bản mới; bản đang dùng chỉ đổi khi bạn công bố bản khác.</p>
         </div>
@@ -85,7 +89,7 @@ export function CurriculumAdmin() {
               >
                 <span className={`su-chip ${STATUS[v.status].cls}`}>{STATUS[v.status].label}</span>
                 <b>{v.name}</b>
-                <span className="small muted">
+                <span className="small muted tabular-nums">
                   {v.outcomes} YCCĐ · nhập {fmtDate(v.createdAt)}
                   {v.createdBy ? ` · ${v.createdBy}` : ''}
                 </span>
@@ -103,7 +107,7 @@ export function CurriculumAdmin() {
 function VersionDetail({ id, onChanged }: { id: number; onChanged: () => void }) {
   const { toast } = useApp();
   const { data, error, loading, reload } = useAsync(() => get<Detail>(`/api/curricula/${id}`), [id]);
-  const [grade, setGrade] = useState(10);
+  const [grade, setGrade] = useState(12);
   const [onlyMissing, setOnlyMissing] = useState(false);
   const [q, setQ] = useState('');
   const comps = useAsync(() => get<{ competencies: Coded[]; strands: Coded[] }>('/api/curriculum'), []);
@@ -144,71 +148,98 @@ function VersionDetail({ id, onChanged }: { id: number; onChanged: () => void })
   };
 
   return (
-    <div className="stack">
-      <div className="card">
-        <div className="row between" style={{ alignItems: 'flex-start', gap: 12 }}>
-          <div>
-            <h2 style={{ marginBottom: 4 }}>{c.name}</h2>
-            <div className="small muted">
-              {c.sourceDoc ? `Văn bản: ${c.sourceDoc}` : 'Chưa ghi văn bản gốc'}
-              {c.publishedAt ? ` · công bố ${fmtDate(c.publishedAt)}${c.publishedBy ? ` bởi ${c.publishedBy}` : ''}` : ''}
-            </div>
+    <div className="stack" style={{ gap: 14 }}>
+      <section className="nx-kpi-row cols-3" aria-label="Thống kê chương trình">
+        <div className="nx-kpi-card">
+          <div className="nx-kpi-copy">
+            <span className="nx-kpi-label">Tổng số YCCĐ</span>
+            <strong className="nx-kpi-val">{outcomes.length}</strong>
+            <span className="nx-kpi-meta">{c.sourceDoc || 'Chương trình chuẩn'}</span>
           </div>
-          {c.status !== 'published' && (
-            <div className="row">
-              <button className="btn" onClick={remove}>
-                Xóa
-              </button>
-              <button className="btn primary" onClick={publish}>
-                Công bố bản này
-              </button>
+          <span className="nx-kpi-icon" aria-hidden="true"><BookOpen size={17} /></span>
+        </div>
+
+        <div className="nx-kpi-card">
+          <div className="nx-kpi-copy">
+            <span className="nx-kpi-label">Đã có câu duyệt</span>
+            <strong className="nx-kpi-val" style={{ color: 'var(--good)' }}>{covered}/{outcomes.length}</strong>
+            <span className="nx-kpi-meta">{outcomes.length ? Math.round((covered / outcomes.length) * 100) : 0}% độ phủ</span>
+          </div>
+          <span className="nx-kpi-icon" aria-hidden="true"><CheckCircle2 size={17} /></span>
+        </div>
+
+        <div className="nx-kpi-card">
+          <div className="nx-kpi-copy">
+            <span className="nx-kpi-label">Chưa có câu hỏi</span>
+            <strong className="nx-kpi-val" style={{ color: outcomes.length - covered > 0 ? 'var(--warn)' : 'var(--good)' }}>
+              {outcomes.length - covered}
+            </strong>
+            <span className="nx-kpi-meta">Cần bổ sung ngân hàng</span>
+          </div>
+          <span className="nx-kpi-icon" aria-hidden="true"><AlertCircle size={17} /></span>
+        </div>
+      </section>
+
+      {(c.status !== 'published' || diff) && (
+        <div className="su-card">
+          <div className="row between" style={{ alignItems: 'center', gap: 12 }}>
+            <div className="small muted">
+              <b>{c.name}</b>
+              {c.publishedAt ? ` · công bố ${fmtDate(c.publishedAt)}${c.publishedBy ? ` bởi ${c.publishedBy}` : ''}` : ' · bản nháp chưa công bố'}
+            </div>
+            {c.status !== 'published' && (
+              <div className="row" style={{ gap: 8 }}>
+                <button type="button" className="btn sm" onClick={remove}>Xóa</button>
+                <button type="button" className="btn good sm" onClick={publish}>Công bố bản này</button>
+              </div>
+            )}
+          </div>
+          {diff && (
+            <div className="alert info small" style={{ marginTop: 12 }}>
+              So với bản đang dùng ({diff.against}): <b>{diff.added.length}</b> YCCĐ mới, <b>{diff.removed.length}</b> bị bỏ, <b>{diff.changed.length}</b> đổi nội dung.
             </div>
           )}
         </div>
-        <div className="cur-stats">
-          <div>
-            <b>{outcomes.length}</b>
-            <span>YCCĐ</span>
-          </div>
-          <div>
-            <b>
-              {covered}/{outcomes.length}
-            </b>
-            <span>YCCĐ đã có câu duyệt</span>
-          </div>
-          <div>
-            <b>{outcomes.length - covered}</b>
-            <span>YCCĐ chưa có câu</span>
-          </div>
-        </div>
-        {diff && (
-          <div className="alert info small" style={{ marginTop: 12 }}>
-            So với bản đang dùng ({diff.against}): <b>{diff.added.length}</b> YCCĐ mới, <b>{diff.removed.length}</b> bị bỏ, <b>{diff.changed.length}</b> đổi nội dung.
-            {diff.removed.length > 0 && <div>Bị bỏ: {diff.removed.join(', ')}. Câu hỏi đang gắn các mã này sẽ không còn hiện YCCĐ.</div>}
-            {diff.changed.length > 0 && <div>Đổi nội dung: {diff.changed.join(', ')}.</div>}
-          </div>
-        )}
-      </div>
+      )}
 
-      <div className="row between" style={{ flexWrap: 'wrap', gap: 10 }}>
-        <div className="seg" role="group" aria-label="Lớp">
-          {[10, 11, 12].map((g) => (
-            <button key={g} type="button" className={grade === g ? 'on' : ''} onClick={() => setGrade(g)}>
-              Lớp {g} <span className="muted">({gradeStats(g)})</span>
+      <div className="nx-filter-bar" role="search">
+        <label className="nx-search-wrap">
+          <Search size={14} aria-hidden="true" />
+          <input
+            type="text"
+            placeholder="Tìm mã, nội dung YCCĐ…"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            aria-label="Tìm YCCĐ"
+          />
+          {q && (
+            <button type="button" className="nx-search-clear" onClick={() => setQ('')} aria-label="Xóa tìm kiếm">
+              <X size={13} aria-hidden="true" />
             </button>
+          )}
+        </label>
+
+        <select className="nx-select" value={grade} onChange={(e) => setGrade(Number(e.target.value))} aria-label="Khối lớp">
+          {[12, 11, 10].map((g) => (
+            <option key={g} value={g}>
+              Lớp {g} ({gradeStats(g)})
+            </option>
           ))}
-        </div>
-        <div className="row" style={{ gap: 10 }}>
-          <input className="input" style={{ width: 220 }} placeholder="Tìm mã hoặc nội dung" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Tìm YCCĐ" />
-          <label className="small row" style={{ gap: 6 }}>
-            <input type="checkbox" checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)} /> Chỉ YCCĐ chưa có câu
-          </label>
-        </div>
+        </select>
+
+        <label className="small row" style={{ gap: 6, cursor: 'pointer', color: 'var(--ink-2)' }}>
+          <input type="checkbox" checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)} />
+          Chỉ YCCĐ chưa có câu
+        </label>
+
+        <span className="tiny muted tabular-nums" style={{ marginLeft: 'auto' }}>
+          {shown.length} YCCĐ
+        </span>
       </div>
 
-      {byTopic.length === 0 && <div className="card small muted">Không có YCCĐ nào khớp.</div>}
+      {byTopic.length === 0 && <div className="su-card su-empty">Không có YCCĐ nào khớp bộ lọc.</div>}
       {byTopic.map((t) => (
-        <div className="card" key={t.code}>
+        <div className="su-card" key={t.code}>
           <h2 className="cur-topic">
             {t.name} <span className="small muted">{t.code}</span>
           </h2>
@@ -230,7 +261,7 @@ function VersionDetail({ id, onChanged }: { id: number; onChanged: () => void })
                     {diff?.changed.includes(o.code) && <span className="su-chip is-warn">Đổi nội dung</span>}
                   </div>
                 </div>
-                <span className={`su-chip ${o.questions ? 'is-good' : 'is-warn'}`} title="Số câu đã duyệt trong ngân hàng gắn YCCĐ này">
+                <span className={`su-chip tabular-nums ${o.questions ? 'is-good' : 'is-warn'}`} title="Số câu đã duyệt trong ngân hàng gắn YCCĐ này">
                   {o.questions ? `${o.questions} câu` : 'Chưa có câu'}
                 </span>
               </li>

@@ -70,10 +70,27 @@ test('Giáo viên tạo lớp có mã tham gia; Học sinh dùng mã tham gia l�
   const myClass = await student('GET', '/api/student/class');
   assert.equal(myClass.status, 200);
   assert.equal(myClass.data.class.id, created.data.id);
-  assert.equal(myClass.data.class.code, created.data.code);
+  assert.equal('code' in join.data.class, false);
+  assert.equal('code' in join.data.user.class, false);
+  assert.equal('code' in myClass.data.class, false);
+  assert.equal('code' in myClass.data.allClasses[0], false);
+  assert.deepEqual(myClass.data.classmates, []);
+
+  const rotatePath = `/api/classes/${created.data.id}/join-code/rotate`;
+  const denied = await student('POST', rotatePath, {});
+  assert.equal(denied.status, 403);
+  const rotated = await teacher('POST', rotatePath, {});
+  assert.equal(rotated.status, 200);
+  assert.notEqual(rotated.data.code, created.data.code);
+  const stillEnrolled = await student('GET', '/api/student/class');
+  assert.equal(stillEnrolled.data.class.id, created.data.id);
+  const retiredCode = await student('POST', '/api/student/class/join', { code: created.data.code });
+  assert.equal(retiredCode.status, 404);
 });
 
 test('Học sinh xem danh mục đề tự luyện Toán và bắt đầu luyện đề', async () => {
+  // This learning scenario has no live assessment embargo (covered in audit-regressions).
+  app.db.run('UPDATE assignments SET close_at=?', Date.now() - 1000);
   const student = client();
   const sLogin = await student('POST', '/api/login', { username: 'hs.chau.tb', password: SAMPLE_PASSWORD });
   assert.equal(sLogin.status, 200);
@@ -168,6 +185,8 @@ test('Giáo viên gửi Lời phê & Tem khích lệ; Giao bài củng cố 5 c�
 
 
 test('Câu đánh dấu khi làm bài được đưa vào Sổ tay lỗi sai, kể cả khi làm đúng, và không ghi đè ghi chú cũ', async () => {
+  // This learning scenario has no live assessment embargo (covered in audit-regressions).
+  app.db.run('UPDATE assignments SET close_at=?', Date.now() - 1000);
   const student = client();
   assert.equal((await student('POST', '/api/login', { username: 'hs.chau.tb', password: SAMPLE_PASSWORD })).status, 200);
   const cat = await student('GET', '/api/student/practice-exams');

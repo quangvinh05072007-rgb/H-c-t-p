@@ -2,7 +2,7 @@ const error=(status,message)=>Object.assign(new Error(message),{status});
 const parseJson=v=>typeof v==='string'?JSON.parse(v):v;
 const publicJob=row=>({
   id:row.id,name:row.name,state:row.state,progress:row.progress??row.progress_json??{},error:row.error,
-  attempts:row.attempts,createdAt:row.created_at,updatedAt:row.updated_at,
+  errorCode:row.error_code??null,attempts:row.attempts,createdAt:row.created_at,updatedAt:row.updated_at,
   result:row.result??(row.result_json?parseJson(row.result_json):null),
   savedIds:row.saved_ids??(row.saved_ids_json?parseJson(row.saved_ids_json):null),
   draftQuestions:row.draft??(row.draft_json?parseJson(row.draft_json):null),
@@ -21,6 +21,7 @@ export class ImportJobs {
       draft_json TEXT,draft_updated_at INTEGER
     );CREATE INDEX IF NOT EXISTS import_job_owner ON import_jobs(school_id,owner_id,created_at);`);
     const cols = db.all('PRAGMA table_info(import_jobs)');
+    if(!cols.some(c=>c.name==='error_code'))db.raw.exec('ALTER TABLE import_jobs ADD COLUMN error_code TEXT');
     if(!cols.some(c=>c.name==='meta_json'))db.raw.exec("ALTER TABLE import_jobs ADD COLUMN meta_json TEXT NOT NULL DEFAULT '{}'");
     if(!cols.some(c=>c.name==='draft_json'))db.raw.exec("ALTER TABLE import_jobs ADD COLUMN draft_json TEXT");
     if(!cols.some(c=>c.name==='draft_updated_at'))db.raw.exec("ALTER TABLE import_jobs ADD COLUMN draft_updated_at INTEGER");
@@ -81,7 +82,7 @@ export class ImportJobs {
           const state=current();if(state?.state==='running'&&state.attempts===attempts)this.db.run('UPDATE import_jobs SET progress_json=?,updated_at=? WHERE id=?',JSON.stringify(progress),Date.now(),row.id);
         }});
         const state=current();if(state?.state==='running'&&state.attempts===attempts&&!controller.signal.aborted)this.db.run("UPDATE import_jobs SET state='completed',result_json=?,error=NULL,updated_at=? WHERE id=?",JSON.stringify(result),Date.now(),row.id);
-      }catch(e){const state=current();if(state?.state==='running'&&state.attempts===attempts)this.db.run("UPDATE import_jobs SET state='failed',error=?,updated_at=? WHERE id=?",String(e.message??e).slice(0,1500),Date.now(),row.id);}
+      }catch(e){const state=current();if(state?.state==='running'&&state.attempts===attempts)this.db.run("UPDATE import_jobs SET state='failed',error=?,updated_at=? WHERE id=?",String(e.message??e).slice(0,1500),Date.now(),row.id);if(state?.state==='running'&&state.attempts===attempts)this.db.run('UPDATE import_jobs SET error_code=? WHERE id=?',e.extra?.code??null,row.id);}
       finally{this.active=null;this.schedule();}
     };
     // Set the lease before running callbacks; cancellation always sees the owner.

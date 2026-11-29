@@ -1,7 +1,18 @@
 import { matchesSearch } from '../../../shared/search.mjs';
-import { EXAM_CATEGORIES } from '../../../shared/examCategory.mjs';
-import { useMemo, useState } from 'react';
-import { BookMarked, BookOpenCheck, ChevronRight, Clock, ListChecks, Search, Timer, Trophy } from 'lucide-react';
+import { CATEGORY_LABEL, CATEGORY_SHORT, EXAM_CATEGORIES } from '../../../shared/examCategory.mjs';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  BookOpenCheck,
+  ChevronRight,
+  Clock,
+  LayoutGrid,
+  List,
+  Search,
+  SlidersHorizontal,
+  Timer,
+  Trophy,
+  X,
+} from 'lucide-react';
 import { get, post } from '../../api';
 import { ErrorBox, fmtDateTime, fmtScore, go, Loading, Modal, scoreColor, useApp, useAsync } from '../../ui/kit';
 
@@ -28,160 +39,383 @@ type PracticeExam = {
   history: Attempt[];
 };
 type PracticeResponse = { exams: PracticeExam[]; totalCount: number; completedCount: number };
+type ViewMode = 'grid' | 'list';
+type StatusTab = 'all' | 'todo' | 'doing' | 'done';
+type SortOption = 'newest' | 'popular' | 'shortest' | 'fewest';
+type DurationFilter = 'all' | 'short' | 'medium' | 'long';
+
+const VIEW_STORAGE_KEY = 'smartexam_student_exams_view';
+const LARGE_LIBRARY_THRESHOLD = 25;
 
 const CAT_TONE: Record<string, string> = {
+  'on-tap': 'green',
+  'kiem-tra': 'teal',
   'giua-ky': 'sky',
   'cuoi-ky': 'violet',
   thpt: 'rose',
-  'khao-sat': 'amber',
-  'kiem-tra': 'teal',
-  'on-tap': 'green',
 };
 
+function readSavedView(): ViewMode | null {
+  try {
+    const v = localStorage.getItem(VIEW_STORAGE_KEY);
+    return v === 'grid' || v === 'list' ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function matchesDuration(durationMin: number, filter: DurationFilter): boolean {
+  if (filter === 'short') return durationMin <= 30;
+  if (filter === 'medium') return durationMin > 30 && durationMin <= 60;
+  if (filter === 'long') return durationMin > 60;
+  return true;
+}
+
 export function PracticeHub() {
-  const { toast } = useApp();
   const { data, error, loading, reload } = useAsync(() => get<PracticeResponse>('/api/student/practice-exams'), []);
-  const { data: dueInfo } = useAsync(
-    () => get<{ count: number; total: number }>('/api/student/review/due').catch(() => ({ count: 0, total: 0 })),
-    [],
-  );
+  const [status, setStatus] = useState<StatusTab>('all');
   const [cat, setCat] = useState<string>('all');
   const [grade, setGrade] = useState<string>('all');
-  const [status, setStatus] = useState<'all' | 'todo' | 'done'>('all');
-  const [sortBy, setSortBy] = useState<'newest' | 'popular'>('newest');
+  const [sortBy, setSortBy] = useState<SortOption>('newest');
+  const [durationFilter, setDurationFilter] = useState<DurationFilter>('all');
+  const [advOpen, setAdvOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [picked, setPicked] = useState<PracticeExam | null>(null);
-  const [mockBusy, setMockBusy] = useState(false);
+  const [savedView, setSavedView] = useState<ViewMode | null>(readSavedView);
+
+  useEffect(() => {
+    if (!advOpen) return;
+    const onPointerDown = (ev: MouseEvent) => {
+      const target = ev.target as HTMLElement | null;
+      if (!target?.closest('.nx-filter-anchor')) setAdvOpen(false);
+    };
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setAdvOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [advOpen]);
 
   const exams = data?.exams ?? [];
+  const viewMode: ViewMode = savedView ?? (exams.length >= LARGE_LIBRARY_THRESHOLD ? 'list' : 'grid');
+
+  const changeViewMode = (next: ViewMode) => {
+    setSavedView(next);
+    try {
+      localStorage.setItem(VIEW_STORAGE_KEY, next);
+    } catch {}
+  };
+
   const catCounts = useMemo(() => {
     const m: Record<string, number> = {};
     for (const e of exams) m[e.category] = (m[e.category] ?? 0) + 1;
     return m;
   }, [exams]);
 
-  const filtered = useMemo(() => {
-    const list = exams.filter((e) => {
+  const baseFiltered = useMemo(() => {
+    const q = search.trim();
+    return exams.filter((e) => {
       if (cat !== 'all' && e.category !== cat) return false;
       if (grade !== 'all' && String(e.grade ?? '') !== grade) return false;
-      if (status === 'todo' && e.completed) return false;
-      if (status === 'done' && !e.completed) return false;
-      if (search.trim() && !matchesSearch(e.title, search) && !matchesSearch(e.author || '', search)) return false;
+      if (!matchesDuration(e.durationMin, durationFilter)) return false;
+      if (q && !matchesSearch(e.title, q) && !matchesSearch(e.author || '', q)) return false;
       return true;
     });
-    return [...list].sort((a, b) =>
-      sortBy === 'popular'
-        ? (b.schoolAttemptCount ?? 0) - (a.schoolAttemptCount ?? 0) || b.id - a.id
-        : (b.createdAt ?? b.id) - (a.createdAt ?? a.id) || b.id - a.id,
-    );
-  }, [exams, cat, grade, status, search, sortBy]);
+  }, [exams, cat, grade, durationFilter, search]);
 
-  const startMock = async () => {
-    setMockBusy(true);
-    try {
-      const att = await post<any>('/api/practice/start', { mode: 'mock' });
-      go(`/thi/${att.id}`);
-    } catch (err: any) {
-      toast(err.message || 'Không thể tạo đề thi thử.');
-      setMockBusy(false);
+  const statusCounts = useMemo(() => {
+    let todo = 0;
+    let doing = 0;
+    let done = 0;
+    for (const e of baseFiltered) {
+      if (e.inProgress) doing++;
+      if (e.completed) done++;
+      if (!e.completed && !e.inProgress) todo++;
     }
+    return { all: baseFiltered.length, todo, doing, done };
+  }, [baseFiltered]);
+
+  const filtered = useMemo(() => {
+    const list = baseFiltered.filter((e) => {
+      if (status === 'todo') return !e.completed && !e.inProgress;
+      if (status === 'doing') return Boolean(e.inProgress);
+      if (status === 'done') return Boolean(e.completed);
+      return true;
+    });
+    return [...list].sort((a, b) => {
+      if (sortBy === 'popular') return (b.schoolAttemptCount ?? 0) - (a.schoolAttemptCount ?? 0) || b.id - a.id;
+      if (sortBy === 'shortest') return a.durationMin - b.durationMin || a.questionCount - b.questionCount;
+      if (sortBy === 'fewest') return a.questionCount - b.questionCount || a.durationMin - b.durationMin;
+      return (b.createdAt ?? b.id) - (a.createdAt ?? a.id) || b.id - a.id;
+    });
+  }, [baseFiltered, status, sortBy]);
+
+  const extraFilterCount =
+    (grade !== 'all' ? 1 : 0) +
+    (cat !== 'all' ? 1 : 0) +
+    (durationFilter !== 'all' ? 1 : 0) +
+    (sortBy !== 'newest' ? 1 : 0);
+  const hasAnyFilter = status !== 'all' || search.trim() !== '' || extraFilterCount > 0;
+
+  const resetAllFilters = () => {
+    setStatus('all');
+    setCat('all');
+    setGrade('all');
+    setSortBy('newest');
+    setDurationFilter('all');
+    setSearch('');
+    setAdvOpen(false);
   };
 
-  const dueCount = dueInfo?.count ?? 0;
-  const doneCount = data?.completedCount ?? 0;
+  const totalCount = data?.totalCount ?? exams.length;
 
   return (
-    <div className="su-page">
-      <header className="su-head">
-        <div>
-          <h1>Đề thi</h1>
-          <p className="su-sub">{`${data?.totalCount ?? 0} đề · đã làm ${doneCount}`}</p>
-        </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {dueCount > 0 && (
-            <button type="button" className="btn" onClick={() => go('/so-tay-loi-sai')}>
-              <BookMarked size={15} aria-hidden="true" /> {dueCount} câu cần ôn
-            </button>
-          )}
-          <button type="button" className="btn primary" disabled={mockBusy} onClick={startMock} title="Ghép ngẫu nhiên từ ngân hàng: 12 trắc nghiệm, 4 đúng/sai, 6 trả lời ngắn, 90 phút">
-            <Timer size={15} aria-hidden="true" /> {mockBusy ? 'Đang ghép đề…' : 'Thi thử THPT ngẫu nhiên'}
-          </button>
+    <div className="su-page ex-page">
+      <header className="nx-header">
+        <div className="nx-header-main">
+          <h1>Luyện đề</h1>
+          <p className="nx-header-sub">
+            <span className="mono-num">{totalCount}</span> đề thi thử, kiểm tra định kỳ và ôn tập.
+          </p>
         </div>
       </header>
+
+      {!loading && !error && (
+        <div className="nx-toolbar" role="search" aria-label="Bộ lọc đề thi">
+          <label className="nx-search-wrap">
+            <Search size={14} aria-hidden="true" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Tìm tên đề…"
+              aria-label="Tìm theo tên đề"
+            />
+            {search && (
+              <button
+                type="button"
+                className="nx-search-clear"
+                onClick={() => setSearch('')}
+                aria-label="Xóa từ khóa tìm kiếm"
+              >
+                <X size={13} aria-hidden="true" />
+              </button>
+            )}
+          </label>
+
+          <div className="nx-seg" role="group" aria-label="Trạng thái làm bài">
+            {(
+              [
+                ['all', `Tất cả (${statusCounts.all})`],
+                ['todo', `Chưa làm (${statusCounts.todo})`],
+                ...(statusCounts.doing > 0 ? [['doing', `Đang làm (${statusCounts.doing})`] as const] : []),
+                ['done', `Đã làm (${statusCounts.done})`],
+              ] as const
+            ).map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                className={status === k ? 'is-active' : ''}
+                onClick={() => setStatus(k as StatusTab)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, marginLeft: 'auto' }}>
+            <div className="ex-view-toggle" role="group" aria-label="Kiểu hiển thị">
+              <button
+                type="button"
+                className={viewMode === 'grid' ? 'on' : ''}
+                onClick={() => changeViewMode('grid')}
+                title="Lưới Bento"
+                aria-label="Lưới Bento"
+              >
+                <LayoutGrid size={14} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className={viewMode === 'list' ? 'on' : ''}
+                onClick={() => changeViewMode('list')}
+                title="Bảng dữ liệu"
+                aria-label="Bảng dữ liệu"
+              >
+                <List size={14} aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="nx-filter-anchor">
+              <button
+                type="button"
+                className={`nx-filter-btn ${extraFilterCount > 0 ? 'has-active' : ''}`}
+                aria-expanded={advOpen}
+                onClick={() => setAdvOpen((v) => !v)}
+              >
+                <SlidersHorizontal size={14} aria-hidden="true" />
+                <span>Lọc thêm</span>
+                {extraFilterCount > 0 && <span className="nx-filter-badge mono-num">{extraFilterCount}</span>}
+              </button>
+
+              {advOpen && (
+                <div className="nx-filter-popover" role="dialog" aria-label="Bộ lọc nâng cao">
+                  <div className="nx-filter-group">
+                    <label htmlFor="st-grade-sel">Khối lớp</label>
+                    <select id="st-grade-sel" className="nx-select" value={grade} onChange={(e) => setGrade(e.target.value)}>
+                      <option value="all">Mọi khối</option>
+                      <option value="12">Lớp 12</option>
+                      <option value="11">Lớp 11</option>
+                      <option value="10">Lớp 10</option>
+                    </select>
+                  </div>
+
+                  <div className="nx-filter-group">
+                    <label htmlFor="st-cat-sel">Loại đề</label>
+                    <select id="st-cat-sel" className="nx-select" value={cat} onChange={(e) => setCat(e.target.value)}>
+                      <option value="all">Mọi loại đề</option>
+                      {EXAM_CATEGORIES.map((c) => (
+                        <option key={c.code} value={c.code}>
+                          {c.label}{catCounts[c.code] ? ` (${catCounts[c.code]})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="nx-filter-group">
+                    <label htmlFor="st-dur-sel">Thời lượng</label>
+                    <select id="st-dur-sel" className="nx-select" value={durationFilter} onChange={(e) => setDurationFilter(e.target.value as DurationFilter)}>
+                      <option value="all">Mọi thời lượng</option>
+                      <option value="short">≤ 30 phút</option>
+                      <option value="medium">31–60 phút</option>
+                      <option value="long">&gt; 60 phút</option>
+                    </select>
+                  </div>
+
+                  <div className="nx-filter-group">
+                    <label htmlFor="st-sort-sel">Sắp xếp</label>
+                    <select id="st-sort-sel" className="nx-select" value={sortBy} onChange={(e) => setSortBy(e.target.value as SortOption)}>
+                      <option value="newest">Mới nhất</option>
+                      <option value="popular">Nhiều bạn làm</option>
+                      <option value="shortest">Ngắn nhất</option>
+                      <option value="fewest">Ít câu nhất</option>
+                    </select>
+                  </div>
+
+                  <div className="nx-filter-foot">
+                    <button type="button" className="btn ghost sm" onClick={resetAllFilters} disabled={!hasAnyFilter}>
+                      Đặt lại
+                    </button>
+                    <button type="button" className="btn primary sm" onClick={() => setAdvOpen(false)}>
+                      Xong
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {loading ? (
         <Loading text="Đang mở kho đề…" />
       ) : error ? (
         <ErrorBox error={error} onRetry={reload} />
-      ) : (
-        <>
-          <nav className="ex-cats" aria-label="Loại đề">
-            <button type="button" className={`ex-cat ${cat === 'all' ? 'on' : ''}`} onClick={() => setCat('all')}>
-              Tất cả <span>{exams.length}</span>
+      ) : filtered.length === 0 ? (
+        <div className="su-card su-empty">
+          <div>Không có đề phù hợp.</div>
+          {hasAnyFilter && (
+            <button type="button" className="btn sm" style={{ marginTop: 10 }} onClick={resetAllFilters}>
+              Xóa bộ lọc
             </button>
-            {EXAM_CATEGORIES.filter((c) => catCounts[c.code]).map((c) => (
-              <button key={c.code} type="button" className={`ex-cat is-${CAT_TONE[c.code]} ${cat === c.code ? 'on' : ''}`} onClick={() => setCat(c.code)}>
-                <i aria-hidden="true" /> {c.label} <span>{catCounts[c.code]}</span>
-              </button>
-            ))}
-          </nav>
-
-          <div className="su-filterbar">
-            <label style={{ position: 'relative', display: 'flex', alignItems: 'center', flex: '1 1 200px', maxWidth: 320 }}>
-              <Search size={14} aria-hidden="true" style={{ position: 'absolute', left: 10, color: 'var(--ink-3)' }} />
-              <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Tìm đề…" aria-label="Tìm theo tên đề" style={{ paddingLeft: 30, width: '100%', minHeight: 34 }} />
-            </label>
-            <span className="su-grow" />
-            <select value={status} onChange={(e) => setStatus(e.target.value as any)} aria-label="Trạng thái">
-              <option value="all">Mọi trạng thái</option>
-              <option value="todo">Chưa làm</option>
-              <option value="done">Đã làm</option>
-            </select>
-            <select value={grade} onChange={(e) => setGrade(e.target.value)} aria-label="Khối lớp">
-              <option value="all">Mọi khối</option>
-              <option value="12">Lớp 12</option>
-              <option value="11">Lớp 11</option>
-              <option value="10">Lớp 10</option>
-            </select>
-            <select value={sortBy} onChange={(e) => setSortBy(e.target.value as any)} aria-label="Sắp xếp">
-              <option value="newest">Mới nhất</option>
-              <option value="popular">Nhiều bạn làm</option>
-            </select>
-          </div>
-
-          {filtered.length === 0 ? (
-            <div className="su-card su-empty">Không có đề phù hợp.</div>
-          ) : (
-            <div className="ex-grid">
-              {filtered.map((exam) => (
-                <button key={exam.id} type="button" className={`ex-card is-${CAT_TONE[exam.category] ?? 'teal'}`} onClick={() => setPicked(exam)}>
-                  <div className="ex-card-top">
-                    <span className="ex-card-cat">{exam.categoryLabel}</span>
-                    {exam.inProgress ? (
-                      <span className="su-chip is-warn">Đang làm</span>
-                    ) : exam.bestScore !== null ? (
-                      <span className="ex-best" style={{ color: scoreColor(exam.bestScore) }}>
-                        <Trophy size={13} aria-hidden="true" /> {fmtScore(exam.bestScore)}
-                      </span>
-                    ) : (
-                      <span className="ex-new">Chưa làm</span>
-                    )}
-                  </div>
-                  <div className="ex-card-title">{exam.title}</div>
-                  <div className="ex-card-meta">
-                    <span><Clock size={13} aria-hidden="true" /> {exam.durationMin} phút</span>
-                    <span><ListChecks size={13} aria-hidden="true" /> {exam.questionCount} câu</span>
-                    {exam.grade ? <span>Lớp {exam.grade}</span> : null}
-                  </div>
-                  <div className="ex-card-foot">
-                    <span>{exam.attemptCount ? `Đã làm ${exam.attemptCount} lần` : exam.author ?? ''}</span>
-                    <ChevronRight size={16} aria-hidden="true" />
-                  </div>
-                </button>
-              ))}
-            </div>
           )}
-        </>
+        </div>
+      ) : viewMode === 'grid' ? (
+        <div className="ex-grid">
+          {filtered.map((exam) => (
+            <button key={exam.id} type="button" className="ex-card" onClick={() => setPicked(exam)}>
+              <div className="ex-card-top">
+                <span className="ex-card-cat">{CATEGORY_SHORT[exam.category] ?? exam.categoryLabel}</span>
+                {exam.inProgress ? (
+                  <span className="ex-status is-warn">Đang làm</span>
+                ) : exam.bestScore !== null ? (
+                  <span className="ex-best mono-num" style={{ color: scoreColor(exam.bestScore) }}>
+                    <Trophy size={12} aria-hidden="true" /> {fmtScore(exam.bestScore)}
+                  </span>
+                ) : (
+                  <span className="ex-new">Chưa làm</span>
+                )}
+              </div>
+              <div className="ex-card-title">{exam.title}</div>
+              <div className="ex-card-bottom">
+                <span className="ex-card-specs tabular-nums">
+                  <span>{exam.durationMin} phút</span>
+                  <span className="ex-dot" aria-hidden="true">·</span>
+                  <span>{exam.questionCount} câu</span>
+                  {exam.grade ? (
+                    <>
+                      <span className="ex-dot" aria-hidden="true">·</span>
+                      <span>Lớp {exam.grade}</span>
+                    </>
+                  ) : null}
+                </span>
+                <span className="ex-card-right">
+                  {exam.attemptCount ? <span className="ex-attempts tabular-nums">{exam.attemptCount} lần</span> : null}
+                  <ChevronRight size={14} aria-hidden="true" />
+                </span>
+              </div>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="ex-list" role="table" aria-label="Danh sách đề luyện tập">
+          <div className="ex-list-head" role="row">
+            <span role="columnheader">Đề thi</span>
+            <span role="columnheader">Quy mô</span>
+            <span role="columnheader" style={{ textAlign: 'right' }}>Trạng thái</span>
+            <span aria-hidden="true" />
+          </div>
+          {filtered.map((exam) => (
+            <button key={exam.id} type="button" role="row" className="ex-row" onClick={() => setPicked(exam)}>
+              <div className="ex-row-main" role="cell">
+                <div className="ex-row-title">{exam.title}</div>
+                <div className="ex-row-meta">
+                  <span className="ex-row-cat">{CATEGORY_LABEL[exam.category] ?? exam.categoryLabel}</span>
+                  {exam.grade ? (
+                    <>
+                      <span className="ex-dot" aria-hidden="true">·</span>
+                      <span>Lớp {exam.grade}</span>
+                    </>
+                  ) : null}
+                  {exam.attemptCount ? (
+                    <>
+                      <span className="ex-dot" aria-hidden="true">·</span>
+                      <span className="tabular-nums">{exam.attemptCount} lần làm</span>
+                    </>
+                  ) : null}
+                </div>
+              </div>
+              <div className="ex-row-spec tabular-nums" role="cell">
+                {exam.questionCount} câu · {exam.durationMin} phút
+              </div>
+              <div className="ex-row-side" role="cell">
+                {exam.inProgress ? (
+                  <span className="ex-status is-warn">Đang làm</span>
+                ) : exam.bestScore !== null ? (
+                  <span className="ex-best mono-num" style={{ color: scoreColor(exam.bestScore) }}>
+                    <Trophy size={12} aria-hidden="true" /> {fmtScore(exam.bestScore)}
+                  </span>
+                ) : (
+                  <span className="ex-new">Chưa làm</span>
+                )}
+              </div>
+              <ChevronRight size={14} className="ex-row-chevron" aria-hidden="true" />
+            </button>
+          ))}
+        </div>
       )}
 
       {picked && <ExamModeModal exam={picked} onClose={() => setPicked(null)} />}

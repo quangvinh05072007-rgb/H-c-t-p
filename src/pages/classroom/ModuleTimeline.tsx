@@ -751,11 +751,11 @@ export function ModuleTimeline({
             <div className="cls-reader-footer">
               {viewingMaterial.topic_code ? (
                 <a
-                  href={`#/tu-hoc?topic=${encodeURIComponent(viewingMaterial.topic_code)}`}
+                  href={`#/chuyen-de?chuyen-de=${encodeURIComponent(viewingMaterial.topic_code)}`}
                   className="cls-btn cls-btn-ghost"
                   onClick={() => setViewingMaterial(null)}
                 >
-                  <BookOpen size={15} /> Mở chuyên đề Tự học liên quan
+                  <BookOpen size={15} /> Mở chuyên đề liên quan
                 </a>
               ) : (
                 <span />
@@ -856,7 +856,7 @@ export function ModuleTimeline({
                 </select>
               </label>
               <label className="field">
-                <span>Gắn chuyên đề Tự học</span>
+                <span>Gắn chuyên đề</span>
                 <select className="select" value={matTopic} onChange={(e) => setMatTopic(e.target.value)}>
                   <option value="">Không gắn chuyên đề</option>
                   {meta.topics.map((t) => (
