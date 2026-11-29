@@ -420,7 +420,7 @@ export function ExamLibrary() {
           )}
           <button className="btn sm" type="button" aria-expanded={trashOpen} onClick={() => setTrashOpen(v => !v)}><Trash2 size={14} /> Thùng rác</button>
           <a className="btn primary" href={`#/ra-de${suffix}`}>
-            <Plus size={15} aria-hidden="true" /> {isAdmin ? 'Soạn đề có sẵn' : 'Tạo đề mới'}
+            <Plus size={15} aria-hidden="true" /> {isAdmin ? 'Soạn đề có sẵn' : 'Tạo đề thi'}
           </a>
         </div>
       </header>
