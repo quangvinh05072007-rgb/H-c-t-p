@@ -77,8 +77,8 @@ export function TeacherHome() {
       <section className="teacher-start-grid" aria-label="Tạo và quản lý đề">
         {[
           { href: '/thu-vien', title: 'Kho đề', description: 'Xem, sắp xếp và giao đề đã lưu.', icon: FolderOpen, tone: 'blue' },
-          { href: '/tai-de', title: 'Tải đề của tôi', description: 'Nhập Word, kiểm tra nội dung và đáp án.', icon: FileUp, tone: 'violet' },
-          { href: '/tao-de', title: 'Tạo đề từ SmartExam', description: 'Chọn câu hoặc sinh đề từ ngân hàng chung.', icon: Database, tone: 'teal' },
+          { href: '/tai-de', title: 'Tạo đề từ file Word', description: 'Tải .docx, đối chiếu câu hỏi và đáp án, lưu đề riêng.', icon: FileUp, tone: 'violet' },
+          { href: '/tao-de', title: 'Tạo đề từ ngân hàng chung', description: 'Chọn câu hỏi, lập ma trận và sinh đề từ kho SmartExam.', icon: Database, tone: 'teal' },
         ].map(({ href, title, description, icon: Icon, tone }) => (
           <a key={href} href={`#${href}`} className={`teacher-start-card is-${tone}`}>
             <span className="teacher-start-icon"><Icon size={22} aria-hidden="true" /></span>
