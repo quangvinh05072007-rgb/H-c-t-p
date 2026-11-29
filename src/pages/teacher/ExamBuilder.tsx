@@ -140,6 +140,7 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
         counts: activeBp.counts,
         levels: activeBp.levels,
         topics: activeBp.topics,
+        ...(activeBp.cells !== undefined ? { cells: activeBp.cells, strictFresh: activeBp.strictFresh === true } : {}),
       });
       setGen(r);
       setSelectedIdx(0);
@@ -205,6 +206,7 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
               levels: ex.blueprint.levels || prev.levels,
               durationMin: ex.durationMin || ex.blueprint.durationMin || 90,
               topics: Array.isArray(ex.blueprint.topics) ? ex.blueprint.topics : [],
+              ...(Array.isArray(ex.blueprint.cells) ? { cells: ex.blueprint.cells, strictFresh: !!ex.blueprint.strictFresh } : {}),
             }));
           } else {
             setBp((prev) => ({ ...prev, durationMin: ex.durationMin || 90 }));
@@ -298,10 +300,11 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
       levels: savedBp.levels || bp.levels,
       durationMin: savedBp.durationMin || 90,
       topics: Array.isArray(savedBp.topics) ? savedBp.topics : [],
+      ...(Array.isArray(savedBp.cells) ? { cells: savedBp.cells, strictFresh: !!savedBp.strictFresh } : {}),
     };
     setPreset('custom');
     setBp(next);
-    generate(next);
+    setInspectorTab('config'); setToolsOpen(true);
   };
 
   const deleteBlueprint = async (id: number) => {
@@ -806,6 +809,7 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
       {!editingExamId && <ol className="composer-word-steps no-print" aria-label="Các bước tạo đề từ ngân hàng">
         {['Lập ma trận / chọn câu', 'Đối chiếu đề A4', 'Lưu và giao đề'].map((label, i) => <li key={label} className={gen?.items?.length && i === 0 ? 'is-done' : ''} aria-current={i === (gen?.items?.length ? 1 : 0) ? 'step' : undefined}><b>{i + 1}</b>{label}</li>)}
       </ol>}
+      {gen?.warnings?.length > 0 && <details className="card no-print"><summary>{gen.warnings.length} cảnh báo khi sinh đề</summary><ul>{gen.warnings.map((w:string,i:number)=><li key={i}>{w}</li>)}</ul></details>}
       {/* Live Difficulty Balance Strip (Biết · Hiểu · Vận dụng) */}
       {gen?.items?.length > 0 && (() => {
         const items = gen.items as any[];
