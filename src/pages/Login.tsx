@@ -170,7 +170,7 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
                 {role === 'teacher' && <label className="se-auth-field">Mã mời giáo viên<input autoComplete="off" value={inviteCode} onChange={e => setInviteCode(e.target.value)} required placeholder="Mã do quản trị viên cấp" /></label>}
               </>}
               <label className="se-auth-field">Tên đăng nhập
-                <span className="se-auth-input"><UserRound size={18} aria-hidden="true" /><input autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={32} minLength={authMode === 'register' ? 3 : undefined} pattern={authMode === 'register' ? '[A-Za-z0-9._\\-]{3,32}' : undefined} value={username} onChange={e => setUsername(e.target.value)} required placeholder="Nhập tên đăng nhập" /></span>
+                <span className="se-auth-input"><UserRound size={18} aria-hidden="true" /><input autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={32} minLength={authMode === 'register' ? 3 : undefined} pattern={authMode === 'register' ? '[A-Za-z0-9._\\\\-]{3,32}' : undefined} value={username} onChange={e => setUsername(e.target.value)} required placeholder="Nhập tên đăng nhập" /></span>
               </label>
               <div className="se-auth-field">
                 <label htmlFor="se-auth-password">Mật khẩu {authMode === 'register' && <small>(ít nhất {minPasswordLength} ký tự)</small>}</label>
