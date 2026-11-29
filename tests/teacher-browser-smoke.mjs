@@ -10,7 +10,18 @@ const app = createApp({ dbFile: ':memory:', distDir: path.resolve('dist') });
 seedSample(app);
 const server = http.createServer(app.handle);
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-const base = 'http://127.0.0.1:' + server.address().port;
+// Exercise real browser Fetch Metadata through a proxy with an internal Host.
+const proxy = http.createServer((req, res) => {
+  const upstream = http.request({ hostname: '127.0.0.1', port: server.address().port,
+    method: req.method, path: req.url, headers: { ...req.headers, host: 'internal.smartexam:4700' } }, reply => {
+    res.writeHead(reply.statusCode, reply.headers);
+    reply.pipe(res);
+  });
+  upstream.on('error', () => { res.writeHead(502); res.end('Upstream unavailable'); });
+  req.pipe(upstream);
+});
+await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
+const base = 'http://127.0.0.1:' + proxy.address().port;
 let browser;
 try {
   browser = await chromium.launch({ headless: true });
@@ -134,6 +145,16 @@ try {
     await signup.getByRole('heading', { name: /Chào buổi/ }).waitFor();
     assert.equal((await signupContext.request.get(base + '/api/exams')).status(), 200);
     assert.equal((await signupContext.request.get(base + '/api/import/jobs')).status(), 403);
+    await signup.reload();
+    await signup.getByRole('heading', { name: /Chào buổi/ }).waitFor();
+    assert.equal((await signupContext.request.post(base + '/api/logout', { data: {} })).status(), 200);
+    await signup.reload();
+    await signup.getByLabel('Tên đăng nhập', { exact: true }).fill('gv.public.signup');
+    await signup.getByLabel('Mật khẩu', { exact: true }).fill('PublicTeacher123');
+    await signup.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+    await signup.getByRole('heading', { name: /Chào buổi/ }).waitFor();
+    await signup.reload();
+    await signup.getByRole('heading', { name: /Chào buổi/ }).waitFor();
   } finally {
     await signupContext.close();
   }
@@ -141,6 +162,7 @@ try {
   console.log('Teacher desktop/mobile browser smoke: PASS');
 } finally {
   await browser?.close();
+  await new Promise(resolve => proxy.close(resolve));
   await new Promise(resolve => server.close(resolve));
   await app.importJobs.close();
   app.db.close();

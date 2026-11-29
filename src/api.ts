@@ -79,7 +79,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
   return data as T;
 }
 
-export const get = <T = any>(p: string, opts?: { timeoutMs?: number }) => api<T>('GET', p, undefined, opts);
+export const get = <T = any>(p: string) => api<T>('GET', p);
 export const post = <T = any>(p: string, b?: unknown) => api<T>('POST', p, b ?? {});
 export const put = <T = any>(p: string, b?: unknown) => api<T>('PUT', p, b ?? {});
 export const patch = <T = any>(p: string, b?: unknown) => api<T>('PATCH', p, b ?? {});
@@ -110,44 +110,4 @@ export async function download(path: string, fallbackName: string) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
-}
-
-/** Tải HTML đã xác thực (như phiếu OMR A4) và mở hộp thoại in qua iframe ẩn. */
-export async function printHtmlFromApi(path: string) {
-  const headers: Record<string, string> = {};
-  const token = getSessionToken();
-  if (token) headers['authorization'] = `Bearer ${token}`;
-  const res = await fetch(path, { headers, credentials: 'include' });
-  if (!res.ok) {
-    const { data: d } = await readApiPayload(res);
-    if (res.status === 401) {
-      setSessionToken(null);
-      if (onUnauthorized) onUnauthorized();
-    }
-    throw new ApiError(res.status, apiErrorMessage(res.status, d), d);
-  }
-  const html = await res.text();
-  const frame = document.createElement('iframe');
-  frame.style.position = 'fixed';
-  frame.style.right = '0';
-  frame.style.bottom = '0';
-  frame.style.width = '0';
-  frame.style.height = '0';
-  frame.style.border = '0';
-  frame.setAttribute('aria-hidden', 'true');
-  const cleanup = () => {
-    setTimeout(() => frame.remove(), 1500);
-  };
-  frame.onload = () => {
-    try {
-      frame.contentWindow?.focus();
-      frame.contentWindow?.addEventListener('afterprint', cleanup, { once: true });
-      frame.contentWindow?.print();
-      setTimeout(cleanup, 60000);
-    } catch {
-      cleanup();
-    }
-  };
-  frame.srcdoc = html;
-  document.body.appendChild(frame);
 }

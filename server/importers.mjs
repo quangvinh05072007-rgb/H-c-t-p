@@ -1,5 +1,6 @@
-// Nhập đề từ file: Word, PDF (văn bản hoặc scan qua Gemini Multimodal / OCR cục bộ), Excel/CSV, văn bản và ảnh.
+// Nhập Word, PDF có chữ hoặc scan qua OCR cục bộ, Excel/CSV và văn bản.
 import { readDocx } from '../shared/docx.mjs';
+import { convertOfficePreview } from './metafile.mjs';
 import { parseExamText, parseAnswerFileText } from '../shared/parse.mjs';
 import { assessQuestion } from '../shared/review.mjs';
 import { readXlsx, parseCsv, rowsToQuestions } from '../shared/sheet.mjs';
@@ -21,6 +22,7 @@ function joinRow(items) {
 export async function pdfToText(buf) {
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const doc = await pdfjs.getDocument({ data: new Uint8Array(buf), isEvalSupported: false, useSystemFonts: true, disableFontFace: true, verbosity: 0 }).promise;
+  if (doc.numPages > 80) { await doc.destroy(); throw Object.assign(new Error('Mỗi file PDF tối đa 80 trang. Hãy chia nhỏ file.'), { status: 400 }); }
   const lines = [];
   const scannedPages = [];
   const pageTexts = [];
@@ -53,10 +55,10 @@ export async function pdfToText(buf) {
   }
 }
 
-/** Gắn chuyên đề/mức độ và kiểm định biểu thức toán học cho câu chưa có, giữ lại độ tin cậy để giáo viên xem. */
+/** Gắn chuyên đề/dạng bài/mức độ và kiểm định biểu thức toán học cho câu chưa có, giữ lại độ tin cậy để giáo viên xem. */
 export function tagDrafts(questions, kind = null) {
   return questions.map((q) => {
-    const c = classifyQuestion(q);
+    const c = classifyQuestion(q.ocrText ? { ...q, stem: q.ocrText } : q);
     let mathValid = true;
     let mathError = null;
     if (q.type === 'short' && q.answer !== null && q.answer !== undefined && String(q.answer).trim()) {
@@ -68,6 +70,8 @@ export function tagDrafts(questions, kind = null) {
     const tagged = {
       ...q,
       topic: q.topic ?? c.topic,
+      form: q.form ?? c.form ?? null,
+      formConfidence: q.form ? 1 : (c.formConfidence ?? 0),
       level: q.level ?? c.level,
       tagConfidence: q.topic ? 1 : c.confidence,
       topicAlternatives: c.alternatives,
@@ -94,32 +98,54 @@ export function answerEntriesFromText(text) {
 }
 
 /**
- * Nhập một file (Word, PDF có chữ, Excel, CSV, văn bản). Không dùng AI. Trả về { questions, warnings, info, images }.
+ * Nhập một file (Word, PDF có chữ, Excel, CSV, văn bản). Không gọi LLM. Trả về { questions, warnings, info, images }.
  */
 export async function importFile(name, buf, options = {}) {
+  options ??= {};
+  try {
+    return await parseImportFile(name, buf, options);
+  } catch (error) {
+    if (error.status || options.signal?.aborted) throw error;
+    throw Object.assign(new Error('Không đọc được file đề. File có thể hỏng hoặc không đúng định dạng; hãy lưu lại rồi tải lên.'), { status: 400, cause: error });
+  }
+}
+
+async function parseImportFile(name, buf, options = {}) {
   const ext = (name.match(/\.([a-z0-9]+)$/i)?.[1] ?? '').toLowerCase();
   const info = { file: name, kind: ext };
   let parsed;
 
   if (ext === 'docx') {
-    const { text, stats, images: pics } = await readDocx(buf);
+    const { text, stats, images: pics } = await readDocx(buf, { convertImage: convertOfficePreview });
     Object.assign(info, stats, { engine: 'Word OMML' });
     parsed = parseExamText(text);
     parsed.images = pics;
+    const equations = pics.filter(image => image.equation).map(image => `[[img:${image.key}]]`);
+    for (const question of parsed.questions) {
+      const content = [question.stem, ...(question.options ?? []), question.explanation].join(' ');
+      if (equations.some(marker => content.includes(marker))) question.visualMath = true;
+    }
     if (stats.importedImages) parsed.warnings.push(`Đã nhập ${stats.importedImages} hình vào câu hỏi. Kiểm tra hình nằm đúng câu.`);
     if (stats.skippedImages + stats.unreadableImages) parsed.warnings.push(`${stats.skippedImages + stats.unreadableImages} hình/biểu đồ chưa nhập được (định dạng EMF/WMF, biểu đồ hoặc hình vẽ của Word, hoặc quá lớn) — câu đó được đánh dấu [hình]; hãy chụp hình rồi bổ sung.`);
     if (stats.unknownMath?.length) parsed.warnings.push(`Công thức dùng cấu trúc chưa hỗ trợ (${stats.unknownMath.join(', ')}) — nội dung bên trong vẫn được đọc nhưng hình dạng có thể sai. Kiểm tra các câu có công thức.`);
-    if (stats.oleEquations) parsed.warnings.push(`File có ${stats.oleEquations} công thức MathType (OLE) — chưa đọc được. Trong Word, dùng MathType → Convert Equations sang Office Math rồi nhập lại.`);
+    if (stats.preservedEquations) parsed.warnings.push(`Đã giữ ${stats.preservedEquations} công thức MathType dưới dạng ảnh. Đối chiếu với file gốc; muốn sửa công thức, chuyển sang Office Math trong Word.`);
+    if (stats.oleEquations > stats.preservedEquations) parsed.warnings.push(`${stats.oleEquations - stats.preservedEquations} công thức MathType chưa đọc được. Trong Word, dùng MathType → Convert Equations sang Office Math rồi nhập lại.`);
+    if (stats.convertedMetafiles) parsed.warnings.push(`Đã chuyển ${stats.convertedMetafiles} hình/công thức WMF/EMF sang PNG.`);
   } else if (ext === 'doc') {
     throw Object.assign(new Error('File .doc (Word 97–2003) chưa hỗ trợ. Mở bằng Word và lưu thành .docx rồi nhập lại.'), { status: 400 });
   } else if (ext === 'pdf') {
     const { text, pages, scannedPages, pageTexts } = await pdfToText(buf);
     info.pages = pages;
     if (scannedPages.length || text.replace(/\s/g, '').length < 20) {
+      if (options.scanOcr) {
+        const { importScannedPdf } = await import('./scan-import.mjs');
+        const scan = await importScannedPdf(buf, options);
+        return { ...scan, questions: tagDrafts(scan.questions, 'pdf-scan') };
+      }
       const pagesLabel = scannedPages.length ? ` (trang ${scannedPages.join(', ')})` : '';
       throw Object.assign(
         new Error(`PDF là bản scan${pagesLabel}, không có lớp chữ. App không tự đọc ảnh: hãy chuyển đề sang Word (.docx) hoặc gói nhập chuẩn (.json/.zip) rồi nhập lại.`),
-        { status: 400 },
+        { status: 400, extra: { code: 'PDF_SCAN_REQUIRES_OCR' } },
       );
     }
     parsed = parseExamText(text);

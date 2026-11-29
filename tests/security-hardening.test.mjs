@@ -245,3 +245,36 @@ test('Package ZIP import rejects archives exceeding file-count safety cap', asyn
   assert.equal(r.status, 400);
   assert.match(r.data.error, /quá nhiều tệp/);
 });
+
+test('Browser same-origin registration and login work when a reverse proxy rewrites Host', async () => {
+  clock += 11 * 60 * 1000;
+  const c = makeClient(base);
+  const proxyHeaders = {
+    origin: 'https://smartexam.example',
+    'sec-fetch-site': 'same-origin',
+    'sec-fetch-mode': 'cors',
+    'sec-fetch-dest': 'empty',
+  };
+  // The public browser origin differs from the internal backend Host.
+  const signup = await c.post('/api/register', {
+    role: 'teacher', displayName: 'GV Sau Proxy', username: 'gv.proxy', password: 'StrongPassword123',
+  }, proxyHeaders);
+  assert.equal(signup.status, 200, JSON.stringify(signup.data));
+  const login = await c.post('/api/login', { username: 'gv.proxy', password: 'StrongPassword123' }, proxyHeaders);
+  assert.equal(login.status, 200, JSON.stringify(login.data));
+  assert.equal((await c.get('/api/me')).data.user.username, 'gv.proxy');
+  const duplicate = await c.post('/api/register', {
+    role: 'teacher', displayName: 'GV Trùng', username: 'gv.proxy', password: 'StrongPassword123',
+  }, proxyHeaders);
+  assert.equal(duplicate.status, 409, 'Duplicate username must reach registration validation, not a false CSRF 403');
+  for (const site of ['cross-site', 'same-site', 'none', '']) {
+    const denied = await c.post('/api/login', { username: 'gv.proxy', password: 'StrongPassword123' }, {
+      ...proxyHeaders, 'sec-fetch-site': site, 'x-forwarded-host': 'smartexam.example',
+    });
+    assert.equal(denied.status, 403, site);
+  }
+  assert.equal((await c.post('/api/login', {}, { ...proxyHeaders, origin: 'null' })).status, 403);
+  assert.equal((await c.post('/api/login', {}, { ...proxyHeaders, origin: 'not-a-url' })).status, 403);
+  assert.equal((await c.post('/api/login', {}, { origin: base, 'sec-fetch-site': 'cross-site' })).status, 403);
+  assert.equal((await c.post('/api/login', {}, { 'sec-fetch-site': 'cross-site' })).status, 403);
+});

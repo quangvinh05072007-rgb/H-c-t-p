@@ -1,10 +1,10 @@
 // Chạy máy chủ: node server/index.mjs (phục vụ API + giao diện đã build trong dist/).
 import http from 'node:http';
-import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app.mjs';
+import { lanAddresses } from './network.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -13,13 +13,6 @@ export function loadConfig() {
   const base = read('config.json');
   const local = read('config.local.json');
   return { ...base, ...local };
-}
-
-function lanAddresses() {
-  return Object.values(os.networkInterfaces())
-    .flat()
-    .filter((a) => a && a.family === 'IPv4' && !a.internal)
-    .map((a) => a.address);
 }
 
 export function startServer({ port, viteMiddleware, dataDir: dataDirOverride } = {}) {
@@ -35,7 +28,7 @@ export function startServer({ port, viteMiddleware, dataDir: dataDirOverride } =
     if (viteMiddleware && !req.url.startsWith('/api/')) return viteMiddleware(req, res);
     app.handle(req, res);
   });
-  const p = port ?? Number(process.env.PORT || config.port || 3000);
+  const p = port ?? Number(process.env.PORT ?? config.port ?? 3000);
   server.on('error', (e) => {
     if (e.code === 'EADDRINUSE') console.error(`Cổng ${p} đang bận — có thể SmartExam đã chạy rồi. Mở http://localhost:${p}, hoặc đặt "port" khác trong config.local.json.`);
     else console.error(e);

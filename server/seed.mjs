@@ -8,6 +8,7 @@ import { hashPassword } from './security.mjs';
 import { SAMPLE_QUESTIONS } from './seedQuestions.mjs';
 import { generateExam, makeVariant } from '../shared/generate.mjs';
 import { makeRng } from '../shared/rng.mjs';
+import { classifyForm } from '../shared/classify.mjs';
 
 export const SAMPLE_PASSWORD = 'demo1234';
 const DAY = 86400000;
@@ -50,23 +51,35 @@ export function seedSample(app) {
   const { db, internals } = app;
   const t0 = app.now();
   const ids = db.tx(() => {
-    const school = Number(db.run('INSERT INTO schools (name, sample) VALUES (?, 1)', 'Trường THPT Mẫu SmartExam (dữ liệu mẫu)').lastInsertRowid);
+    const school = Number(db.run('INSERT INTO schools (name, sample) VALUES (?, 1)', 'SmartExam AI (dữ liệu mẫu)').lastInsertRowid);
     const pw = hashPassword(SAMPLE_PASSWORD);
     const addUser = (role, username, name, classId = null) =>
       Number(db.run('INSERT INTO users (school_id, role, username, display_name, pass_hash, class_id, created_at) VALUES (?,?,?,?,?,?,?)', school, role, username, name, pw, classId, t0 - 60 * DAY).lastInsertRowid);
-    const admin = addUser('admin', 'quanly', 'Cô Hiệu phó (mẫu)');
+    const adminPw = hashPassword(process.env.ADMIN_PASSWORD || SAMPLE_PASSWORD);
+    const adminId = Number(
+      db.run('INSERT INTO users (school_id, role, username, display_name, pass_hash, class_id, created_at) VALUES (?,?,?,?,?,?,?)', school, 'admin', 'admin', 'Quản trị nội dung', adminPw, null, t0 - 65 * DAY).lastInsertRowid,
+    );
     const teachers = { 'gv.lan': addUser('teacher', 'gv.lan', 'Cô Nguyễn Thị Lan'), 'gv.minh': addUser('teacher', 'gv.minh', 'Thầy Trần Văn Minh') };
     const classes = {};
     for (const c of CLASSES) {
       const code = `${c.name}-2026`;
       const cid = Number(db.run('INSERT INTO classes (school_id, name, grade, teacher_id, code) VALUES (?,?,?,?,?)', school, c.name, c.grade, teachers[c.teacher], code).lastInsertRowid);
-      classes[c.name] = { id: cid, code, students: c.students.map((n) => ({ id: addUser('student', `hs.${slug(n)}`, n, cid), name: n })) };
+      classes[c.name] = {
+        id: cid,
+        code,
+        students: c.students.map((n) => {
+          const sid = addUser('student', `hs.${slug(n)}`, n, cid);
+          db.run('INSERT OR IGNORE INTO class_members (class_id, student_id, joined_at) VALUES (?,?,?)', cid, sid, t0 - 55 * DAY);
+          return { id: sid, name: n };
+        }),
+      };
     }
-    const qids = SAMPLE_QUESTIONS.map((q) =>
-      Number(
+    const qids = SAMPLE_QUESTIONS.map((q) => {
+      const form = q.form ?? classifyForm([q.stem, ...(q.options ?? [])].join(' '), q.topic)?.form ?? null;
+      return Number(
         db.run(
-          `INSERT INTO questions (school_id, type, stem, options_json, answer_json, explanation, topic, level, source, status, distractors_json, origin, created_by, approved_by, created_at, updated_at, sample, tag_confidence)
-           VALUES (?,?,?,?,?,?,?,?, 'teacher', 'approved', ?, 'Ngân hàng mẫu SmartExam', ?, ?, ?, ?, 1, 1)`,
+          `INSERT INTO questions (school_id, type, stem, options_json, answer_json, explanation, topic, form, level, source, status, distractors_json, origin, created_by, approved_by, created_at, updated_at, sample, tag_confidence)
+           VALUES (?,?,?,?,?,?,?,?,?, 'teacher', 'approved', ?, 'Ngân hàng chuẩn SmartExam', ?, ?, ?, ?, 1, 1)`,
           school,
           q.type,
           q.stem,
@@ -74,31 +87,31 @@ export function seedSample(app) {
           JSON.stringify(q.answer),
           q.explanation,
           q.topic,
+          form,
           q.level,
           JSON.stringify(q.distractors ?? {}),
-          teachers['gv.lan'],
-          teachers['gv.lan'],
+          adminId,
+          adminId,
           t0 - 45 * DAY,
           t0 - 45 * DAY,
         ).lastInsertRowid,
-      ),
-    );
-    // Trường thứ hai (trống) để kiểm tra tách dữ liệu giữa các trường.
-    const other = Number(db.run('INSERT INTO schools (name, sample) VALUES (?, 1)', 'Trường THPT Khác (dữ liệu mẫu)').lastInsertRowid);
-    db.run('INSERT INTO users (school_id, role, username, display_name, pass_hash, created_at) VALUES (?,?,?,?,?,?)', other, 'teacher', 'gv.khac', 'Thầy Trường Khác', pw, t0);
-    return { school, admin, teachers, classes, qids };
+      );
+    });
+    return { school, adminId, teachers, classes, qids };
   });
 
   // ---- lịch sử mô phỏng ----
-  const pool = db.all('SELECT id, type, topic, level, status FROM questions WHERE school_id = ?', ids.school);
-  const qmap = Object.fromEntries(db.all('SELECT * FROM questions WHERE school_id = ?', ids.school).map((r) => [r.id, { id: r.id, type: r.type, stem: r.stem, options: r.options, answer: r.answer, explanation: r.explanation, topic: r.topic, level: r.level, source: r.source, status: r.status, distractors: r.distractors }]));
-  const makeExam = (title, blueprint, by, at, dept = 'Toán') => {
+  const pool = db.all('SELECT id, type, topic, form, level, status FROM questions WHERE school_id = ?', ids.school);
+  const qmap = Object.fromEntries(db.all('SELECT * FROM questions WHERE school_id = ?', ids.school).map((r) => [r.id, { id: r.id, type: r.type, stem: r.stem, options: r.options, answer: r.answer, explanation: r.explanation, topic: r.topic, form: r.form ?? null, level: r.level, source: r.source, status: r.status, distractors: r.distractors }]));
+  const makeExam = (title, blueprint, by, at, dept = 'Toán', opts = {}) => {
     const g = generateExam(pool, { ...blueprint, seed: title });
-    const items = g.items.map(({ qid, type, topic, level }) => ({ qid, type, topic, level }));
+    const items = g.items.map(({ qid, type, topic, form, level }) => ({ qid, type, topic, form: form ?? null, level }));
     const snap = Object.fromEntries(items.map((x) => [x.qid, qmap[x.qid]]));
     const variants = [0, 1, 2, 3].map((i) => ({ code: String(101 + i), seed: `${title}-${i}` }));
+    const vis = opts.visibility ?? 'school';
+    const official = opts.official === false ? 0 : 1;
     return Number(
-      db.run('INSERT INTO exams (school_id, title, blueprint_json, items_json, duration_min, variants_json, snapshot_json, created_by, created_at, dept, official) VALUES (?,?,?,?,?,?,?,?,?,?,1)', ids.school, title, JSON.stringify(blueprint), JSON.stringify(items), blueprint.durationMin ?? 90, JSON.stringify(variants), JSON.stringify(snap), by, at, dept).lastInsertRowid,
+      db.run('INSERT INTO exams (school_id, title, blueprint_json, items_json, duration_min, variants_json, snapshot_json, created_by, created_at, visibility, dept, official) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)', ids.school, title, JSON.stringify(blueprint), JSON.stringify(items), blueprint.durationMin ?? 90, JSON.stringify(variants), JSON.stringify(snap), by, at, vis, dept, official).lastInsertRowid,
     );
   };
   const assign = (examId, classId, title, mode, openAt, closeAt, duration, by, moduleId = null) =>
@@ -238,25 +251,31 @@ export function seedSample(app) {
     t0 - DAY,
   );
 
-  const ex1 = makeExam('Kiểm tra giữa kì I (mô phỏng)', { counts: { mcq: 12, tf: 4, short: 6 }, levels: { 1: 40, 2: 30, 3: 30 }, topics: [], durationMin: 90 }, lan, t0 - 22 * DAY);
+  const adminId = ids.adminId;
+  // Đề thi có sẵn của hệ thống (do Quản trị nội dung biên soạn)
+  const ex1 = makeExam('Kiểm tra giữa kì I (mô phỏng)', { counts: { mcq: 12, tf: 4, short: 6 }, levels: { 1: 40, 2: 30, 3: 30 }, topics: [], durationMin: 90 }, adminId, t0 - 22 * DAY);
   const a1 = assign(ex1, ids.classes['12A1'].id, 'Kiểm tra giữa kì I (mô phỏng)', 'exam', t0 - 20 * DAY, t0 - 19 * DAY, 90, lan, m12a1_1);
   const a2 = assign(ex1, ids.classes['12A2'].id, 'Kiểm tra giữa kì I (mô phỏng)', 'exam', t0 - 20 * DAY, t0 - 19 * DAY, 90, minh, m12a2_1);
   simulate(a1, ex1, ids.classes['12A1'].students, t0 - 20 * DAY, profile12A1);
   simulate(a2, ex1, ids.classes['12A2'].students, t0 - 20 * DAY, profile12A2);
-  const ex2 = makeExam('Kiểm tra 15 phút: Xác suất, Nguyên hàm (mô phỏng)', { counts: { mcq: 4, tf: 1, short: 2 }, levels: { 1: 40, 2: 40, 3: 20 }, topics: ['T12.XSDK', 'T12.NGUYENHAM'], durationMin: 15 }, lan, t0 - 8 * DAY);
+
+  // Đề riêng giáo viên tự ghép cho lớp
+  const ex2 = makeExam('Kiểm tra 15 phút: Xác suất, Nguyên hàm (mô phỏng)', { counts: { mcq: 4, tf: 1, short: 2 }, levels: { 1: 40, 2: 40, 3: 20 }, topics: ['T12.XSDK', 'T12.NGUYENHAM'], durationMin: 15 }, lan, t0 - 8 * DAY, 'Toán', { visibility: 'private', official: false });
   const a3 = assign(ex2, ids.classes['12A1'].id, 'Kiểm tra 15 phút (mô phỏng)', 'exam', t0 - 7 * DAY, t0 - 6 * DAY, 15, lan, m12a1_2);
   simulate(a3, ex2, ids.classes['12A1'].students, t0 - 7 * DAY, profile12A1);
 
-  // Bài đang mở (thật, chưa ai làm) để chạy thử luồng thi.
-  const ex3 = makeExam('Đề Khảo Sát Năng Lực Toán 12 – Cấu Trúc Đề Mới 2026', { counts: { mcq: 12, tf: 4, short: 6 }, levels: { 1: 40, 2: 30, 3: 30 }, topics: [], durationMin: 90 }, lan, t0 - DAY, 'Toán');
+  // Đề chính thức hệ thống đang mở giao lớp
+  const ex3 = makeExam('Đề Khảo Sát Năng Lực Toán 12 – Cấu Trúc Đề Mới 2026', { counts: { mcq: 12, tf: 4, short: 6 }, levels: { 1: 40, 2: 30, 3: 30 }, topics: [], durationMin: 90 }, adminId, t0 - DAY, 'Toán');
   assign(ex3, ids.classes['12A1'].id, 'Đề Khảo Sát Năng Lực Toán 12 – Cấu Trúc Đề Mới 2026', 'exam', t0 - 3600000, t0 + 14 * DAY, 90, lan, m12a1_2);
   assign(ex3, ids.classes['12A2'].id, 'Đề Khảo Sát Năng Lực Toán 12 – Cấu Trúc Đề Mới 2026', 'exam', t0 - 3600000, t0 + 14 * DAY, 90, minh, m12a2_1);
-  const ex4 = makeExam('Bài Tập Về Nhà Tuần 3: Ôn Tập Khảo Sát Hàm Số & Oxyz', { counts: { mcq: 5, tf: 1, short: 2 }, levels: { 1: 50, 2: 30, 3: 20 }, topics: ['T11.MULOG', 'T11.DAOHAM'], durationMin: 30 }, minh, t0 - DAY, 'Toán');
+
+  // Đề riêng thầy Minh tự ghép cho 11B1
+  const ex4 = makeExam('Bài Tập Về Nhà Tuần 3: Ôn Tập Khảo Sát Hàm Số & Oxyz', { counts: { mcq: 5, tf: 1, short: 2 }, levels: { 1: 50, 2: 30, 3: 20 }, topics: ['T11.MULOG', 'T11.DAOHAM'], durationMin: 30 }, minh, t0 - DAY, 'Toán', { visibility: 'private', official: false });
   assign(ex4, ids.classes['11B1'].id, 'Bài Tập Về Nhà Tuần 3: Ôn Tập Khảo Sát Hàm Số & Oxyz', 'homework', t0 - 3600000, t0 + 7 * DAY, 30, minh, m11b1_1);
 
-  // Đề tự luyện Toán cho học sinh (dữ liệu mẫu)
-  makeExam('Đề luyện tổng hợp Toán – Đề 1 (mô phỏng)', { counts: { mcq: 6, tf: 2, short: 2 }, levels: { 1: 40, 2: 40, 3: 20 }, topics: [], durationMin: 30 }, minh, t0 - 2 * DAY);
-  makeExam('Đề luyện tổng hợp Toán – Đề 2 (mô phỏng)', { counts: { mcq: 6, tf: 2, short: 2 }, levels: { 1: 30, 2: 40, 3: 30 }, topics: [], durationMin: 30 }, lan, t0 - 3 * DAY);
+  // Đề thi có sẵn cho học sinh tự luyện & giáo viên tham khảo
+  makeExam('Đề luyện tổng hợp Toán – Đề 1 (mô phỏng)', { counts: { mcq: 6, tf: 2, short: 2 }, levels: { 1: 40, 2: 40, 3: 20 }, topics: [], durationMin: 30 }, adminId, t0 - 2 * DAY);
+  makeExam('Đề luyện tổng hợp Toán – Đề 2 (mô phỏng)', { counts: { mcq: 6, tf: 2, short: 2 }, levels: { 1: 30, 2: 40, 3: 30 }, topics: [], durationMin: 30 }, adminId, t0 - 3 * DAY);
   // Lịch sử mô phỏng không tính vào chuỗi ngày học của hôm nay.
   db.run("UPDATE users SET streak = 0, last_active_day = NULL WHERE role = 'student'");
   db.run('INSERT INTO audit_log (school_id, user_id, action, detail, at) VALUES (?,?,?,?,?)', ids.school, null, 'seed', 'Tạo trường mẫu và lịch sử mô phỏng', t0);

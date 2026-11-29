@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
-  BookmarkPlus,
   CheckCircle2,
   Lock,
   MessageSquareWarning,
@@ -20,6 +19,7 @@ import {
   topicName,
   useApp,
   useAsync,
+  useRoute,
 } from '../../ui/kit';
 import { Item, QuestionView } from '../../ui/Question';
 import { ImageZoomModal } from '../../ui/ImageZoomModal';
@@ -71,8 +71,11 @@ const STATUS_META: Record<QuestionStatus, { label: string; badgeClass: string }>
   blank: { label: 'Bỏ trống', badgeClass: '' },
 };
 
-export function AnswerReviewRoom({ attemptId }: { attemptId: number }) {
+export function AnswerReviewRoom({ attemptId, onBack }: { attemptId: number; onBack?: () => void }) {
   const { toast, meta } = useApp();
+  const { query } = useRoute();
+  const requestedQid = Number(query.get('cau') || 0);
+  const handleBack = () => (onBack ? onBack() : go(`/ket-qua/${attemptId}`));
   const { data, error, loading, reload } = useAsync(
     () => get<any>(`/api/attempts/${attemptId}/result`),
     [attemptId],
@@ -82,11 +85,6 @@ export function AnswerReviewRoom({ attemptId }: { attemptId: number }) {
   const [filter, setFilter] = useState<FilterMode>('all');
   const [paletteOpen, setPaletteOpen] = useState(true);
   const [zoomImageUrl, setZoomImageUrl] = useState<string | null>(null);
-
-  const [editingNoteQid, setEditingNoteQid] = useState<number | null>(null);
-  const [draftNote, setDraftNote] = useState('');
-  const [savedNotes, setSavedNotes] = useState<Record<number, string>>({});
-  const [savingNote, setSavingNote] = useState(false);
 
   const [appealQid, setAppealQid] = useState<number | null>(null);
   const [appealReason, setAppealReason] = useState('');
@@ -131,7 +129,6 @@ export function AnswerReviewRoom({ attemptId }: { attemptId: number }) {
 
   const goTo = useCallback((idx: number) => {
     setCurIdx(idx);
-    setEditingNoteQid(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
@@ -143,21 +140,30 @@ export function AnswerReviewRoom({ attemptId }: { attemptId: number }) {
       .map((x) => x.idx);
     if (matching.length > 0 && !matching.includes(curIdx)) {
       setCurIdx(matching[0]);
-      setEditingNoteQid(null);
     }
   };
 
-  // Lần đầu mở: ưu tiên xem câu chưa đúng
+  // Lần đầu mở: ưu tiên câu được chỉ định qua ?cau=QID (từ Bản đồ câu trả lời), sau đó mới ưu tiên câu chưa đúng
   const [autoFocused, setAutoFocused] = useState(false);
   useEffect(() => {
-    if (autoFocused || !items.length || !r) return;
+    if (!items.length || !r) return;
+    if (requestedQid > 0) {
+      const targetIdx = items.findIndex((it) => it.qid === requestedQid);
+      if (targetIdx >= 0) {
+        setFilter('all');
+        setCurIdx(targetIdx);
+        setAutoFocused(true);
+        return;
+      }
+    }
+    if (autoFocused) return;
     setAutoFocused(true);
     if (counts.notRight > 0 && counts.notRight < items.length) {
       setFilter('wrong');
       const first = items.findIndex((it) => getQuestionStatus(byQ[it.qid]) !== 'right');
       if (first >= 0) setCurIdx(first);
     }
-  }, [autoFocused, items, r, counts.notRight, byQ]);
+  }, [autoFocused, items, r, counts.notRight, byQ, requestedQid]);
 
   const posInFiltered = filteredIndices.indexOf(curIdx);
   const activeItem =
@@ -220,7 +226,7 @@ export function AnswerReviewRoom({ attemptId }: { attemptId: number }) {
       <div className="exam-zen-mode">
         <header className="exam-top-bar">
           <div className="exam-top-left">
-            <button type="button" className="exam-exit-btn" onClick={() => go(`/ket-qua/${attemptId}`)}>
+            <button type="button" className="exam-exit-btn" onClick={handleBack}>
               <ArrowLeft size={15} />
               <span>Quay lại kết quả</span>
             </button>
@@ -255,8 +261,8 @@ export function AnswerReviewRoom({ attemptId }: { attemptId: number }) {
               <button type="button" className="btn primary" onClick={reload}>
                 Kiểm tra lại
               </button>
-              <button type="button" className="btn" onClick={() => go(`/ket-qua/${attemptId}`)}>
-                Về trang kết quả
+              <button type="button" className="btn" onClick={handleBack}>
+                Về tổng kết bài làm
               </button>
             </div>
           </div>
@@ -264,24 +270,6 @@ export function AnswerReviewRoom({ attemptId }: { attemptId: number }) {
       </div>
     );
   }
-
-  const handleSaveNote = async (qid: number) => {
-    setSavingNote(true);
-    try {
-      await post('/api/student/mistakes/note', {
-        qid,
-        note: draftNote,
-        tag: 'important',
-      });
-      setSavedNotes((prev) => ({ ...prev, [qid]: draftNote.trim() }));
-      setEditingNoteQid(null);
-      toast('Đã lưu ghi chú lỗi sai vào Sổ tay cá nhân!');
-    } catch (e: any) {
-      toast(e.message || 'Không thể lưu ghi chú.');
-    } finally {
-      setSavingNote(false);
-    }
-  };
 
   const handleSubmitAppeal = async () => {
     if (!appealQid) return;
@@ -308,7 +296,6 @@ export function AnswerReviewRoom({ attemptId }: { attemptId: number }) {
   const activeEntry = activeItem ? byQ[activeItem.qid] : null;
   const activeStatus = activeItem ? getQuestionStatus(activeEntry) : 'blank';
   const activeResponse = activeItem ? data.responses?.[activeItem.qid] : undefined;
-  const activeNote = activeItem ? savedNotes[activeItem.qid] : undefined;
   const activeIdxInFiltered = activeItem ? filteredIndices.indexOf(items.indexOf(activeItem)) : -1;
 
   return (
@@ -319,11 +306,11 @@ export function AnswerReviewRoom({ attemptId }: { attemptId: number }) {
           <button
             type="button"
             className="exam-exit-btn"
-            onClick={() => go(`/ket-qua/${attemptId}`)}
-            title="Quay lại trang tổng kết điểm"
+            onClick={handleBack}
+            title="Quay lại tổng kết điểm"
           >
             <ArrowLeft size={15} />
-            <span>Quay lại kết quả</span>
+            <span>Quay lại tổng kết</span>
           </button>
 
           <div className="exam-info-block">
@@ -502,87 +489,20 @@ export function AnswerReviewRoom({ attemptId }: { attemptId: number }) {
                 />
               </div>
 
-              {/* Ghi chú Sổ tay lỗi sai & Khiếu nại */}
-              {activeNote && editingNoteQid !== activeItem.qid && (
-                <div
-                  style={{
-                    padding: '10px 14px',
-                    borderRadius: 8,
-                    background: '#fffbeb',
-                    border: '1px solid #fde68a',
-                    fontSize: 13,
-                    color: '#92400e',
-                  }}
-                >
-                  <strong>Note đã lưu vào Sổ tay: </strong>“{activeNote}”
-                </div>
-              )}
-
-              {editingNoteQid === activeItem.qid ? (
-                <div
-                  style={{
-                    padding: '12px 14px',
-                    borderRadius: 8,
-                    background: 'var(--surface-subtle)',
-                    border: '1px solid var(--line)',
-                  }}
-                >
-                  <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--ink)', marginBottom: 6 }}>
-                    Viết ghi chú rút kinh nghiệm cho Câu {activeItem.no}:
-                  </div>
-                  <textarea
-                    className="input"
-                    rows={2}
-                    placeholder="Ví dụ: Nhớ kiểm tra điều kiện xác định hoặc đổi đúng đơn vị..."
-                    value={draftNote}
-                    onChange={(e) => setDraftNote(e.target.value)}
-                    style={{ width: '100%', fontSize: 13, marginBottom: 8 }}
-                  />
-                  <div className="row end" style={{ gap: 8 }}>
-                    <button
-                      type="button"
-                      className="btn sm"
-                      onClick={() => setEditingNoteQid(null)}
-                      disabled={savingNote}
-                    >
-                      Hủy
-                    </button>
-                    <button
-                      type="button"
-                      className="btn sm primary"
-                      onClick={() => handleSaveNote(activeItem.qid)}
-                      disabled={savingNote}
-                    >
-                      {savingNote ? 'Đang lưu…' : 'Lưu vào Sổ tay lỗi sai'}
-                    </button>
-                  </div>
-                </div>
-              ) : (
+              {/* Khiếu nại câu hỏi (chỉ hiện khi giáo viên & hệ thống cho phép) */}
+              {data.kind !== 'practice' && data.canAppeal !== false && (
                 <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
                   <button
                     type="button"
-                    className="btn sm"
+                    className="btn ghost sm"
                     onClick={() => {
-                      setEditingNoteQid(activeItem.qid);
-                      setDraftNote(activeNote || '');
+                      setAppealQid(activeItem.qid);
+                      setAppealReason('');
                     }}
                   >
-                    <BookmarkPlus size={14} />
-                    <span>{activeNote ? 'Sửa ghi chú' : 'Ghi chú vào Sổ tay'}</span>
+                    <MessageSquareWarning size={14} aria-hidden="true" />
+                    <span>Khiếu nại câu này</span>
                   </button>
-                  {data.kind !== 'practice' && (
-                    <button
-                      type="button"
-                      className="btn ghost sm"
-                      onClick={() => {
-                        setAppealQid(activeItem.qid);
-                        setAppealReason('');
-                      }}
-                    >
-                      <MessageSquareWarning size={14} />
-                      <span>Khiếu nại câu này</span>
-                    </button>
-                  )}
                 </div>
               )}
 
@@ -615,9 +535,9 @@ export function AnswerReviewRoom({ attemptId }: { attemptId: number }) {
                   <button
                     type="button"
                     className="btn good"
-                    onClick={() => go(`/ket-qua/${attemptId}`)}
+                    onClick={handleBack}
                   >
-                    Về trang kết quả
+                    Về tổng kết bài làm
                   </button>
                 )}
               </div>
@@ -695,12 +615,11 @@ export function AnswerReviewRoom({ attemptId }: { attemptId: number }) {
                       {partItems.map(({ x, i }) => {
                         const st = getQuestionStatus(byQ[x.qid]);
                         const isCur = activeItem?.qid === x.qid;
-                        const hasNote = Boolean(savedNotes[x.qid]);
                         return (
                           <button
                             key={x.qid}
                             type="button"
-                            className={`palette-num-btn ${st} ${isCur ? 'cur' : ''} ${hasNote ? 'has-note' : ''}`}
+                            className={`palette-num-btn ${st} ${isCur ? 'cur' : ''}`}
                             onClick={() => {
                               if (filter !== 'all' && !filteredIndices.includes(i)) {
                                 setFilter('all');
@@ -746,17 +665,10 @@ export function AnswerReviewRoom({ attemptId }: { attemptId: number }) {
             <button
               type="button"
               className="btn primary palette-submit-btn"
-              onClick={() => go(`/ket-qua/${attemptId}`)}
+              onClick={handleBack}
             >
-              Về tổng kết kết quả
+              Về tổng kết bài làm
             </button>
-            <a
-              className="btn sm"
-              href="#/so-tay-loi-sai"
-              style={{ width: '100%', justifyContent: 'center' }}
-            >
-              Mở Sổ tay lỗi sai →
-            </a>
           </aside>
         )}
       </div>

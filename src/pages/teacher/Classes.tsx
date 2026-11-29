@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { get, post } from '../../api';
 import { go, useApp, useAsync } from '../../ui/kit';
 import { ClassDirectoryGrid } from '../classroom/ClassDirectoryGrid';
@@ -13,15 +12,10 @@ type ClassesResponse = {
 
 export function Classes() {
   const { user, toast } = useApp();
-  const [scope, setScope] = useState<'mine' | 'all'>(user.role === 'admin' ? 'all' : 'mine');
-
-  const queryParams = new URLSearchParams();
-  if (scope === 'all') queryParams.set('scope', 'all');
-  queryParams.set('limit', '100');
 
   const { data, error, loading, reload } = useAsync(
-    () => get<ClassesResponse>(`/api/classes?${queryParams.toString()}`),
-    [scope],
+    () => get<ClassesResponse>('/api/classes?limit=100'),
+    [],
   );
 
   const classes = data?.classes ?? [];
@@ -37,17 +31,13 @@ export function Classes() {
 
   return (
     <ClassDirectoryGrid
-      role={user.role}
+      role="teacher"
       classes={classes}
       loading={loading && !data}
       error={error}
       onRetry={reload}
       onOpenClass={(cls) => go(`/lop/${cls.id}`)}
       onCreateClass={handleCreateClass}
-      adminScope={scope}
-      onAdminScopeChange={setScope}
-      totalAllCount={data?.totalAllCount ?? classes.length}
-      myCount={data?.myCount ?? 0}
     />
   );
 }
