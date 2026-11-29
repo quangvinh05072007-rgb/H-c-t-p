@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDown,
+  ArrowRight,
   ArrowUp,
   BookOpen,
   CheckCircle2,
@@ -675,22 +676,28 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
           {source === 'word' && <button className="btn ghost sm" type="button" onClick={() => {
             if (window.confirm('Quay lại chọn cách tạo đề? Bản đang đối chiếu sẽ bị đóng.')) setSource(null);
           }}>Đổi cách tạo</button>}
-          <h1>{source === 'word' ? 'Tải đề Word' : 'Soạn đề'}</h1>
+          <h1>{source === 'word' ? 'Tạo đề từ file Word' : 'Tạo đề thi'}</h1>
+          <p className="nx-header-sub">{source === 'word' ? 'Nhập tài liệu của bạn, kiểm tra nội dung rồi lưu và giao đề.' : 'Chọn nguồn câu hỏi phù hợp. Cả hai cách đều hỗ trợ xem A4, lưu kho và giao lớp.'}</p>
         </div>
       </header>
       {source === null && draft.recovered && <div className="row wrap card"><span>Có bản nháp xưởng A4.</span><button className="btn sm" onClick={restoreDraft}>Khôi phục</button><button className="btn sm ghost" onClick={() => void draft.clear()}>Bỏ bản nháp</button></div>}
       {source === 'word' ? <WordExamComposer classId={defaultClassId} /> : (
         <div className="composer-source-grid">
-          <button type="button" className="card composer-source" onClick={() => setSource('bank')}>
-            <Database size={23} aria-hidden="true" />
-            <strong>Tạo từ ngân hàng chung</strong>
-            <span>Chọn câu hỏi hoặc sinh đề theo ma trận.</span>
+          <button type="button" className="card composer-source is-word" onClick={() => setSource('word')}>
+            <span className="composer-source-icon"><FilePlus2 size={26} aria-hidden="true" /></span>
+            <strong>Tạo đề từ file Word</strong>
+            <span>Dùng đề thi đã biên soạn trên máy tính.</span>
+            <span className="composer-source-features"><span>Nhận diện câu hỏi, công thức và hình ảnh</span><span>Kiểm tra, sửa đáp án trước khi lưu</span><span>Lưu file gốc trong kho riêng</span></span>
+            <span className="composer-source-action">Chọn file .docx <ArrowRight size={16} aria-hidden="true" /></span>
           </button>
-          <button type="button" className="card composer-source" onClick={() => setSource('word')}>
-            <FilePlus2 size={23} aria-hidden="true" />
-            <strong>Tải đề Word của tôi lên</strong>
-            <span>Đối chiếu câu hỏi, công thức và đáp án trước khi lưu.</span>
+          <button type="button" className="card composer-source is-bank" onClick={() => setSource('bank')}>
+            <span className="composer-source-icon"><Database size={26} aria-hidden="true" /></span>
+            <strong>Tạo đề từ ngân hàng chung</strong>
+            <span>Dùng kho câu hỏi đã được kiểm duyệt của SmartExam.</span>
+            <span className="composer-source-features"><span>Lập và tái sử dụng ma trận đề</span><span>Chọn câu hỏi theo chủ đề và mức độ</span><span>Sinh đề, thay câu và tạo mã đề</span></span>
+            <span className="composer-source-action">Mở xưởng ma trận <ArrowRight size={16} aria-hidden="true" /></span>
           </button>
+          <p className="composer-source-note muted small">Nguồn tài liệu gốc của hệ thống luôn được giữ nguyên. Đề đã lưu có thể xem, chỉnh sửa theo quyền, xuất file hoặc giao lớp trong Kho đề.</p>
         </div>
       )}
     </div>
@@ -740,7 +747,7 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
               <button type="button" className="btn sm ghost" onClick={() => setSource(null)}>Đổi cách tạo</button>
             )}
             <span className="doc-type-badge">
-              {editingExamId ? `Sửa đề #${editingExamId}` : 'Soạn đề'}
+              {editingExamId ? `Sửa đề #${editingExamId}` : 'Tạo đề từ ngân hàng chung'}
             </span>
             <input
               className="doc-title-input"
