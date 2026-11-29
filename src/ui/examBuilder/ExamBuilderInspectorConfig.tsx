@@ -1,5 +1,6 @@
 import { FolderPlus, Trash2 } from 'lucide-react';
 import { Meta } from '../kit';
+import { DetailedMatrix, type MatrixCell } from './DetailedMatrix';
 
 export const EXAM_BUILDER_PRESETS = {
   official: {
@@ -27,6 +28,8 @@ export type ExamBlueprintConfig = {
   levels: Record<string, number>;
   durationMin: number;
   topics: string[];
+  cells?: MatrixCell[];
+  strictFresh?: boolean;
 };
 
 interface ExamBuilderInspectorConfigProps {
@@ -77,6 +80,14 @@ export function ExamBuilderInspectorConfig({
   const valid = validCounts && validLevels && Number.isInteger(bp.durationMin) && bp.durationMin >= 5 && bp.durationMin <= 300 && Number.isInteger(variants) && variants >= 1 && variants <= 12;
   return (
     <div className="inspector-body stack" style={{ gap: 14 }}>
+      <div className="row wrap"><button className={`btn sm ${bp.cells===undefined?'primary':''}`} onClick={()=>{const {cells,strictFresh,...rest}=bp;onChangeBp(rest);}}>Tạo đề nhanh</button><button className={`btn sm ${bp.cells!==undefined?'primary':''}`} onClick={()=>onChangeBp({...bp,cells:bp.cells??[]})}>Ma trận chi tiết</button></div>
+      {bp.cells !== undefined ? <>
+        <div className="grid-2"><label className="field">Thời gian (phút)<input className="input" type="number" min={5} max={300} value={bp.durationMin} onChange={e=>onChangeBp({...bp,durationMin:Number(e.target.value)})}/></label><label className="field">Số mã đề<input className="input" type="number" min={1} max={12} value={variants} onChange={e=>onChangeVariants(Number(e.target.value))}/></label></div>
+        <DetailedMatrix meta={meta} cells={bp.cells} strictFresh={!!bp.strictFresh} onChange={cells=>{const counts={mcq:0,tf:0,short:0};cells.forEach(c=>counts[c.type]+=c.count);onChangeBp({...bp,cells,counts});}} onStrict={strictFresh=>onChangeBp({...bp,strictFresh})} busy={busy} duration={bp.durationMin} variants={variants} onGenerate={()=>onGenerate()}/>
+        <div className="row wrap"><input className="input" placeholder="Tên mẫu ma trận mới…" value={templateName} onChange={e=>onChangeTemplateName(e.target.value)}/><button className="btn sm" disabled={busy||!templateName.trim()||!bp.cells.length} onClick={onSaveTemplate}>Lưu mẫu chi tiết</button></div>
+        {(templates??[]).map(b=><div className="row between" key={b.id}><span>{b.name}</span><button className="btn sm" onClick={()=>onApplySavedBlueprint(b.blueprint)}>Dùng mẫu</button></div>)}
+      </> : <>
+
       <div className="composer-generate row between wrap">
         <span>{total} câu · {bp.durationMin} phút</span>
         <button type="button" className="btn primary" disabled={busy || !valid} onClick={() => onGenerate()}>
@@ -331,6 +342,7 @@ export function ExamBuilderInspectorConfig({
           </div>
         )}
       </div>
+      </>}
     </div>
   );
 }

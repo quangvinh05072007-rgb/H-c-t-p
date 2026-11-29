@@ -74,6 +74,7 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
   );
   const [variants, setVariants] = useState(4);
   const [gen, setGen] = useState<any | null>(null);
+  const [lockedIds, setLockedIds] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
 
   const [selectedIdx, setSelectedIdx] = useState<number>(0);
@@ -140,8 +141,10 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
         counts: activeBp.counts,
         levels: activeBp.levels,
         topics: activeBp.topics,
+        ...(activeBp.cells !== undefined ? { cells: activeBp.cells, strictFresh: activeBp.strictFresh === true, lockedIds: lockedIds.filter(id => gen?.items?.some((it:any)=>it.qid===id)) } : {}),
       });
       setGen(r);
+      setLockedIds(old => old.filter(id => r.items.some((it:any)=>it.qid===id)));
       setSelectedIdx(0);
       setInspectorTab('question');
       setToolsOpen(false);
@@ -205,6 +208,7 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
               levels: ex.blueprint.levels || prev.levels,
               durationMin: ex.durationMin || ex.blueprint.durationMin || 90,
               topics: Array.isArray(ex.blueprint.topics) ? ex.blueprint.topics : [],
+              ...(Array.isArray(ex.blueprint.cells) ? { cells: ex.blueprint.cells, strictFresh: !!ex.blueprint.strictFresh } : {}),
             }));
           } else {
             setBp((prev) => ({ ...prev, durationMin: ex.durationMin || 90 }));
@@ -298,10 +302,11 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
       levels: savedBp.levels || bp.levels,
       durationMin: savedBp.durationMin || 90,
       topics: Array.isArray(savedBp.topics) ? savedBp.topics : [],
+      ...(Array.isArray(savedBp.cells) ? { cells: savedBp.cells, strictFresh: !!savedBp.strictFresh } : {}),
     };
     setPreset('custom');
     setBp(next);
-    generate(next);
+    setInspectorTab('config'); setToolsOpen(true);
   };
 
   const deleteBlueprint = async (id: number) => {
@@ -608,6 +613,7 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
                         <PenLine size={12} /> Sửa
                       </button>
                     )}
+                    {bp.cells !== undefined && <button type="button" className="a4-tool-btn" aria-pressed={lockedIds.includes(it.qid)} onClick={()=>setLockedIds(old=>old.includes(it.qid)?old.filter(id=>id!==it.qid):[...old,it.qid])} title="Giữ câu này khi sinh lại đúng ma trận">{lockedIds.includes(it.qid)?'Đã giữ':'Giữ câu'}</button>}
                     <button
                       type="button"
                       className="a4-tool-btn"
@@ -686,9 +692,9 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
           <button type="button" className="card composer-source is-word" onClick={() => setSource('word')}>
             <span className="composer-source-icon"><FilePlus2 size={26} aria-hidden="true" /></span>
             <strong>Tạo đề từ file Word</strong>
-            <span>Dùng đề thi đã biên soạn trên máy tính.</span>
+            <span>Word, PDF có chữ, Excel, CSV hoặc TXT.</span>
             <span className="composer-source-features"><span>Nhận diện câu hỏi, công thức và hình ảnh</span><span>Kiểm tra, sửa đáp án trước khi lưu</span><span>Lưu file gốc trong kho riêng</span></span>
-            <span className="composer-source-action">Chọn file .docx <ArrowRight size={16} aria-hidden="true" /></span>
+            <span className="composer-source-action">Chọn file đề thi <ArrowRight size={16} aria-hidden="true" /></span>
           </button>
           <button type="button" className="card composer-source is-bank" onClick={() => setSource('bank')}>
             <span className="composer-source-icon"><Database size={26} aria-hidden="true" /></span>
@@ -806,6 +812,8 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
       {!editingExamId && <ol className="composer-word-steps no-print" aria-label="Các bước tạo đề từ ngân hàng">
         {['Lập ma trận / chọn câu', 'Đối chiếu đề A4', 'Lưu và giao đề'].map((label, i) => <li key={label} className={gen?.items?.length && i === 0 ? 'is-done' : ''} aria-current={i === (gen?.items?.length ? 1 : 0) ? 'step' : undefined}><b>{i + 1}</b>{label}</li>)}
       </ol>}
+      {bp.cells !== undefined && lockedIds.length>0 && <div className="row wrap small no-print"><span>Đã giữ {lockedIds.filter(id=>gen?.items?.some((it:any)=>it.qid===id)).length} câu khi sinh lại ma trận.</span><button className="btn sm ghost" onClick={()=>setLockedIds([])}>Bỏ giữ tất cả</button></div>}
+      {gen?.warnings?.length > 0 && <details className="card no-print"><summary>{gen.warnings.length} cảnh báo khi sinh đề</summary><ul>{gen.warnings.map((w:string,i:number)=><li key={i}>{w}</li>)}</ul></details>}
       {/* Live Difficulty Balance Strip (Biết · Hiểu · Vận dụng) */}
       {gen?.items?.length > 0 && (() => {
         const items = gen.items as any[];

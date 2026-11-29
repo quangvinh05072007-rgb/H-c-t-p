@@ -37,9 +37,79 @@ export function registerExamAndOmrRoutes(ctx) {
     finalize,
   } = ctx;
 
+  function bankPool(user) {
+    return db.all("SELECT id, type, topic, form, level, status FROM questions WHERE school_id = ? AND status = 'approved' AND (scope IS NULL OR scope != 'private')", user.school_id);
+  }
+  function recentIds(user) {
+    return new Set(db.all('SELECT items_json FROM exams WHERE school_id = ? AND created_by = ? AND trashed_at IS NULL ORDER BY created_at DESC LIMIT 5', user.school_id, user.id).flatMap(e => e.items.map(x => x.qid)));
+  }
+  function cleanCells(raw) {
+    if (!Array.isArray(raw) || !raw.length || raw.length > 300) fail(400, 'Ma trận chi tiết cần từ 1 đến 300 ô.');
+    const keys = new Set(), counts = { mcq: 0, tf: 0, short: 0 };
+    const cells = raw.map(c => {
+      if (!c || !Object.hasOwn(counts, c.type) || !Object.hasOwn(TOPIC_BY_CODE, c.topic) ||
+          ![1,2,3].includes(c.level) || !Number.isInteger(c.count) || c.count < 1 || c.count > 100) fail(400, 'Ô ma trận không hợp lệ.');
+      const key = c.topic + ':' + c.type + ':' + c.level;
+      if (keys.has(key)) fail(400, 'Ô ma trận bị trùng.');
+      keys.add(key); counts[c.type] += c.count;
+      return { topic: c.topic, type: c.type, level: c.level, count: c.count };
+    });
+    if (counts.mcq > 60 || counts.tf > 20 || counts.short > 20) fail(400, 'Ma trận tối đa 60 TN, 20 Đ/S, 20 trả lời ngắn.');
+    return { cells, counts };
+  }
+  function assertExactMatrix(blueprint, items) {
+    if (blueprint?.cells == null) return;
+    const { cells } = cleanCells(blueprint.cells);
+    const expected = new Map(cells.map(c => [c.topic + ':' + c.type + ':' + c.level, c.count]));
+    const actual = new Map();
+    if (new Set(items.map(i => i.qid)).size !== items.length) fail(400, 'Đề theo ma trận không được trùng câu.');
+    for (const i of items) { const key = i.topic + ':' + i.type + ':' + i.level; actual.set(key, (actual.get(key) ?? 0) + 1); }
+    if (actual.size !== expected.size || [...expected].some(([k,v]) => actual.get(k) !== v)) fail(409, 'Đề không còn khớp ma trận chi tiết. Điều chỉnh ma trận hoặc sinh lại đề trước khi lưu.');
+  }
+  route('GET', '/api/exams/bank-coverage', STAFF, ({ user }) => {
+    const recent = recentIds(user);
+    const cells = new Map();
+    for (const q of bankPool(user)) {
+      const key = q.topic + ':' + q.type + ':' + q.level;
+      const c = cells.get(key) ?? { topic: q.topic, type: q.type, level: q.level, available: 0, fresh: 0 };
+      c.available++; if (!recent.has(q.id)) c.fresh++;
+      cells.set(key, c);
+    }
+    return { cells: [...cells.values()] };
+  });
   route('POST', '/api/exams/generate', STAFF, ({ user, body }) => {
+    if (body.cells != null) {
+      const { cells, counts } = cleanCells(body.cells);
+      const recent = recentIds(user);
+      const rng = makeRng(String(body.seed ?? user.id + '-' + now()));
+      const pool = bankPool(user);
+      const lockedIds = body.lockedIds ?? [];
+      if (!Array.isArray(lockedIds) || lockedIds.length > 100 || lockedIds.some(id => !Number.isSafeInteger(id) || id <= 0) || new Set(lockedIds).size !== lockedIds.length) fail(400, 'Danh sách câu giữ lại không hợp lệ.');
+      const lockSet = new Set(lockedIds);
+      const locked = pool.filter(q=>lockSet.has(q.id));
+      const cellFor = q=>cells.find(c=>c.topic===q.topic&&c.type===q.type&&c.level===q.level);
+      if (locked.length!==lockedIds.length || locked.some(q=>!cellFor(q) || (body.strictFresh===true&&recent.has(q.id)))) fail(409,'Có câu giữ lại không còn phù hợp hoặc đã xuất hiện trong đề gần đây. Bỏ giữ câu đó trước khi sinh.');
+      if (cells.some(c=>locked.filter(q=>cellFor(q)===c).length>c.count)) fail(409,'Số câu giữ lại vượt chỉ tiêu của một ô ma trận.');
+      const items = [], matrix = {}, shortages = [], warnings = [];
+      for (const c of cells) {
+        const candidates = pool.filter(q => q.topic === c.topic && q.type === c.type && q.level === c.level && (body.strictFresh !== true || !recent.has(q.id)));
+        const ranked = candidates.map(q => ({ q, random: rng() })).sort((a,b) => Number(lockSet.has(b.q.id)) - Number(lockSet.has(a.q.id)) || Number(recent.has(a.q.id)) - Number(recent.has(b.q.id)) || a.random - b.random);
+        if (ranked.length < c.count) shortages.push({ ...c, need: c.count, got: ranked.length });
+        for (const { q } of ranked.slice(0, c.count)) {
+          items.push({ qid: q.id, type: q.type, topic: q.topic, level: q.level, ...(q.form ? { form: q.form } : {}) });
+          matrix[q.topic] ??= { 1: 0, 2: 0, 3: 0, total: 0 };
+          matrix[q.topic][q.level]++; matrix[q.topic].total++;
+        }
+      }
+      if (shortages.length) fail(409, 'Ngân hàng thiếu câu cho ' + shortages.length + ' ô ma trận. Không sinh đề thiếu hoặc bù sai mức độ.');
+      const reused = items.filter(i => recent.has(i.qid)).length;
+      if (reused) warnings.push(reused + ' câu đã dùng trong 5 đề gần đây.');
+      const qmap = questionsMap(user.school_id, items.map(i => i.qid));
+      for (const item of items) if (imageOptions(qmap[item.qid])) item.fixedOptions = true;
+      return { items, shortages, warnings, matrix, questions: qmap, blueprint: { cells, counts, strictFresh: body.strictFresh === true }, poolSize: pool.length };
+    }
     const pool = db.all("SELECT id, type, topic, form, level, status FROM questions WHERE school_id = ? AND status = 'approved' AND (scope IS NULL OR scope != 'private')", user.school_id);
-    const recent = db.all('SELECT items_json FROM exams WHERE school_id = ? ORDER BY created_at DESC LIMIT 5', user.school_id).flatMap((e) => e.items.map((x) => x.qid));
+    const recent = [...recentIds(user)];
     const bp = { ...OFFICIAL_BLUEPRINT, ...body, avoidIds: recent, seed: body.seed ?? `${user.id}-${now()}` };
     const res = generateExam(pool, bp);
     const qmap = questionsMap(user.school_id, res.items.map((x) => x.qid));
@@ -55,7 +125,8 @@ export function registerExamAndOmrRoutes(ctx) {
     for (const l of [1, 2, 3]) levels[l] = Math.max(0, Math.min(100, Number(bp?.levels?.[l]) || 0));
     if (levels[1] + levels[2] + levels[3] <= 0) fail(400, 'Tỉ lệ mức độ không được bằng 0.');
     const topics = (Array.isArray(bp?.topics) ? bp.topics : []).filter((t) => TOPIC_BY_CODE[t]);
-    return { counts, levels, topics, durationMin: Math.max(5, Math.min(300, Math.floor(Number(bp?.durationMin) || 90))) };
+    const detailed = bp?.cells != null ? cleanCells(bp.cells) : null;
+    return { counts: detailed?.counts ?? counts, levels, topics, ...(detailed ? { cells: detailed.cells, strictFresh: bp.strictFresh === true } : {}), durationMin: Math.max(5, Math.min(300, Math.floor(Number(bp?.durationMin) || 90))) };
   };
 
   route('GET', '/api/blueprints', STAFF, ({ user }) => ({
@@ -186,6 +257,7 @@ export function registerExamAndOmrRoutes(ctx) {
       if (q.status !== 'approved') fail(400, `Câu #${it.qid} chưa được duyệt. Chỉ câu đã duyệt mới vào đề.`);
     }
     const norm = items.map((x) => ({ qid: Number(x.qid), type: qmap[x.qid].type, topic: qmap[x.qid].topic, form: qmap[x.qid].form ?? null, level: qmap[x.qid].level, group: qmap[x.qid].group_id ?? null, fixedOptions: imageOptions(qmap[x.qid]) }));
+    assertExactMatrix(body.blueprint, norm);
     const variants = makeVariants(norm, Number(body.variants) || 4, body.seed ?? `${user.id}-${now()}`);
     const isAdmin = user.role === 'admin';
     const publicPractice = isAdmin && (body.publicPractice !== undefined || body.official !== undefined ? Boolean(body.publicPractice || body.official) : true);
@@ -373,6 +445,7 @@ export function registerExamAndOmrRoutes(ctx) {
       group: qmap[x.qid].group_id ?? null,
       fixedOptions: imageOptions(qmap[x.qid]),
     }));
+    assertExactMatrix(body.blueprint ?? e.blueprint, norm);
     const varCount = Math.min(24, Math.max(1, Number(body.variants) || e.variants?.length || 4));
     const variants = makeVariants(norm, varCount, body.seed ?? `${e.id}-${now()}`);
     if (e.superseded_by) fail(409, 'Đây là phiên bản cũ của đề. Hãy mở phiên bản mới nhất để sửa.');
