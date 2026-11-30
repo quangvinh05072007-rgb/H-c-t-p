@@ -74,7 +74,8 @@ const inWaves = async (items, fn, size = 100) => {
 };
 const pct = (arr, p) => arr.slice().sort((a, b) => a - b)[Math.min(arr.length - 1, Math.floor(arr.length * p))];
 
-test('300 học sinh cùng bắt đầu, lưu, nộp (kể cả nộp lặp song song): không mất bài, không trùng bài, điểm đúng', { timeout: 120000 }, async () => {
+const loadStudents = Number(process.env.SMARTEXAM_LOAD_STUDENTS ?? 300);
+test(`${loadStudents} học sinh cùng bắt đầu, lưu, nộp (kể cả nộp lặp song song): không mất bài, không trùng bài, điểm đúng`, { timeout: 120000 }, async () => {
   let clock = Date.parse('2026-10-19T08:00:00+07:00');
   const app = createApp({ dbFile: ':memory:', clock: () => clock, aiImpl: { enabled: false } });
   seedSample(app);
@@ -97,7 +98,8 @@ test('300 học sinh cùng bắt đầu, lưu, nộp (kể cả nộp lặp song
     const school = app.db.get('SELECT id FROM schools LIMIT 1').id;
     const teacher = app.db.get("SELECT id FROM users WHERE username = 'gv.lan'");
     const cid = Number(app.db.run('INSERT INTO classes (school_id, name, grade, teacher_id) VALUES (?,?,?,?)', school, 'TAI-300', 12, teacher.id).lastInsertRowid);
-    const N = 300;
+    const N = loadStudents;
+    assert.ok([100, 300, 500, 1000].includes(N), 'SMARTEXAM_LOAD_STUDENTS must be 100, 300, 500 or 1000');
     const tokens = [];
     app.db.tx(() => {
       for (let i = 0; i < N; i++) {
@@ -116,6 +118,7 @@ test('300 học sinh cùng bắt đầu, lưu, nộp (kể cả nộp lặp song
     const snap = app.db.get('SELECT snapshot_json FROM exams WHERE id = ?', exam).snapshot;
     lat.length = 0;
 
+    const cpuStart = process.cpuUsage();
     const t0 = performance.now();
     const started = await inWaves(tokens, (t) => call(t.cookie, 'POST', '/api/attempts/start', { assignmentId: asg, clientId: `m-${t.uid}` }));
     assert.ok(started.every((r) => r.status === 200), 'mọi em bắt đầu được');
@@ -144,13 +147,14 @@ test('300 học sinh cùng bắt đầu, lưu, nộp (kể cả nộp lặp song
     });
     const done = await inWaves(submits, (f) => f());
     const total = performance.now() - t0;
+    const cpu = process.cpuUsage(cpuStart);
     assert.ok(done.every((r) => r.status === 200));
 
     const rows = app.db.all('SELECT id, student_id, status, score10 FROM attempts WHERE assignment_id = ?', asg);
-    assert.equal(rows.length, N, 'đúng 300 bài, không trùng');
+    assert.equal(rows.length, N, 'đủ bài, không trùng');
     assert.ok(rows.every((r) => r.status === 'submitted'));
     const wrong = rows.filter((r) => r.score10 < 10).length;
-    assert.equal(wrong, N / 5, 'đúng 60 em có lỗi, còn lại 10 điểm');
+    assert.equal(wrong, N / 5, 'đúng một phần năm số em có lỗi, còn lại 10 điểm');
     for (const r of rows.filter((x) => x.score10 === 10)) assert.equal(app.db.get('SELECT COUNT(*) n FROM evidence WHERE attempt_id = ?', r.id).n, 22);
     assert.equal(app.db.get('SELECT COUNT(*) n FROM evidence WHERE attempt_id IN (SELECT id FROM attempts WHERE assignment_id = ?)', asg).n, N * 22, 'nộp lặp không ghi bằng chứng hai lần');
 
@@ -159,6 +163,13 @@ test('300 học sinh cùng bắt đầu, lưu, nộp (kể cả nộp lặp song
     console.log(`[tải] ${N} học sinh, ${lat.length} yêu cầu, tổng ${Math.round(total)} ms, p50 ${p50} ms, p95 ${p95} ms, lớn nhất ${Math.round(Math.max(...lat))} ms`);
     assert.ok(p95 < 15000, `p95 ${p95} ms quá chậm`);
     console.log(`[tải-ghi] p95 Save ${Math.round(pct(writes.save, 0.95))} ms, Submit ${Math.round(pct(writes.submit, 0.95))} ms`);
+    console.log('[load-metrics]', JSON.stringify({
+      students: N, requests: lat.length, maxInFlight: 100, wallMs: Math.round(total),
+      throughput: Math.round(lat.length * 1000 / total), cpuMs: Math.round((cpu.user + cpu.system) / 1000),
+      rssMiB: Math.round(process.memoryUsage.rss() / 1048576), p50, p95, p99: Math.round(pct(lat, 0.99)),
+      saveP95: Math.round(pct(writes.save, 0.95)), submitP95: Math.round(pct(writes.submit, 0.95)),
+      saveP99: Math.round(pct(writes.save, 0.99)), submitP99: Math.round(pct(writes.submit, 0.99)), errors: 0,
+    }));
   } finally {
     server.close();
   }
