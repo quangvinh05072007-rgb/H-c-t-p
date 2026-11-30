@@ -29,7 +29,7 @@ export function AssignExamDrawer({
   onAssigned,
   embedded = false,
 }: AssignExamDrawerProps) {
-  const { toast } = useApp();
+  const { toast, user } = useApp();
   const { data, error, loading, reload } = useAsync(
     () => (isOpen ? get<{ classes: any[] }>('/api/classes') : Promise.resolve({ classes: [] })),
     [isOpen],
@@ -39,6 +39,7 @@ export function AssignExamDrawer({
   const [mode, setMode] = useState<'exam' | 'homework'>('exam');
   const [writtenWork, setWrittenWork] = useState(false);
   const [maxAttempts, setMaxAttempts] = useState(1);
+  const [sharedExam, setSharedExam] = useState(false);
   const [lifecycle, setLifecycle] = useState<'published' | 'draft'>('published');
   const [openAt, setOpenAt] = useState(() => toLocal(Date.now()));
   const [closeAt, setCloseAt] = useState(() => toLocal(Date.now() + 7 * 86400000));
@@ -67,6 +68,7 @@ export function AssignExamDrawer({
   useEffect(() => {
     setTargeted(false);
     setMaxAttempts(1);
+    setSharedExam(false);
     setLifecycle('published');
     setStudentIds([]);
     setVariantList({});
@@ -116,9 +118,10 @@ export function AssignExamDrawer({
     if (!openAt || !closeAt || !(new Date(closeAt).getTime() > new Date(openAt).getTime())) { toast('Giờ đóng phải sau giờ mở.'); return; }
     setBusy(true);
     try {
-      const created = await post<{ ids: number[] }>('/api/assignments', {
+      const created = await post<{ ids: number[]; sharedExamId?: number }>('/api/assignments', {
         examId,
         classIds: validSelected,
+        sharedExam: sharedExam && validSelected.length >= 2,
         studentIds: targeted ? selected : undefined,
         mode,
         lifecycle,
@@ -135,8 +138,8 @@ export function AssignExamDrawer({
       else toast(`Đã giao đề "${examTitle}" cho ${targeted ? `${selected.length} học sinh` : `${validSelected.length} lớp`}.`);
       onAssigned?.(validSelected);
       onClose();
-      if (lifecycle === 'draft' && created.ids.length === 1) {
-        go(`/lop/${validSelected[0]}/ket-qua/${created.ids[0]}`);
+      if (created.sharedExamId || (lifecycle === 'draft' && created.ids.length === 1)) {
+        go(user?.role === 'admin' ? `/bai-giao/${created.ids[0]}` : `/lop/${validSelected[0]}/ket-qua/${created.ids[0]}`);
       } else if (!stayHere) {
         go(validSelected.length === 1 ? `/lop/${validSelected[0]}/bai-giao` : '/lop-hoc');
       }
@@ -222,6 +225,9 @@ export function AssignExamDrawer({
                 )}
               </section>
 
+              {validSelected.length >= 2 && <label className="small">
+                <input type="checkbox" checked={sharedExam} onChange={event => setSharedExam(event.target.checked)} /> Tổ chức thành một kỳ thi chung
+              </label>}
               <fieldset className="stack" style={{ gap: 8 }}>
                 <legend className="small strong">Người nhận bài</legend>
                 <label className="small">
@@ -320,8 +326,8 @@ export function AssignExamDrawer({
                   <select
                     id="drawer-results"
                     className="input"
-                    value={attemptLimit > 1 ? 'after_close' : showResult}
-                    disabled={attemptLimit > 1}
+                    value={(sharedExam && validSelected.length >= 2) || attemptLimit > 1 ? 'after_close' : showResult}
+                    disabled={(sharedExam && validSelected.length >= 2) || attemptLimit > 1}
                     onChange={(e) => {
                       setResultCustom(true);
                       setShowResult(e.target.value as any);

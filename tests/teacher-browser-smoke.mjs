@@ -230,6 +230,22 @@ try {
   const adminPage = await admin.newPage();
   await adminPage.goto(base + '/#/ngan-hang');
   await adminPage.getByRole('heading', { name: 'Ngân hàng câu hỏi', exact: true }).waitFor();
+  const rooms = app.db.all("SELECT id FROM classes WHERE name IN ('12A1', '12A2') ORDER BY id");
+  const groupedResponse = await admin.request.post(base + '/api/assignments', { data: {
+    examId: exam.id, classIds: rooms.map(room => room.id), sharedExam: true, lifecycle: 'draft',
+  } });
+  assert.equal(groupedResponse.status(), 200, await groupedResponse.text());
+  const grouped = await groupedResponse.json();
+  await adminPage.goto(base + '/#/ky-thi');
+  await adminPage.locator(`a[href="#/bai-giao/${grouped.ids[0]}"]`).click();
+  const groupRegion = adminPage.getByRole('region', { name: 'Các lớp trong kỳ thi chung' });
+  await groupRegion.getByRole('link', { name: '12A2', exact: true }).waitFor();
+  const publish = adminPage.getByRole('button', { name: 'Phát hành kỳ thi', exact: true });
+  await publish.focus();
+  assert.ok(await publish.evaluate(element => document.activeElement === element));
+  await publish.press('Enter');
+  await adminPage.getByText('Liên kết vào bài', { exact: true }).waitFor();
+  assert.ok(grouped.ids.every(id => app.db.get('SELECT lifecycle FROM assignments WHERE id = ?', id).lifecycle === 'published'));
   await adminPage.setViewportSize({ width: 390, height: 844 });
   await adminPage.goto(base + '/#/chuong-trinh');
   await adminPage.getByRole('heading', { name: 'Chương trình chuẩn (YCCĐ)', exact: true }).waitFor();

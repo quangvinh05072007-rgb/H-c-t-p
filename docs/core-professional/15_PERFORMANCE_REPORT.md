@@ -12,3 +12,10 @@ Windows 10.0.26200, Intel Core 7 245HX, 14 luồng khả dụng, 15 GiB RAM theo
 Không có bài thiếu, trùng hoặc bằng chứng ghi lặp trong fixture. Bộ test kiểm tra điểm của mọi bài. Các lượt này không chứng minh 1.000 kết nối đồng thời. Chưa đo I/O đĩa, thời gian chờ khóa, RSS đỉnh, độ trễ Internet, tải OCR đồng thời hoặc soak nhiều giờ. Chạy lại trên staging với ổ đĩa bền vững trước khi công bố năng lực production.
 
 Đặt `SMARTEXAM_LOAD_STUDENTS` là 100, 300, 500 hoặc 1000 và chạy `node --test --test-name-pattern "không mất bài, không trùng bài" tests/reliability.test.mjs`. CI mặc định giữ 300.
+
+
+## Diễn tập trên đĩa cục bộ có OCR
+
+Chạy lại mức 300 học sinh trên một tệp SQLite, tối đa 100 yêu cầu đang chờ, đồng thời nhập một PDF scan bằng tiến trình OCR. Một lượt ghi nhận 1.000 yêu cầu, 0 lỗi, p95 toàn luồng 313 ms, p95 lưu 236 ms và nộp 313 ms. Nhập đủ 2 câu. Sao lưu mất 41 ms. Phục hồi sang tệp riêng và đối chiếu mất 57 ms, khớp 300 bài cùng điểm và trạng thái, đủ 6.600 dòng bằng chứng chấm.
+
+Chạy lại bằng cách đặt `SMARTEXAM_LOAD_DISK=1` cùng `SMARTEXAM_LOAD_STUDENTS=300` rồi chạy lệnh kiểm thử ở trên. Các số liệu là của một lần chạy tại localhost. Staging vẫn cần xác nhận ổ đĩa sau thay tiến trình, đo RPO/RTO và lặp các mức tải 500 và 1.000 trên hạ tầng triển khai.

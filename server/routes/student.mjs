@@ -40,6 +40,7 @@ export function registerStudentRoutes(ctx) {
     saveFlaggedToNotebook,
     DAY_GOAL,
     SAVE_GRACE_MS,
+    assignmentReleaseAt,
     LATE_WINDOW_MS,
     dayKey,
     publicUser,
@@ -71,7 +72,7 @@ export function registerStudentRoutes(ctx) {
     const enrolledIds = studentClassIds(user.id);
     const asg = enrolledIds.length
       ? db.all(
-          `SELECT a.id, a.class_id, c.name class_name, a.title, a.mode, a.open_at, a.close_at, a.duration_min, a.show_result, t.id attempt_id, t.status, t.score10, t.deadline_at
+          `SELECT a.id, a.class_id, c.name class_name, a.title, a.mode, a.open_at, a.close_at, a.duration_min, a.show_result, a.max_attempts, a.shared_exam_id, t.attempt_no, t.id attempt_id, t.status, t.score10, t.deadline_at
            FROM assignments a
            JOIN classes c ON c.id = a.class_id
            LEFT JOIN assignment_latest_attempts t ON t.assignment_id = a.id AND t.student_id = ?
@@ -85,7 +86,7 @@ export function registerStudentRoutes(ctx) {
       : [];
     const items = asg.map((a) => {
       const done = !!(a.status && a.status !== 'in_progress');
-      const resultClosed = t > a.close_at + (a.max_attempts > 1 ? SAVE_GRACE_MS : 0);
+      const resultClosed = t > assignmentReleaseAt(a);
       const scoreVisible = done && (a.show_result === 'after_submit' || a.show_result === 'score_only_until_close' || resultClosed);
       const answersVisible = done && (a.show_result === 'after_submit' || resultClosed);
       return {
@@ -216,7 +217,7 @@ export function registerStudentRoutes(ctx) {
     }
 
     const asg = db.all(
-      `SELECT a.id, a.title, a.mode, a.open_at, a.close_at, a.duration_min, a.show_result, a.module_id, a.exam_id, a.written_work, a.max_attempts, t.attempt_no,
+      `SELECT a.id, a.title, a.mode, a.open_at, a.close_at, a.duration_min, a.show_result, a.module_id, a.exam_id, a.written_work, a.max_attempts, a.shared_exam_id, t.attempt_no,
               (SELECT json_array_length(e.items_json) FROM exams e WHERE e.id = a.exam_id) question_count,
               t.id attempt_id, t.status, t.score10, t.deadline_at, t.started_at, t.submitted_at,
               t.teacher_feedback, t.teacher_stamp, t.feedback_at
@@ -230,8 +231,9 @@ export function registerStudentRoutes(ctx) {
     );
     const items = asg.map((a) => {
       const done = !!(a.status && a.status !== 'in_progress');
-      const scoreVisible = done && (a.show_result === 'after_submit' || a.show_result === 'score_only_until_close' || t > a.close_at);
-      const answersVisible = done && (a.show_result === 'after_submit' || t > a.close_at);
+      const resultClosed = t > assignmentReleaseAt(a);
+      const scoreVisible = done && (a.show_result === 'after_submit' || a.show_result === 'score_only_until_close' || resultClosed);
+      const answersVisible = done && (a.show_result === 'after_submit' || resultClosed);
       return {
         ...a,
         resultVisible: scoreVisible,
@@ -571,7 +573,7 @@ export function registerStudentRoutes(ctx) {
   route('GET', '/api/student/written-work/:id', ['student'], ({ user, params }) => {
     const a = ownWrittenAssignment(user, params.id);
     const w = db.get('SELECT filename,submitted_at,score,feedback,graded_at FROM written_work_submissions WHERE assignment_id=? AND student_id=? AND school_id=?', a.id, user.id, user.school_id);
-    const visible = a.show_result !== 'after_close' || now() > a.close_at;
+    const visible = a.show_result !== 'after_close' || now() > assignmentReleaseAt(a);
     return { submission: w ? { ...w, score: visible ? w.score : null, feedback: visible ? w.feedback : null, graded_at: visible ? w.graded_at : null } : null };
   });
   route('GET', '/api/student/written-work/:id/file', ['student'], ({ user, params }) => {
@@ -1386,7 +1388,7 @@ export function registerStudentRoutes(ctx) {
       `SELECT a.id, a.school_id, a.student_id, a.kind, a.mode, a.title, a.status, a.score10,
               a.started_at, a.submitted_at, a.deadline_at, a.assignment_id, a.exam_id,
               a.variant_code, a.layout_json, a.times_json, a.snapshot_json,
-              s.show_result, s.close_at, s.duration_min as asg_duration_min,
+              s.show_result, s.close_at, s.max_attempts, s.shared_exam_id, s.duration_min as asg_duration_min,
               e.duration_min as exam_duration_min,
               c.name class_name
        FROM attempts a
@@ -1410,7 +1412,7 @@ export function registerStudentRoutes(ctx) {
         } catch {}
       }
       const isAssignment = row.kind === 'assignment' || row.assignment_id != null;
-      const closed = !row.close_at || t > row.close_at;
+      const closed = !row.close_at || t > assignmentReleaseAt(row);
       const policy = row.show_result || 'score_only_until_close';
       const scoreVisible = !isAssignment || policy === 'after_submit' || policy === 'score_only_until_close' || closed;
       const answersVisible = !isAssignment || policy === 'after_submit' || closed;

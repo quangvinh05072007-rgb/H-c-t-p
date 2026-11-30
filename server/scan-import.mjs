@@ -171,25 +171,44 @@ export async function importPdfQuestionImages(bytes, layouts, scannedPages, opti
 
   try {
     const pages = layouts ?? Array.from({ length: pdf.numPages }, () => null);
-    const needsOcr = scannedPages ?? pages.map((_, index) => index + 1);
-    if (needsOcr.length > 8) throw Object.assign(new Error('Mỗi lần đọc tối đa 8 trang cần OCR. Hãy chia file rồi nhập tiếp.'), { status: 400 });
-    if (needsOcr.length) {
-      const { createWorker } = await import('tesseract.js');
-      const language = require('@tesseract.js-data/vie');
-      worker = await createWorker('vie', 1, { langPath: language.langPath, gzip: true, cacheMethod: 'none' });
-      await worker.setParameters({ tessedit_pageseg_mode: '3', preserve_interword_spaces: '1' });
-      for (const number of needsOcr) {
+    const needsOcr = (scannedPages ?? pages.map((_, index) => index + 1)).slice();
+    async function recognize(numbers) {
+      if (!numbers.length) return;
+      if (!worker) {
+        const { createWorker } = await import('tesseract.js');
+        const language = require('@tesseract.js-data/vie');
+        worker = await createWorker('vie', 1, { langPath: language.langPath, gzip: true, cacheMethod: 'none' });
+        await worker.setParameters({ tessedit_pageseg_mode: '3', preserve_interword_spaces: '1' });
+      }
+      for (const number of numbers) {
         options.onProgress?.({ phase: 'ocr', page: number, pages: pdf.numPages });
         const image = await render(number - 1);
         const { data } = await worker.recognize(image.toBuffer('image/png'), {}, { text: true, blocks: true });
-        const lines = (data.blocks ?? []).flatMap(block => (block.paragraphs ?? []).flatMap(paragraph => paragraph.lines ?? []))
+        const source = pages[number - 1];
+        const nativeLines = (source?.lines ?? []).map(line => ({
+          ...line,
+          bbox: { x0: line.bbox.x0 * image.width / source.width, x1: line.bbox.x1 * image.width / source.width,
+            y0: line.bbox.y0 * image.height / source.height, y1: line.bbox.y1 * image.height / source.height },
+        }));
+        const ocrLines = (data.blocks ?? []).flatMap(block => (block.paragraphs ?? []).flatMap(paragraph => paragraph.lines ?? []))
+          .filter(line => !nativeLines.some(native => line.bbox.x0 < native.bbox.x1 && line.bbox.x1 > native.bbox.x0 &&
+            line.bbox.y0 < native.bbox.y1 && line.bbox.y1 > native.bbox.y0))
           .map(line => ({ ...line, ocr: true }));
-        pages[number - 1] = { width: image.width, height: image.height, lines, confidence: data.confidence };
+        pages[number - 1] = { width: image.width, height: image.height, lines: [...nativeLines, ...ocrLines], confidence: data.confidence };
       }
     }
 
-    const regions = readingRegions(pages);
-    const segments = locateScanQuestions(regions);
+    if (needsOcr.length > 8) throw Object.assign(new Error('Mỗi lần đọc tối đa 8 trang cần OCR. Hãy chia file rồi nhập tiếp.'), { status: 400 });
+    await recognize(needsOcr);
+    let regions = readingRegions(pages);
+    let segments = locateScanQuestions(regions);
+    const fallback = (options.imagePages ?? []).filter(number => !needsOcr.includes(number));
+    if ((!segments.length || scanNumberingProblems(regions, segments).length) && fallback.length && fallback.length + needsOcr.length <= 8) {
+      await recognize(fallback);
+      needsOcr.push(...fallback);
+      regions = readingRegions(pages);
+      segments = locateScanQuestions(regions);
+    }
     if (!segments.length || segments.length > 100) {
       throw Object.assign(new Error('Chưa xác định đủ ranh giới câu. Kiểm tra số câu và nhãn “Câu 1.” trong PDF.'), { status: 400 });
     }

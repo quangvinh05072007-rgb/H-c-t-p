@@ -25,6 +25,7 @@ export async function pdfToText(buf, { includeLayout = false, signal } = {}) {
   if (doc.numPages > 80) { await doc.destroy(); throw Object.assign(new Error('Mỗi file PDF tối đa 80 trang. Hãy chia nhỏ file.'), { status: 400 }); }
   const lines = [];
   const scannedPages = [];
+  const imagePages = [];
   const pageTexts = [];
   const layouts = [];
   try {
@@ -64,16 +65,19 @@ export async function pdfToText(buf, { includeLayout = false, signal } = {}) {
       // Treat short selectable headers or watermarks as incidental when question anchors are raster.
       const missingAnchors = includeLayout && nativeLength < 120 &&
         !pageLines.some(line => /^\s*(?:câu|cau|bài|bai|question)\s*\d{1,3}\b/iu.test(line));
-      if (nativeLength < 20 || missingAnchors) {
+      if (includeLayout || nativeLength < 20) {
         const ops = await page.getOperatorList();
         const imageOps = [pdfjs.OPS.paintImageXObject, pdfjs.OPS.paintInlineImageXObject, pdfjs.OPS.paintImageMaskXObject, pdfjs.OPS.paintImageXObjectRepeat];
-        if (ops.fnArray.some(op => imageOps.includes(op))) scannedPages.push(p);
+        if (ops.fnArray.some(op => imageOps.includes(op))) {
+          imagePages.push(p);
+          if (nativeLength < 20 || missingAnchors) scannedPages.push(p);
+        }
       }
       if (layout) layouts.push({ width: layout.width, height: layout.height, lines: linesWithBounds });
       lines.push(...pageLines);
       pageTexts.push(pageLines.join('\n'));
     }
-    return { text: lines.join('\n'), pages: doc.numPages, scannedPages, pageTexts, layouts };
+    return { text: lines.join('\n'), pages: doc.numPages, scannedPages, imagePages, pageTexts, layouts };
   } finally {
     await doc.destroy();
   }
@@ -158,11 +162,11 @@ async function parseImportFile(name, buf, options = {}) {
   } else if (ext === 'doc') {
     throw Object.assign(new Error('File .doc (Word 97–2003) chưa hỗ trợ. Mở bằng Word và lưu thành .docx rồi nhập lại.'), { status: 400 });
   } else if (ext === 'pdf') {
-    const { text, pages, scannedPages, layouts } = await pdfToText(buf, { includeLayout: options.pdfImages, signal: options.signal });
+    const { text, pages, scannedPages, imagePages, layouts } = await pdfToText(buf, { includeLayout: options.pdfImages, signal: options.signal });
     info.pages = pages;
     if (options.pdfImages) {
       const { importPdfQuestionImages } = await import('./scan-import.mjs');
-      const result = await importPdfQuestionImages(buf, layouts, scannedPages, options);
+      const result = await importPdfQuestionImages(buf, layouts, scannedPages, { ...options, imagePages });
       return { ...result, questions: tagDrafts(result.questions, 'pdf-scan') };
     }
     if (scannedPages.length || text.replace(/\s/g, '').length < 20) {

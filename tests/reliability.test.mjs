@@ -13,6 +13,8 @@ import { createApp } from '../server/app.mjs';
 import { seedSample, SAMPLE_PASSWORD } from '../server/seed.mjs';
 import { restoreBackup, verifyBackup } from '../server/restore.mjs';
 import { openDb } from '../server/db.mjs';
+import { makeScanFixture } from './helpers/scanFixture.mjs';
+import { runImportFile } from '../server/import-runner.mjs';
 
 const fx = (n) => fs.readFileSync(new URL(`./fixtures/${n}`, import.meta.url));
 
@@ -77,7 +79,9 @@ const pct = (arr, p) => arr.slice().sort((a, b) => a - b)[Math.min(arr.length - 
 const loadStudents = Number(process.env.SMARTEXAM_LOAD_STUDENTS ?? 300);
 test(`${loadStudents} học sinh cùng bắt đầu, lưu, nộp (kể cả nộp lặp song song): không mất bài, không trùng bài, điểm đúng`, { timeout: 120000 }, async () => {
   let clock = Date.parse('2026-10-19T08:00:00+07:00');
-  const app = createApp({ dbFile: ':memory:', clock: () => clock, aiImpl: { enabled: false } });
+  const disk = process.env.SMARTEXAM_LOAD_DISK === '1';
+  const temp = disk ? fs.mkdtempSync(path.join(os.tmpdir(), 'smartexam-load-')) : null;
+  const app = createApp({ dbFile: temp ? path.join(temp, 'exam.db') : ':memory:', backupDir: temp ? path.join(temp, 'backup') : undefined, clock: () => clock, aiImpl: { enabled: false } });
   seedSample(app);
   const server = http.createServer(app.handle);
   await new Promise((r) => server.listen(0, '127.0.0.1', 1024, r));
@@ -136,6 +140,8 @@ test(`${loadStudents} học sinh cùng bắt đầu, lưu, nộp (kể cả nộ
       return out;
     };
     const all = tokens.map((_, i) => answersFor(i));
+    const ocr = disk ? runImportFile('scan.pdf', await makeScanFixture(), { scanOcr: true })
+      .then(result => ({ count: result.questions.length }), failure => ({ failure })) : null;
     const saved = await inWaves(tokens.map((t, i) => [t, i]), ([t, i]) => call(t.cookie, 'PUT', `/api/attempts/${ids[i]}/save`, { responses: all[i], baseVersion: 0, version: 2, clientId: `m-${t.uid}` }));
     assert.ok(saved.every((r) => r.status === 200 && r.data.ok === true));
 
@@ -149,6 +155,11 @@ test(`${loadStudents} học sinh cùng bắt đầu, lưu, nộp (kể cả nộ
     const total = performance.now() - t0;
     const cpu = process.cpuUsage(cpuStart);
     assert.ok(done.every((r) => r.status === 200));
+    if (ocr) {
+      const outcome = await ocr;
+      assert.ifError(outcome.failure);
+      assert.equal(outcome.count, 2);
+    }
 
     const rows = app.db.all('SELECT id, student_id, status, score10 FROM attempts WHERE assignment_id = ?', asg);
     assert.equal(rows.length, N, 'đủ bài, không trùng');
@@ -158,20 +169,41 @@ test(`${loadStudents} học sinh cùng bắt đầu, lưu, nộp (kể cả nộ
     for (const r of rows.filter((x) => x.score10 === 10)) assert.equal(app.db.get('SELECT COUNT(*) n FROM evidence WHERE attempt_id = ?', r.id).n, 22);
     assert.equal(app.db.get('SELECT COUNT(*) n FROM evidence WHERE attempt_id IN (SELECT id FROM attempts WHERE assignment_id = ?)', asg).n, N * 22, 'nộp lặp không ghi bằng chứng hai lần');
 
+    if (temp) {
+      const backupStart = performance.now();
+      const backup = app.backupNow('load-proof');
+      const backupMs = Math.round(performance.now() - backupStart);
+      const restoredFile = path.join(temp, 'restored.db');
+      const restoreStart = performance.now();
+      restoreBackup(backup, restoredFile);
+      const restored = openDb(restoredFile);
+      try {
+        const actual = restored.all('SELECT id, student_id, status, score10 FROM attempts WHERE assignment_id = ? ORDER BY id', asg);
+        assert.deepEqual(actual, rows.slice().sort((a, b) => a.id - b.id));
+        assert.equal(restored.get('SELECT COUNT(*) n FROM evidence WHERE attempt_id IN (SELECT id FROM attempts WHERE assignment_id = ?)', asg).n, N * 22);
+      } finally {
+        restored.close();
+      }
+      console.log('[recovery-metrics]', JSON.stringify({ backupMs, restoreAndVerifyMs: Math.round(performance.now() - restoreStart), attempts: N, evidenceRows: N * 22 }));
+    }
+
     const p50 = Math.round(pct(lat, 0.5));
     const p95 = Math.round(pct(lat, 0.95));
     console.log(`[tải] ${N} học sinh, ${lat.length} yêu cầu, tổng ${Math.round(total)} ms, p50 ${p50} ms, p95 ${p95} ms, lớn nhất ${Math.round(Math.max(...lat))} ms`);
     assert.ok(p95 < 15000, `p95 ${p95} ms quá chậm`);
     console.log(`[tải-ghi] p95 Save ${Math.round(pct(writes.save, 0.95))} ms, Submit ${Math.round(pct(writes.submit, 0.95))} ms`);
     console.log('[load-metrics]', JSON.stringify({
-      students: N, requests: lat.length, maxInFlight: 100, wallMs: Math.round(total),
+      students: N, disk, ocr: Boolean(ocr), requests: lat.length, maxInFlight: 100, wallMs: Math.round(total),
       throughput: Math.round(lat.length * 1000 / total), cpuMs: Math.round((cpu.user + cpu.system) / 1000),
       rssMiB: Math.round(process.memoryUsage.rss() / 1048576), p50, p95, p99: Math.round(pct(lat, 0.99)),
       saveP95: Math.round(pct(writes.save, 0.95)), submitP95: Math.round(pct(writes.submit, 0.95)),
       saveP99: Math.round(pct(writes.save, 0.99)), submitP99: Math.round(pct(writes.submit, 0.99)), errors: 0,
     }));
   } finally {
-    server.close();
+    await new Promise(resolve => server.close(resolve));
+    await app.importJobs.close();
+    app.db.close();
+    if (temp) fs.rmSync(temp, { recursive: true, force: true });
   }
 });
 

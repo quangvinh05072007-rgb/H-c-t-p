@@ -223,3 +223,21 @@ test('PDF scan OCR is local, preserves source crops and never invents answers', 
   for(const q of result.questions){assert.equal(q.answer,null);assert.equal(q.sourceReviewed,false);assert.match(q.sourceStem,/\[\[img:/);assert.ok(q.ocrText);}
   assert.ok(result.images.every(im=>im.mime==='image/png'&&im.data.length>100));
 });
+
+test('Mixed content on one page recovers a raster question when the native anchors are incomplete', async () => {
+  const pdf = await PDFDocument.create();
+  const page = pdf.addPage([600, 800]);
+  page.drawText('PHAN I. Tra loi tu cau 1 den cau 2.', { x: 35, y: 748, size: 19 });
+  page.drawText('Cau 1. Tinh 1 + 1.', { x: 35, y: 675, size: 22 });
+  page.drawText('A. 1      B. 2      C. 3      D. 4', { x: 35, y: 625, size: 18 });
+  const canvas = createCanvas(1000, 370);
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = 'white'; ctx.fillRect(0, 0, 1000, 370);
+  ctx.fillStyle = 'black'; ctx.font = '44px sans-serif';
+  ctx.fillText('Cau 2. Tinh 3 - 1.', 35, 92);
+  ctx.fillText('A. 1      B. 2      C. 3      D. 4', 35, 195);
+  page.drawImage(await pdf.embedPng(canvas.toBuffer('image/png')), { x: 20, y: 370, width: 540, height: 200 });
+  const result = await runImportFile('same-page.pdf', Buffer.from(await pdf.save()), { pdfImages: true });
+  assert.deepEqual(result.questions.map(q => [q.num, q.sourcePage, q.answer]), [[1, 1, null], [2, 1, null]]);
+  assert.deepEqual(result.info.scannedPages, [1]);
+});

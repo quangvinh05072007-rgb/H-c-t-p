@@ -64,7 +64,7 @@ const STATUS: Record<string, string> = { not_started: 'Chưa làm', in_progress:
 type StudentFilter = 'all' | 'doing' | 'signals' | 'late' | 'not_started';
 
 export function Report({ id, classId }: { id: number; classId?: number }) {
-  const { meta, toast } = useApp();
+  const { meta, toast, user } = useApp();
   const { data, error, loading, reload, setData } = useAsync(() => get(`/api/assignments/${id}/report`), [id]);
   const [tab, setTab] = useState<'students' | 'items' | 'topics' | 'written'>('students');
   const [liveOn, setLiveOn] = useState<boolean>(false);
@@ -74,6 +74,10 @@ export function Report({ id, classId }: { id: number; classId?: number }) {
   const [studentFilter, setStudentFilter] = useState<StudentFilter>('all');
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [releasing, setReleasing] = useState<boolean>(false);
+  const sharedExamId = data?.assignment.sharedExamId as number | undefined;
+  const shared = useAsync(() => sharedExamId
+    ? get<{ classes: { id: number; class_id: number; className: string }[] }>(`/api/shared-exams/${sharedExamId}`)
+    : Promise.resolve(null), [sharedExamId]);
   const [changingLifecycle, setChangingLifecycle] = useState(false);
   async function changeLifecycle(action: 'publish' | 'cancel') {
     if (action === 'cancel' && !window.confirm('Hủy bài giao này? Hành động này không thể hoàn tác.')) return;
@@ -191,7 +195,7 @@ export function Report({ id, classId }: { id: number; classId?: number }) {
   return (
     <div className="stack">
       <div>
-        <a className="small" href={`#/lop/${data.assignment.classId}/ket-qua`}>Về kết quả lớp {data.assignment.className}</a>
+        <a className="small" href={sharedExamId ? '#/ky-thi' : user?.role === 'admin' ? '#/thu-vien' : `#/lop/${data.assignment.classId}/ket-qua`}>{sharedExamId ? 'Về danh sách kỳ thi' : user?.role === 'admin' ? 'Về kho đề' : `Về kết quả lớp ${data.assignment.className}`}</a>
         <div className="row between" style={{ flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
           <div>
             <h2 style={{ marginBottom: 2 }}>{data.assignment.title}</h2>
@@ -235,17 +239,25 @@ export function Report({ id, classId }: { id: number; classId?: number }) {
           </div>
         </div>
 
+        {shared.data && (
+          <section className="card stack" aria-label="Các lớp trong kỳ thi chung">
+            <strong>Kỳ thi chung · {shared.data.classes.length} lớp</strong>
+            <div className="row wrap">{shared.data.classes.map(room => (
+              <a key={room.id} href={user?.role === 'admin' ? `#/bai-giao/${room.id}` : `#/lop/${room.class_id}/ket-qua/${room.id}`}>{room.className}</a>
+            ))}</div>
+          </section>
+        )}
         {data.assignment.lifecycle === 'published' && <AssignmentDistributionLink key={id} assignmentId={id} />}
         {data.assignment.lifecycle === 'draft' && <p className="small muted">Bản nháp. Học sinh sẽ thấy bài sau khi phát hành.</p>}
         {data.assignment.lifecycle === 'cancelled' && <p className="small muted">Bài giao đã hủy.</p>}
         <div className="row wrap mt">
-          {data.assignment.lifecycle === 'draft' && <button type="button" className="btn sm primary" disabled={changingLifecycle} onClick={() => changeLifecycle('publish')}>Phát hành bài</button>}
-          {data.assignment.lifecycle !== 'cancelled' && <button type="button" className="btn sm" disabled={changingLifecycle} onClick={() => changeLifecycle('cancel')}>Hủy bài giao</button>}
+          {data.assignment.lifecycle === 'draft' && (!sharedExamId || shared.data) && <button type="button" className="btn sm primary" disabled={changingLifecycle} onClick={() => changeLifecycle('publish')}>{sharedExamId ? 'Phát hành kỳ thi' : 'Phát hành bài'}</button>}
+          {data.assignment.lifecycle !== 'cancelled' && (!sharedExamId || shared.data) && <button type="button" className="btn sm" disabled={changingLifecycle} onClick={() => changeLifecycle('cancel')}>{sharedExamId ? 'Hủy kỳ thi' : 'Hủy bài giao'}</button>}
           <span className="small muted">Tối đa {data.assignment.maxAttempts ?? 1} lượt</span>
         </div>
         <div className="row mt" style={{ flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-          <AssignmentExtension id={id} onDone={silentRefresh} />
-          {answersLocked && data.assignment.lifecycle === 'published' && (data.assignment.maxAttempts ?? 1) === 1 && (
+          {(!sharedExamId || shared.data) && <AssignmentExtension id={id} onDone={silentRefresh} />}
+          {answersLocked && !sharedExamId && data.assignment.lifecycle === 'published' && (data.assignment.maxAttempts ?? 1) === 1 && (
             <button
               type="button"
               className="btn sm primary"

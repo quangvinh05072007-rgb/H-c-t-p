@@ -20,6 +20,10 @@ import { registerStudentAccountRoutes } from './routes/studentAccounts.mjs';
 import { registerStudentRoutes } from './routes/student.mjs';
 
 export const SAVE_GRACE_MS = 30 * 1000; // ân hạn mạng sau giờ nộp
+
+function assignmentReleaseAt(assignment) {
+  return assignment.close_at + (assignment.max_attempts > 1 || assignment.shared_exam_id ? SAVE_GRACE_MS : 0);
+}
 export const LATE_WINDOW_MS = 15 * 60 * 1000; // nhận bản đồng bộ muộn (mất mạng) để giáo viên quyết định
 const SESSION_MS = 12 * 3600 * 1000;
 const DAY_GOAL = 10;
@@ -346,9 +350,9 @@ export function createApp(config = {}) {
     if (att.status === 'in_progress') {
       return { scoreVisible: false, answersVisible: false, policy: 'after_close', releaseAt: null };
     }
-    const asg = db.get('SELECT show_result, close_at, max_attempts FROM assignments WHERE id = ?', att.assignment_id);
+    const asg = db.get('SELECT show_result, close_at, max_attempts, shared_exam_id FROM assignments WHERE id = ?', att.assignment_id);
     if (!asg) return { scoreVisible: false, answersVisible: false, policy: 'after_close', releaseAt: null };
-    const releaseAt = asg.close_at + (asg.max_attempts > 1 ? SAVE_GRACE_MS : 0);
+    const releaseAt = assignmentReleaseAt(asg);
     const closed = now() > releaseAt;
     const policy = asg.show_result || 'score_only_until_close';
     const scoreVisible = policy === 'after_submit' || policy === 'score_only_until_close' || closed;
@@ -432,7 +436,7 @@ export function createApp(config = {}) {
   function lockedAnswerData(studentId) {
     const tNow = now();
     const rows = db.all(
-      `SELECT a.id, a.layout_json, a.status, s.show_result, s.close_at, s.max_attempts
+      `SELECT a.id, a.layout_json, a.status, s.show_result, s.close_at, s.max_attempts, s.shared_exam_id
        FROM attempts a
        JOIN assignments s ON s.id = a.assignment_id
        WHERE a.student_id = ? AND a.kind = 'assignment'`,
@@ -442,7 +446,7 @@ export function createApp(config = {}) {
     const questionIds = new Set();
     for (const r of rows) {
       const policy = r.show_result || 'score_only_until_close';
-      const closed = !r.close_at || tNow > r.close_at + (r.max_attempts > 1 ? SAVE_GRACE_MS : 0);
+      const closed = !r.close_at || tNow > assignmentReleaseAt(r);
       const answersVisible = r.status !== 'in_progress' && (policy === 'after_submit' || closed);
       if (!answersVisible) {
         attemptIds.add(r.id);
@@ -462,7 +466,7 @@ export function createApp(config = {}) {
     const classes = studentClassIds(studentId);
     if (classes.length) {
       const pending = db.all(`SELECT a.* FROM assignments a
-        WHERE a.lifecycle = 'published' AND a.class_id IN (${classes.map(() => '?').join(',')}) AND a.open_at <= ? AND a.close_at + CASE WHEN a.max_attempts > 1 THEN ? ELSE 0 END >= ?
+        WHERE a.lifecycle = 'published' AND a.class_id IN (${classes.map(() => '?').join(',')}) AND a.open_at <= ? AND a.close_at + CASE WHEN a.max_attempts > 1 OR a.shared_exam_id IS NOT NULL THEN ? ELSE 0 END >= ?
         AND NOT EXISTS (SELECT 1 FROM attempts t WHERE t.assignment_id = a.id AND t.student_id = ?)`,
         ...classes, tNow, SAVE_GRACE_MS, tNow, studentId);
       for (const assignment of pending) {
@@ -887,6 +891,7 @@ export function createApp(config = {}) {
     SESSION_MS,
     DAY_GOAL,
     SAVE_GRACE_MS,
+    assignmentReleaseAt,
     LATE_WINDOW_MS,
     DUMMY_HASH,
     dayKey,

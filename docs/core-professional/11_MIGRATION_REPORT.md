@@ -9,3 +9,7 @@ Triển khai và rollback dùng cùng ổ đĩa bền vững. Trước triển k
 Bài cũ nhận `lifecycle = 'published'`, `max_attempts = 1`. Lượt cũ nhận `attempt_no = 1`. Chỉ mục duy nhất cũ theo bài/học sinh được thay bằng chỉ mục theo bài/học sinh/số lượt và một lượt đang làm. Thao tác thay chỉ mục nằm trong giao dịch. View `assignment_latest_attempts` giữ một hàng cho mỗi học sinh ở dữ liệu báo cáo, không sao chép dữ liệu.
 
 Trước khi triển khai, sao lưu và thử restore. Khi đã ghi nhiều lượt trên một bài, chạy lại mã cũ có thể thất bại khi dựng chỉ mục cũ. Để lùi phiên bản mà vẫn bảo toàn lịch sử, giữ schema mới cùng mã tương thích hoặc lưu bản sao dữ liệu sau nâng cấp và hoàn nguyên bằng bản sao trước migration theo quy trình vận hành. Không xóa lượt làm để ép mã cũ khởi động.
+
+## Migration kỳ thi chung
+
+Tạo bảng `shared_exams`, thêm cột khóa ngoại nullable `assignments.shared_exam_id` và chỉ mục tra cứu. Bài giao hiện hữu giữ giá trị NULL. Chạy migration trước khi phát hành kỳ thi chung. Nếu cần rollback mã sau khi đã ghi kỳ thi chung, hãy giữ bản sao SQLite sau nâng cấp để bảo toàn liên kết giữa các lớp và kiểm tra lại cách vận hành các kỳ thi đó trước khi mở thi.

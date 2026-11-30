@@ -33,3 +33,10 @@ QR tạo trong trình duyệt theo yêu cầu với `qrcode-generator@2.0.4` (MI
 `POST /api/attempts/start` vẫn mở hoặc quay lại lượt mới nhất. Để bắt đầu lượt kế tiếp, gửi `retryAfterAttemptId` của lượt đã nộp. Gửi lại cùng yêu cầu trả đúng lượt đã tạo; không tiêu tốn thêm lượt. Một học sinh chỉ có một lượt đang làm cho mỗi bài giao. Với xáo trộn riêng từng học sinh, lượt sau dùng seed riêng; mã đã chỉ định giữ nguyên.
 
 Bài nhiều lượt dùng `after_close`, bao gồm điểm và đáp án. Hệ thống đợi hết 30 giây ân hạn lưu sau giờ đóng. Hạn từng lượt không thể vượt giờ đóng chung. Không công bố sớm hoặc gia hạn lại sau khi đã đóng, vì đáp án có thể đã được mở. Bảng lớp, báo cáo và CSV/XLSX dùng lượt mới nhất theo thứ tự bắt đầu, kể cả khi lượt đó còn đang làm. Các lượt cũ vẫn giữ trong lịch sử và dùng để đối chiếu, phúc khảo, chấm lại. Chính sách điểm cao nhất hoặc trung bình và quản lý kỳ thi chung nhiều lớp chưa triển khai.
+
+
+## Kỳ thi chung nhiều lớp
+
+Truyền `sharedExam: true` cùng ít nhất hai lớp cho `POST /api/assignments`. Phản hồi gồm `ids` của từng bài giao và `sharedExamId`. Danh sách người nhận được chốt theo từng lớp lúc tạo. Nếu một học sinh xuất hiện ở nhiều lớp trong danh sách người nhận, API từ chối để mỗi em chỉ có một nơi dự thi. Bài giao hiện có giữ nguyên quy tắc đối tượng.
+
+`GET /api/shared-exams` và `GET /api/shared-exams/:id` chỉ hiển thị kỳ thi khi nhân sự quản lý được tất cả lớp liên quan. Phát hành, hủy và gia hạn có hiệu lực với tất cả các lớp trong cùng một giao dịch. Nếu bất kỳ lớp nào đã có lượt thi hoặc bài tự luận, kỳ thi không thể hủy. Khi hủy thành công, các link vào thi bị thu hồi. Điểm và đáp án được công bố theo chính sách sau giờ đóng chung. Báo cáo chấm vẫn ở cấp lớp.

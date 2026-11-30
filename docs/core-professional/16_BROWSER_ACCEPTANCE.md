@@ -13,3 +13,6 @@ Chromium đã tìm ra lỗi tích hợp khiến trường `token` trong phản h
 Bổ sung kiểm tra đăng nhập Admin, mở ngân hàng và menu chương trình ở desktop/mobile. Đây là smoke điều hướng, chưa bao phủ vòng đời nhập, duyệt và phát hành trên trình duyệt.
 
 Kiểm tra riêng trên bản build production ở 360, 390, 768, 1024 và 1440 px cho ba màn hình đại diện. Trang chủ giáo viên, trang chủ học sinh và ngân hàng Admin đạt 15/15 phép đo với độ tràn ngang toàn trang bằng 0. Không ghi nhận lỗi JavaScript hoặc phản hồi API HTTP lỗi trong các phép đo này. Lưu ảnh 390 và 1440 px cho mỗi vai trò trên máy audit.
+
+
+Luồng kỳ thi chung kiểm tra Admin mở danh sách, vào báo cáo một lớp, thấy cả hai lớp và phát hành bằng Enter khi nút có tiêu điểm. Kiểm tra phản hồi thành công cùng trạng thái phát hành của cả hai bài giao. Luồng tài sản từ nhập ảnh tới chọn vùng và xuất Word đã chạy, còn thiếu kiểm thử vòng đời kho tài sản. Cần nghiệm thu thêm thứ tự Tab, tên điều khiển và thông báo động với trình đọc màn hình.

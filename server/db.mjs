@@ -45,6 +45,9 @@ CREATE TABLE IF NOT EXISTS assignments (
   title TEXT NOT NULL, open_at INTEGER NOT NULL, close_at INTEGER NOT NULL, duration_min INTEGER NOT NULL,
   show_result TEXT NOT NULL DEFAULT 'after_submit', created_by INTEGER NOT NULL, created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS shared_exams (
+  id INTEGER PRIMARY KEY, school_id INTEGER NOT NULL REFERENCES schools(id)
+);
 CREATE TABLE IF NOT EXISTS assignment_links (
   assignment_id INTEGER PRIMARY KEY REFERENCES assignments(id) ON DELETE CASCADE,
   token_hash TEXT NOT NULL UNIQUE,
@@ -233,6 +236,7 @@ const ADDED_COLUMNS = [
   ['attempts', 'snapshot_json', 'TEXT'],
   ['attempts', 'score_override', 'REAL'],
   ['attempts', 'attempt_no', 'INTEGER NOT NULL DEFAULT 1 CHECK (attempt_no >= 1)'],
+  ['assignments', 'shared_exam_id', 'INTEGER REFERENCES shared_exams(id)'],
   ['assignments', 'max_attempts', 'INTEGER NOT NULL DEFAULT 1 CHECK (max_attempts BETWEEN 1 AND 10)'],
   ['assignments', 'lifecycle', "TEXT NOT NULL DEFAULT 'published' CHECK (lifecycle IN ('draft','published','cancelled'))"],
   // Kho câu: NULL = câu cũ (dùng chung như trước), 'common' = kho chung của chủ web, 'private' = kho riêng của người tạo
@@ -274,6 +278,7 @@ export function migrate(db) {
     DROP INDEX IF EXISTS att_one;
     CREATE UNIQUE INDEX IF NOT EXISTS att_sequence ON attempts(assignment_id, student_id, attempt_no) WHERE assignment_id IS NOT NULL;
     CREATE UNIQUE INDEX IF NOT EXISTS att_active ON attempts(assignment_id, student_id) WHERE assignment_id IS NOT NULL AND status = 'in_progress';
+    CREATE INDEX IF NOT EXISTS assignment_shared_exam ON assignments(shared_exam_id);
     CREATE VIEW IF NOT EXISTS assignment_latest_attempts AS
       SELECT t.* FROM attempts t WHERE t.assignment_id IS NOT NULL AND NOT EXISTS (
         SELECT 1 FROM attempts newer WHERE newer.assignment_id = t.assignment_id AND newer.student_id = t.student_id AND newer.attempt_no > t.attempt_no

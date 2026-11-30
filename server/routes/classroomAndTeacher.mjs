@@ -908,6 +908,8 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     const variantMode = body.variantMode === 'list' ? 'list' : body.variantMode === 'per_student' ? 'per_student' : 'random';
     const list = variantMode === 'list' && body.variantList && typeof body.variantList === 'object' ? body.variantList : {};
     const requestedModuleId = body.moduleId ? Number(body.moduleId) : null;
+    const sharedExam = body.sharedExam === true;
+    if (sharedExam && classIds.length < 2) fail(400, 'Chọn ít nhất hai lớp cho kỳ thi chung.');
     const targetedAudience = body.studentIds !== undefined;
     if (targetedAudience && (!Array.isArray(body.studentIds) || !body.studentIds.length ||
         body.studentIds.length > 5000 || body.studentIds.some(id => !Number.isSafeInteger(id) || id <= 0))) {
@@ -917,9 +919,12 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     const coveredStudents = new Set();
     const plans = classIds.map((c) => {
       const studentIds = classStudents(c).map(r => r.id).filter(id => !targetedAudience || requested.has(id));
-      if (targetedAudience && !studentIds.length) fail(400, 'Mỗi lớp được chọn cần có ít nhất một học sinh nhận bài.');
+      if (sharedExam && studentIds.some(id => coveredStudents.has(id))) {
+        fail(400, 'Kỳ thi chung cần danh sách không trùng học sinh giữa các lớp.');
+      }
+      if ((targetedAudience || sharedExam) && !studentIds.length) fail(400, 'Mỗi lớp được chọn cần có ít nhất một học sinh nhận bài.');
       for (const id of studentIds) coveredStudents.add(id);
-      const target = targetedAudience ? JSON.stringify(studentIds) : null;
+      const target = targetedAudience || sharedExam ? JSON.stringify(studentIds) : null;
       const own = Object.fromEntries(Object.entries(list).filter(([sid]) => studentIds.includes(Number(sid))));
       if (variantMode === 'per_student') return { target, variants: {} };
       const res = assignVariants({ studentIds, codes, mode: variantMode, seed: `${exam.id}-${c}-${body.variantSeed ?? now()}`, list: own });
@@ -930,50 +935,80 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     const covered = new Set(plans.flatMap(({ variants }) => Object.keys(variants)));
     for (const sid of Object.keys(list)) if (!covered.has(String(sid))) fail(400, `Học sinh #${sid} không thuộc lớp được giao.`);
     const defaultResultPolicy = mode === 'exam' ? 'score_only_until_close' : 'after_submit';
-    const showResultPolicy = maxAttempts > 1 ? 'after_close' : ['after_submit', 'score_only_until_close', 'after_close'].includes(body.showResult)
+    const showResultPolicy = sharedExam || maxAttempts > 1 ? 'after_close' : ['after_submit', 'score_only_until_close', 'after_close'].includes(body.showResult)
       ? body.showResult
       : defaultResultPolicy;
-    const ids = db.tx(() => {
+    const result = db.tx(() => {
+      const sharedExamId = sharedExam ? Number(db.run('INSERT INTO shared_exams (school_id) VALUES (?)', user.school_id).lastInsertRowid) : null;
       const created = classIds.map((c, i) => {
         const modOk = requestedModuleId ? db.get('SELECT id FROM class_modules WHERE id = ? AND class_id = ?', requestedModuleId, c)?.id ?? null : null;
         return Number(
           db.run(
-            'INSERT INTO assignments (school_id, exam_id, class_id, mode, title, open_at, close_at, duration_min, show_result, created_by, created_at, variant_mode, variant_map_json, module_id, written_work, target_json, max_attempts, lifecycle) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-            user.school_id, exam.id, c, mode, String(body.title || exam.title), openAt, closeAt, duration, showResultPolicy, user.id, now(), variantMode, JSON.stringify(plans[i].variants), modOk, mode === 'homework' && body.writtenWork === true ? 1 : 0, plans[i].target, maxAttempts, lifecycle,
+            'INSERT INTO assignments (school_id, exam_id, class_id, mode, title, open_at, close_at, duration_min, show_result, created_by, created_at, variant_mode, variant_map_json, module_id, written_work, target_json, max_attempts, lifecycle, shared_exam_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            user.school_id, exam.id, c, mode, String(body.title || exam.title), openAt, closeAt, duration, showResultPolicy, user.id, now(), variantMode, JSON.stringify(plans[i].variants), modOk, mode === 'homework' && body.writtenWork === true ? 1 : 0, plans[i].target, maxAttempts, lifecycle, sharedExamId,
           ).lastInsertRowid,
         );
       });
       audit(user, 'assignment_create', `đề #${exam.id} → lớp ${classIds.join(',')}`, ip);
-      return created;
+      return { ids: created, ...(sharedExamId ? { sharedExamId } : {}) };
     });
-    return { ids };
+    return result;
   });
 
   function distributionAssignment(user, id) {
-    const assignment = db.get('SELECT id, class_id, close_at, lifecycle FROM assignments WHERE id = ? AND school_id = ?', posInt(id), user.school_id);
+    const assignment = db.get('SELECT id, class_id, close_at, lifecycle, shared_exam_id FROM assignments WHERE id = ? AND school_id = ?', posInt(id), user.school_id);
     if (!assignment || !teacherClassIds(user).includes(assignment.class_id)) fail(404, 'Không tìm thấy bài giao.');
     return assignment;
   }
 
+  function sharedExamAssignments(user, id) {
+    const group = db.get('SELECT id FROM shared_exams WHERE id = ? AND school_id = ?', id, user.school_id);
+    const rows = group ? db.all(`SELECT a.id, a.class_id, a.close_at, a.lifecycle, c.name AS className, a.title
+      FROM assignments a JOIN classes c ON c.id = a.class_id WHERE a.shared_exam_id = ? AND a.school_id = ? ORDER BY a.id`, id, user.school_id) : [];
+    const allowed = new Set(teacherClassIds(user));
+    if (!rows.length || rows.some(row => !allowed.has(row.class_id))) fail(404, 'Không tìm thấy kỳ thi chung.');
+    return rows;
+  }
+
+  route('GET', '/api/shared-exams', STAFF, ({ user }) => ({
+    exams: db.all(`SELECT grouped.id, first.id AS assignmentId, first.class_id AS classId, first.title, first.lifecycle,
+          first.open_at AS openAt, first.close_at AS closeAt, grouped.classCount
+        FROM (
+          SELECT a.shared_exam_id AS id, MIN(a.id) AS firstId, COUNT(*) AS classCount
+          FROM assignments a JOIN shared_exams e ON e.id = a.shared_exam_id
+          WHERE a.school_id = ? AND e.school_id = a.school_id
+          GROUP BY a.shared_exam_id
+          HAVING SUM(CASE WHEN a.class_id NOT IN (SELECT value FROM json_each(?)) THEN 1 ELSE 0 END) = 0
+        ) grouped JOIN assignments first ON first.id = grouped.firstId
+        ORDER BY grouped.id DESC LIMIT 100`, user.school_id, JSON.stringify(teacherClassIds(user))),
+  }));
+
+  route('GET', '/api/shared-exams/:id', STAFF, ({ user, params }) => {
+    const classes = sharedExamAssignments(user, posInt(params.id));
+    return { title: classes[0].title, lifecycle: classes[0].lifecycle, classes };
+  });
+
   route('POST', '/api/assignments/:id/lifecycle', STAFF, ({ user, params, body, ip }) => {
     const a = distributionAssignment(user, params.id);
+    const rows = a.shared_exam_id ? sharedExamAssignments(user, a.shared_exam_id) : [a];
     const action = body?.action;
     if (!['publish', 'cancel'].includes(action)) fail(400, 'Chọn phát hành hoặc hủy bài giao.');
     const next = action === 'publish' ? 'published' : 'cancelled';
-    if (a.lifecycle === next) return { lifecycle: next };
-    if (a.lifecycle === 'cancelled') fail(409, 'Bài giao đã hủy.');
-    if (action === 'publish') {
-      requireActiveClass(a.class_id);
-      if (a.close_at <= now()) fail(409, 'Hãy gia hạn bài trước khi phát hành.');
-    }
     db.tx(() => {
-      if (action === 'cancel' && (db.get('SELECT 1 FROM attempts WHERE assignment_id = ? LIMIT 1', a.id) ||
-          db.get('SELECT 1 FROM written_work_submissions WHERE assignment_id = ? LIMIT 1', a.id))) {
-        fail(409, 'Không thể hủy bài đã có lượt làm.');
+      for (const item of rows) {
+        if (item.lifecycle === next) continue;
+        if (item.lifecycle === 'cancelled') fail(409, 'Bài giao đã hủy.');
+        if (action === 'publish') {
+          requireActiveClass(item.class_id);
+          if (item.close_at <= now()) fail(409, 'Hãy gia hạn bài trước khi phát hành.');
+        } else if (db.get('SELECT 1 FROM attempts WHERE assignment_id = ? LIMIT 1', item.id) ||
+            db.get('SELECT 1 FROM written_work_submissions WHERE assignment_id = ? LIMIT 1', item.id)) {
+          fail(409, 'Không thể hủy bài đã có lượt làm.');
+        }
+        db.run('UPDATE assignments SET lifecycle = ? WHERE id = ?', next, item.id);
+        if (action === 'cancel') db.run('DELETE FROM assignment_links WHERE assignment_id = ?', item.id);
+        audit(user, 'assignment_lifecycle', null, ip, { target: `assignment:${item.id}`, old: { lifecycle: item.lifecycle }, new: { lifecycle: next } });
       }
-      db.run('UPDATE assignments SET lifecycle = ? WHERE id = ?', next, a.id);
-      if (action === 'cancel') db.run('DELETE FROM assignment_links WHERE assignment_id = ?', a.id);
-      audit(user, 'assignment_lifecycle', null, ip, { target: `assignment:${a.id}`, old: { lifecycle: a.lifecycle }, new: { lifecycle: next } });
     });
     return { lifecycle: next };
   });
@@ -1014,6 +1049,7 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     const asgId = posInt(params.id);
     const a = asgId ? db.get('SELECT * FROM assignments WHERE id = ? AND school_id = ?', asgId, user.school_id) : null;
     if (!a || !teacherClassIds(user).includes(a.class_id)) fail(404, 'Không tìm thấy bài giao.');
+    if (a.shared_exam_id) fail(409, 'Kỳ thi chung công bố theo lịch đã đặt.');
     if (a.lifecycle !== 'published' || (a.max_attempts > 1 && now() <= a.close_at + SAVE_GRACE_MS)) fail(409, 'Bài nhiều lượt chỉ công bố đáp án sau khi đóng.');
     db.run("UPDATE assignments SET show_result = 'after_submit' WHERE id = ?", a.id);
     audit(user, 'assignment_release_results', `công bố đáp án bài giao #${a.id}`, ip, { target: `assignment:${a.id}` });
@@ -1266,7 +1302,7 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     for (const t of done) hist[Math.min(10, Math.floor(t.score10))]++;
     audit(user, 'report_view', `bài giao #${a.id}`, ip);
     return {
-      assignment: { id: a.id, classId: a.class_id, title: a.title, mode: a.mode, className: a.class_name, openAt: a.open_at, closeAt: a.close_at, durationMin: a.duration_min, examId: a.exam_id, writtenWork: Boolean(a.written_work), lifecycle: a.lifecycle, maxAttempts: a.max_attempts, showResult: a.show_result || 'after_submit' },
+      assignment: { id: a.id, classId: a.class_id, title: a.title, mode: a.mode, className: a.class_name, openAt: a.open_at, closeAt: a.close_at, durationMin: a.duration_min, examId: a.exam_id, writtenWork: Boolean(a.written_work), lifecycle: a.lifecycle, sharedExamId: a.shared_exam_id, maxAttempts: a.max_attempts, showResult: a.show_result || 'after_submit' },
       summary: {
         students: students.length,
         submitted: done.length,
@@ -1321,11 +1357,11 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     const reason = needReason(body);
     if (att.status === 'in_progress') fail(400, 'Bài đang làm, không cần mở lại.');
     const latest = db.get('SELECT id FROM assignment_latest_attempts WHERE assignment_id = ? AND student_id = ?', att.assignment_id, att.student_id);
-    const assignment = db.get('SELECT max_attempts, close_at FROM assignments WHERE id = ?', att.assignment_id);
-    if (latest?.id !== att.id || (assignment?.max_attempts > 1 && now() > assignment.close_at)) fail(409, 'Không thể mở lại lượt cũ hoặc bài nhiều lượt đã đóng.');
+    const assignment = db.get('SELECT max_attempts, close_at, shared_exam_id FROM assignments WHERE id = ?', att.assignment_id);
+    if (latest?.id !== att.id || ((assignment?.max_attempts > 1 || assignment?.shared_exam_id) && now() > assignment.close_at)) fail(409, 'Không thể mở lại lượt cũ hoặc bài nhiều lượt đã đóng.');
     const minutes = Math.min(180, Math.max(5, Number(body.minutes) || 15));
     const requestedDeadline = now() + minutes * 60000;
-    const deadline = assignment?.max_attempts > 1 ? Math.min(requestedDeadline, assignment.close_at) : requestedDeadline;
+    const deadline = (assignment?.max_attempts > 1 || assignment?.shared_exam_id) ? Math.min(requestedDeadline, assignment.close_at) : requestedDeadline;
     db.tx(() => {
       db.run('DELETE FROM evidence WHERE attempt_id = ?', att.id);
       db.run("UPDATE attempts SET status = 'in_progress', submitted_at = NULL, score10 = NULL, points = NULL, max_points = NULL, score_override = NULL, result_json = NULL, diagnosis_json = NULL, late_json = NULL, deadline_at = ? WHERE id = ?", deadline, att.id);
@@ -1353,9 +1389,9 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     if (!Number(body.minutes)) fail(400, 'Nhập số phút gia hạn.');
     const minutes = Math.min(120, Math.max(1, Number(body.minutes)));
     const requestedDeadline = (att.deadline_at ?? now()) + minutes * 60000;
-    const assignment = db.get('SELECT max_attempts, close_at FROM assignments WHERE id = ?', att.assignment_id);
-    const deadline = assignment?.max_attempts > 1 ? Math.min(requestedDeadline, assignment.close_at) : requestedDeadline;
-    if (assignment?.max_attempts > 1 && (deadline <= now() || deadline <= att.deadline_at)) fail(409, 'Hạn lượt làm không được vượt quá giờ đóng bài nhiều lượt.');
+    const assignment = db.get('SELECT max_attempts, close_at, shared_exam_id FROM assignments WHERE id = ?', att.assignment_id);
+    const deadline = (assignment?.max_attempts > 1 || assignment?.shared_exam_id) ? Math.min(requestedDeadline, assignment.close_at) : requestedDeadline;
+    if ((assignment?.max_attempts > 1 || assignment?.shared_exam_id) && (deadline <= now() || deadline <= att.deadline_at)) fail(409, 'Hạn lượt làm không được vượt quá giờ đóng bài nhiều lượt.');
     db.run('UPDATE attempts SET deadline_at = ? WHERE id = ?', deadline, att.id);
     audit(user, 'attempt_extend', `bài làm #${att.id} +${minutes} phút`, ip, { target: `attempt:${att.id}`, old: { deadline_at: att.deadline_at }, new: { deadline_at: deadline }, reason: body.reason });
     return { ok: true, deadlineAt: deadline };
@@ -1368,16 +1404,20 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     if (a.school_id !== user.school_id) deny(user, 'assignment_extend', target, 'Bài giao không thuộc trường của bạn.', ip);
     if (!teacherClassIds(user).includes(a.class_id)) deny(user, 'assignment_extend', target, 'Bạn không phụ trách lớp này.', ip);
     requireActiveClass(a.class_id);
-    if (a.lifecycle === 'cancelled' || (a.lifecycle === 'published' && a.max_attempts > 1 && now() > a.close_at)) {
-      fail(409, 'Không thể gia hạn bài đã hủy hoặc bài nhiều lượt đã đóng.');
+    const rows = a.shared_exam_id ? sharedExamAssignments(user, a.shared_exam_id) : [a];
+    if (a.lifecycle === 'cancelled' || (a.lifecycle === 'published' && (a.shared_exam_id || a.max_attempts > 1) && now() > a.close_at)) {
+      fail(409, 'Không thể gia hạn bài đã hủy hoặc kỳ thi đã công bố kết quả.');
     }
     const closeAt = Number(body.closeAt) || a.close_at + Math.min(14 * 1440, Math.max(0, Number(body.minutes) || 0)) * 60000;
-    if (closeAt <= a.close_at) fail(400, 'Giờ đóng mới phải sau giờ đóng hiện tại.');
+    if (!Number.isSafeInteger(closeAt) || rows.some(item => closeAt <= item.close_at)) fail(400, 'Giờ đóng mới phải sau giờ đóng hiện tại.');
     db.tx(() => {
-      db.run('UPDATE assignments SET close_at = ? WHERE id = ?', closeAt, a.id);
-      db.run("UPDATE attempts SET deadline_at = ? WHERE assignment_id = ? AND status = 'in_progress' AND deadline_at = ?", closeAt, a.id, a.close_at);
+      for (const item of rows) {
+        requireActiveClass(item.class_id);
+        db.run('UPDATE assignments SET close_at = ? WHERE id = ?', closeAt, item.id);
+        db.run("UPDATE attempts SET deadline_at = ? WHERE assignment_id = ? AND status = 'in_progress' AND deadline_at = ?", closeAt, item.id, item.close_at);
+        audit(user, 'assignment_extend', `bài giao #${item.id}`, ip, { target: `assignment:${item.id}`, old: { close_at: item.close_at }, new: { close_at: closeAt }, reason: body.reason });
+      }
     });
-    audit(user, 'assignment_extend', `bài giao #${a.id}`, ip, { target, old: { close_at: a.close_at }, new: { close_at: closeAt }, reason: body.reason });
     return { ok: true, closeAt };
   });
 
