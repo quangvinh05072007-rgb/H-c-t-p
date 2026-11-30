@@ -52,6 +52,7 @@ test('mixed PDF uses OCR on scan pages, reads columns in order and reuses the sh
     .forEach((line, i) => ctx.fillText(line, 60, 140 + i * 140));
   const second = pdf.addPage([600, 800]);
   second.drawImage(await pdf.embedPng(raster.toBuffer('image/png')), { x: 0, y: 0, width: 600, height: 800 });
+  second.drawText('Selectable document header above the scanned questions', { x: 30, y: 785, size: 9 });
 
   const result = await runImportFile('mixed.pdf', Buffer.from(await pdf.save()), { pdfImages: true });
   assert.deepEqual(result.info.scannedPages, [2]);

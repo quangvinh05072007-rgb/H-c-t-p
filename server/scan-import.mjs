@@ -143,7 +143,7 @@ function imageQuestion(segment, refs) {
     options: segment.type === 'short' ? [] : segment.type === 'tf' ? ['Ý a trong ảnh gốc', 'Ý b trong ảnh gốc', 'Ý c trong ảnh gốc', 'Ý d trong ảnh gốc'] : ['A', 'B', 'C', 'D'],
     answer: null, answerCands: segment.answerCands, explanation: segment.explanation.join('\n'), warnings: [segment.essay
       ? 'Câu tự luận được giữ dưới dạng ảnh. Kiểm tra loại câu trước khi cài đáp án chấm tự động.'
-      : 'Kiểm tra ảnh cắt, loại câu và nhập đáp án trước khi lưu.'] };
+      : 'Kiểm tra ảnh cắt, loại câu và nhập đáp án trước khi lưu. Kiểm tra cả đáp án, tô màu hoặc khoanh sẵn còn nằm trong ảnh.'] };
 }
 
 export async function importPdfQuestionImages(bytes, layouts, scannedPages, options = {}) {

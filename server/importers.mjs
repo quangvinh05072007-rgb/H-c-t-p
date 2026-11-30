@@ -32,11 +32,6 @@ export async function pdfToText(buf, { includeLayout = false, signal } = {}) {
       signal?.throwIfAborted();
       const page = await doc.getPage(p);
       const content = await page.getTextContent();
-      if (content.items.filter((it) => 'str' in it).map((it) => it.str).join('').replace(/\s/g, '').length < 20) {
-        const ops = await page.getOperatorList();
-        const imageOps = [pdfjs.OPS.paintImageXObject, pdfjs.OPS.paintInlineImageXObject, pdfjs.OPS.paintImageMaskXObject, pdfjs.OPS.paintImageXObjectRepeat];
-        if (ops.fnArray.some((op) => imageOps.includes(op))) scannedPages.push(p);
-      }
       const rows = new Map();
       const pageLines = [];
       for (const it of content.items) {
@@ -64,6 +59,15 @@ export async function pdfToText(buf, { includeLayout = false, signal } = {}) {
           const y0 = Math.max(0, baseline - Math.max(...run.map(item => item.h)));
           linesWithBounds.push({ text: joinRow(run), bbox: { x0, x1, y0, y1: baseline } });
         }
+      }
+      const nativeLength = pageLines.join('').replace(/\s/g, '').length;
+      // Treat short selectable headers or watermarks as incidental when question anchors are raster.
+      const missingAnchors = includeLayout && nativeLength < 120 &&
+        !pageLines.some(line => /^\s*(?:câu|cau|bài|bai|question)\s*\d{1,3}\b/iu.test(line));
+      if (nativeLength < 20 || missingAnchors) {
+        const ops = await page.getOperatorList();
+        const imageOps = [pdfjs.OPS.paintImageXObject, pdfjs.OPS.paintInlineImageXObject, pdfjs.OPS.paintImageMaskXObject, pdfjs.OPS.paintImageXObjectRepeat];
+        if (ops.fnArray.some(op => imageOps.includes(op))) scannedPages.push(p);
       }
       if (layout) layouts.push({ width: layout.width, height: layout.height, lines: linesWithBounds });
       lines.push(...pageLines);
