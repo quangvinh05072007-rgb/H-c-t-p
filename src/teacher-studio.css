@@ -540,6 +540,28 @@
 .teacher-quick-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
 .teacher-quick-tags > a, .teacher-quick-tags > button { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink-2); text-decoration: none; font: inherit; font-size: 12px; cursor: pointer; }
 .teacher-quick-tags > a:hover, .teacher-quick-tags > button:hover { color: var(--primary); background: var(--primary-soft); }
+
+.teacher-overview-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 0 6px;
+}
+.teacher-overview-stats > div {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.teacher-overview-stats dt { font-size: 12px; color: var(--ink-2); }
+.teacher-overview-stats dd { grid-row: 1; margin: 0; font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) {
+  .teacher-overview-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 #teacher-assignments { scroll-margin-top: 16px; }
 @media (max-width: 700px) {
   .teacher-start-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }

@@ -94,11 +94,13 @@ export function TeacherHome() {
         <a href="#/bao-cao"><BarChart3 size={15} aria-hidden="true" /> Báo cáo định kỳ</a>
       </nav>
 
-      <section className="teacher-quick-tags" aria-label="Tổng quan lớp đang hoạt động">
-        <span>{metrics.studentCount} học sinh</span>
-        <span>{metrics.pendingWritten} bài tự luận cần chấm</span>
-        <span>{metrics.pendingAppeals} phúc khảo đang chờ</span>
-        <span>{metrics.completionRate === null ? 'Chưa có dữ liệu hoàn thành' : `${metrics.completionRate}% lượt giao đã hoàn thành`}</span>
+      <section aria-label="Tổng quan lớp đang hoạt động">
+        <dl className="teacher-overview-stats">
+          <div><dt>Học sinh</dt><dd>{metrics.studentCount}</dd></div>
+          <div><dt>Bài tự luận cần chấm</dt><dd>{metrics.pendingWritten}</dd></div>
+          <div><dt>Phúc khảo đang chờ</dt><dd>{metrics.pendingAppeals}</dd></div>
+          <div><dt>Lượt giao đã hoàn thành</dt><dd>{metrics.completionRate === null ? '—' : `${metrics.completionRate}%`}</dd></div>
+        </dl>
       </section>
 
       <div className="su-split th-balanced-split">

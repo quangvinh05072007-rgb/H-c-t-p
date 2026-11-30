@@ -11,3 +11,5 @@ Playwright Chromium chạy với production build. Giáo viên dùng viewport 14
 Chromium đã tìm ra lỗi tích hợp khiến trường `token` trong phản hồi phát hành link bị client dùng làm phiên đăng nhập. Hợp đồng đổi sang `distributionToken`, và test thu hồi nhận 200 sau thay đổi. Chưa có nghiệm thu toàn trình Admin, screenshot ở đủ năm viewport, kiểm thử bàn phím toàn luồng hoặc camera thiết bị thật.
 
 Bổ sung kiểm tra đăng nhập Admin, mở ngân hàng và menu chương trình ở desktop/mobile. Đây là smoke điều hướng, chưa bao phủ vòng đời nhập, duyệt và phát hành trên trình duyệt.
+
+Kiểm tra riêng trên bản build production ở 360, 390, 768, 1024 và 1440 px cho ba màn hình đại diện. Trang chủ giáo viên, trang chủ học sinh và ngân hàng Admin đạt 15/15 phép đo với độ tràn ngang toàn trang bằng 0. Không ghi nhận lỗi JavaScript hoặc phản hồi API HTTP lỗi trong các phép đo này. Lưu ảnh 390 và 1440 px cho mỗi vai trò trên máy audit.
