@@ -1,21 +1,74 @@
 import { createRequire } from 'node:module';
+import { parseAnswerLine, resolveAnswers } from '../shared/parse.mjs';
 const require = createRequire(import.meta.url);
 
 const plain = value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toUpperCase();
+const questionLabel = /^(?:CAU|GAU|CAN|BAI|QUESTION)\s*(\d{1,3}|I|L)\s*(?:[.:),]|\(\d[\d.,]*\s*(?:D|DIEM)\))/;
+const inlineAnswer = /^\s*(?:Đáp\s*án|Đáp\s*số|Answer)\s*[:.]\s*(.+)$/iu;
+const solutionLabel = /^\s*(?:Lời\s*giải|Hướng\s*dẫn\s*giải|Giải\s*chi\s*tiết|Solution)(?:\s*[:.]\s*|\s*$)(.*)$/iu;
+
+function readingRegions(layouts) {
+  return layouts.flatMap(({ width, height, lines }, page) => {
+    const anchors = lines.filter(line => questionLabel.test(plain(line.text).trim()));
+    const left = anchors.filter(line => line.bbox.x0 < width * .33);
+    const right = anchors.filter(line => line.bbox.x0 >= width * .44 && line.bbox.x0 <= width * .72);
+    if (!left.length || !right.length) return [{ page, width, height, lines, left: 0, right: width, top: 0 }];
+    const split = Math.min(...right.map(line => line.bbox.x0)) - width * .025;
+    // Spanning headings or passages divide the page into successive reading bands.
+    const spanning = lines.filter(({ bbox }) => bbox.x0 < split && bbox.x1 > split);
+    const regions = [];
+    const addBand = (top, bottom) => {
+      const band = lines.filter(({ bbox }) => bbox.y0 >= top && bbox.y0 < bottom && !(bbox.x0 < split && bbox.x1 > split));
+      for (const [side, start, end] of [['left', 0, split], ['right', split, width]]) {
+        const content = band.filter(({ bbox }) => side === 'left' ? bbox.x0 < split : bbox.x0 >= split);
+        if (content.length) regions.push({ page, width, height: bottom, lines: content, left: start, right: end, top });
+      }
+    };
+    let top = 0;
+    for (const line of spanning.sort((a, b) => a.bbox.y0 - b.bbox.y0)) {
+      const { y0, y1 } = line.bbox;
+      if (y0 < top) {
+        const previous = regions.at(-1);
+        if (previous?.left === 0 && previous.right === width) {
+          previous.lines.push(line);
+          previous.height = top = Math.max(top, y1 + 2);
+        }
+        continue;
+      }
+      addBand(top, y0);
+      top = Math.min(height, y1 + 2);
+      regions.push({ page, width, height: top, lines: [line], left: 0, right: width, top: y0 });
+    }
+    addBand(top, height);
+    return regions;
+  });
+}
+
+function sharedRange(lines, index) {
+  const first = plain(lines[index].text).trim();
+  if (!/^(?:READ|MARK|CHOOSE|COMPLETE|DOC|DUA|SU DUNG|CHO)\b/.test(first)) return null;
+  const text = lines.slice(index, index + 3).map(line => plain(line.text).trim()).join(' ');
+  const match = text.match(/(?:QUESTIONS?\s+(?:FROM\s+)?|FROM\s+QUESTION\s+|TU\s+CAU\s+)(\d{1,3})\s*(?:TO|DEN|[-–])\s*(?:(?:QUESTION|CAU)\s+)?(\d{1,3})\b/);
+  if (!match || Number(match[1]) >= Number(match[2])) return null;
+  return { first: Number(match[1]), last: Number(match[2]) };
+}
 
 /** OCR is used only to locate boundaries. The question itself remains a source image. */
 export function locateScanQuestions(pages) {
   const questions = [];
   let part = null, sectionType = 'mcq', essay = false, current = null, stopped = false;
-  const close = (page, y) => { if (current) { current.end = { page, y }; questions.push(current); current = null; } };
+  let passage = null;
+  const close = (page, y) => { if (current) { current.end ??= { page, y }; questions.push(current); current = null; } };
   pages.forEach((page, index) => {
     if (stopped) return;
-    for (const line of [...page.lines].sort((a, b) => a.bbox.y0 - b.bbox.y0)) {
+    const lines = [...page.lines].sort((a, b) => a.bbox.y0 - b.bbox.y0 || (a.bbox.x0 ?? 0) - (b.bbox.x0 ?? 0));
+    for (const [lineIndex, line] of lines.entries()) {
       const text = plain(line.text).trim();
       if (/^(?:[-–\s]*HET(?:\s*[-–.]+)?$|(?:BANG\s+)?DAP\s*AN(?:\s+THAM KHAO)?\s*[:.]?$|BANG\s+DAP\s*AN\b)/.test(text)) { close(index, line.bbox.y0 - 8); stopped = true; break; }
       const section = text.match(/^PHAN\s+(III|II|I|[123])\b/);
       if (section) {
         close(index, line.bbox.y0 - 8);
+        passage = null;
         const detected = ({ 1: 'I', 2: 'II', 3: 'III' })[section[1]] ?? section[1];
         // In THPT 2025 papers OCR often merges the final two strokes of III.
         part = detected === 'II' && part === 'II' && /DEN\s+C[AU][UN]\s+6\b/.test(text) ? 'III' : detected;
@@ -23,13 +76,37 @@ export function locateScanQuestions(pages) {
         sectionType = essay || part === 'III' ? 'short' : part === 'II' ? 'tf' : 'mcq';
         continue;
       }
-      const question = text.match(/^(?:CAU|GAU|CAN|BAI|QUESTION)\s*(\d{1,3}|I|L)\s*(?:[.:),]|\(\d[\d.,]*\s*(?:D|DIEM)\))/);
+      const range = sharedRange(lines, lineIndex);
+      if (range && (!passage || range.first !== passage.first || range.last !== passage.last)) {
+        close(index, line.bbox.y0 - 10);
+        passage = { ...range, start: { page: index, y: Math.max(0, line.bbox.y0 - 8) } };
+        continue;
+      }
+      const question = text.match(questionLabel);
       if (question) {
         close(index, line.bbox.y0 - 10);
-        current = { num: /^[IL]$/.test(question[1]) ? 1 : Number(question[1]), part, type: sectionType, essay,
-          start: { page: index, y: Math.max(0, line.bbox.y0 - 8) }, text: [] };
+        const num = /^[IL]$/.test(question[1]) ? 1 : Number(question[1]);
+        if (passage && (num < passage.first || num > passage.last)) passage = null;
+        if (passage && !passage.end) passage.end = { page: index, y: line.bbox.y0 - 10 };
+        current = { num, part, type: sectionType, essay, passage,
+          start: { page: index, y: Math.max(0, line.bbox.y0 - 8) }, text: [], answerCands: [], explanation: [] };
       }
-      if (current) current.text.push(line.text);
+      if (!current) continue;
+      const answer = line.text.match(inlineAnswer);
+      const solution = line.text.match(solutionLabel);
+      // ASCII equivalents are common in OCR; reserve them for hiding content, not grading.
+      if (answer || solution || /^(?:DAP\s*(?:AN|SO)|LOI\s*GIAI|HUONG\s*DAN\s*GIAI)\s*(?:[:.]|$)/.test(text)) {
+        current.end ??= { page: index, y: line.bbox.y0 - 6 };
+        if (answer && !line.ocr) {
+          const value = parseAnswerLine(current.type, answer[1]);
+          if (value != null) current.answerCands.push({ src: 'line', value });
+        }
+        if (solution) {
+          current.inSolution = true;
+          if (!line.ocr && solution[1]) current.explanation.push(solution[1]);
+        }
+      } else if (!current.end) current.text.push(line.text);
+      else if (current.inSolution && !line.ocr) current.explanation.push(line.text);
     }
   });
   if (current) close(pages.length - 1, pages.at(-1).height);
@@ -64,119 +141,128 @@ function imageQuestion(segment, refs) {
   return { num: segment.num, part: segment.part, type: segment.type, stem, sourceStem: stem,
     sourcePage: segment.start.page + 1, sourceReviewed: false, visualMath: true,
     options: segment.type === 'short' ? [] : segment.type === 'tf' ? ['Ý a trong ảnh gốc', 'Ý b trong ảnh gốc', 'Ý c trong ảnh gốc', 'Ý d trong ảnh gốc'] : ['A', 'B', 'C', 'D'],
-    answer: null, explanation: '', warnings: [segment.essay
+    answer: null, answerCands: segment.answerCands, explanation: segment.explanation.join('\n'), warnings: [segment.essay
       ? 'Câu tự luận được giữ dưới dạng ảnh. Kiểm tra loại câu trước khi cài đáp án chấm tự động.'
       : 'Kiểm tra ảnh cắt, loại câu và nhập đáp án trước khi lưu.'] };
 }
 
-export async function importPdfQuestionImages(bytes, layouts, options = {}) {
-  const segments = locateScanQuestions(layouts);
-  if (!segments.length || segments.length > 100 || scanNumberingProblems(layouts, segments).length) {
-    throw Object.assign(new Error('Chưa xác định đủ ranh giới câu. Kiểm tra số câu và nhãn “Câu 1.” trong PDF.'), { status: 400 });
-  }
+export async function importPdfQuestionImages(bytes, layouts, scannedPages, options = {}) {
   const { createCanvas } = await import('@napi-rs/canvas');
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const pdf = await pdfjs.getDocument({ data: new Uint8Array(bytes), isEvalSupported: false, verbosity: 0 }).promise;
-  const questions = [];
-  const images = [];
-  let totalBytes = 0;
+  let worker;
   let renderedPage = -1;
   let canvas;
+  const images = [];
+  let totalBytes = 0;
+
+  async function render(index) {
+    if (renderedPage === index) return canvas;
+    options.signal?.throwIfAborted();
+    const page = await pdf.getPage(index + 1);
+    const base = page.getViewport({ scale: 1 });
+    const viewport = page.getViewport({ scale: Math.min(1700 / base.width, 2400 / base.height) });
+    canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
+    await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+    page.cleanup();
+    renderedPage = index;
+    return canvas;
+  }
+
   try {
-    for (const segment of segments) {
+    const pages = layouts ?? Array.from({ length: pdf.numPages }, () => null);
+    const needsOcr = scannedPages ?? pages.map((_, index) => index + 1);
+    if (needsOcr.length > 8) throw Object.assign(new Error('Mỗi lần đọc tối đa 8 trang cần OCR. Hãy chia file rồi nhập tiếp.'), { status: 400 });
+    if (needsOcr.length) {
+      const { createWorker } = await import('tesseract.js');
+      const language = require('@tesseract.js-data/vie');
+      worker = await createWorker('vie', 1, { langPath: language.langPath, gzip: true, cacheMethod: 'none' });
+      await worker.setParameters({ tessedit_pageseg_mode: '3', preserve_interword_spaces: '1' });
+      for (const number of needsOcr) {
+        options.onProgress?.({ phase: 'ocr', page: number, pages: pdf.numPages });
+        const image = await render(number - 1);
+        const { data } = await worker.recognize(image.toBuffer('image/png'), {}, { text: true, blocks: true });
+        const lines = (data.blocks ?? []).flatMap(block => (block.paragraphs ?? []).flatMap(paragraph => paragraph.lines ?? []))
+          .map(line => ({ ...line, ocr: true }));
+        pages[number - 1] = { width: image.width, height: image.height, lines, confidence: data.confidence };
+      }
+    }
+
+    const regions = readingRegions(pages);
+    const segments = locateScanQuestions(regions);
+    if (!segments.length || segments.length > 100) {
+      throw Object.assign(new Error('Chưa xác định đủ ranh giới câu. Kiểm tra số câu và nhãn “Câu 1.” trong PDF.'), { status: 400 });
+    }
+    const numbering = scanNumberingProblems(regions, segments);
+    if (numbering.length) throw Object.assign(new Error('Chưa xác định đủ ranh giới câu: ' + numbering.join(', ') + '.'), { status: 400, extra: { code: 'SCAN_BOUNDARIES_INCOMPLETE' } });
+
+    async function cropRange({ start, end }) {
       const refs = [];
-      for (let index = segment.start.page; index <= segment.end.page; index++) {
+      for (let index = start.page; index <= end.page; index++) {
         options.signal?.throwIfAborted();
-        if (renderedPage !== index) {
-          const page = await pdf.getPage(index + 1);
-          const base = page.getViewport({ scale: 1 });
-          const viewport = page.getViewport({ scale: Math.min(1700 / base.width, 2400 / base.height) });
-          canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
-          await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
-          page.cleanup();
-          renderedPage = index;
-          options.onProgress?.({ phase: 'crop', page: index + 1, pages: pdf.numPages });
-        }
-        const scale = canvas.height / layouts[index].height;
-        const top = index === segment.start.page ? Math.floor(segment.start.y * scale) : 0;
-        const bottom = index === segment.end.page ? Math.ceil(segment.end.y * scale) : canvas.height;
-        const height = Math.min(canvas.height, bottom) - top;
-        if (height < 2) continue;
-        const crop = createCanvas(canvas.width, height);
-        crop.getContext('2d').drawImage(canvas, 0, top, canvas.width, height, 0, 0, canvas.width, height);
+        const region = regions[index];
+        const first = Math.max(region.top, index === start.page ? start.y : region.top);
+        const last = Math.min(region.height, index === end.page ? end.y : region.height);
+        if (last <= first) continue;
+        const source = await render(region.page);
+        const scaleX = source.width / pages[region.page].width;
+        const scaleY = source.height / pages[region.page].height;
+        const x = Math.floor(region.left * scaleX);
+        const y = Math.floor(first * scaleY);
+        const width = Math.min(source.width, Math.ceil(region.right * scaleX)) - x;
+        const height = Math.min(source.height, Math.ceil(last * scaleY)) - y;
+        if (height < 2 || width < 2) continue;
+        const crop = createCanvas(width, height);
+        crop.getContext('2d').drawImage(source, x, y, width, height, 0, 0, width, height);
         const data = crop.toBuffer('image/png');
         totalBytes += data.length;
         if (data.length > 5 * 1024 * 1024 || totalBytes > 25 * 1024 * 1024) {
           throw Object.assign(new Error('Ảnh câu hỏi vượt giới hạn dung lượng. Hãy chia nhỏ PDF.'), { status: 400 });
         }
-        const key = `scan${questions.length + 1}p${index + 1}`;
-        images.push({ key, mime: 'image/png', data, cx: 6000000, cy: Math.round(height / canvas.width * 6000000) });
-        refs.push(`[[img:${key}]]`);
+        const key = 'scan' + (images.length + 1);
+        images.push({ key, mime: 'image/png', data, cx: 6000000, cy: Math.round(height / width * 6000000) });
+        refs.push('[[img:' + key + ']]');
+        options.onProgress?.({ phase: 'crop', page: region.page + 1, pages: pdf.numPages });
       }
-      if (!refs.length) throw Object.assign(new Error(`Không cắt được ảnh câu ${segment.num}.`), { status: 400 });
-      questions.push(imageQuestion(segment, refs));
+      return refs;
     }
-    const warnings = ['Mỗi câu được giữ dưới dạng ảnh. Kiểm tra vùng cắt và nhập bảng đáp án trước khi lưu.'];
+
+    const questions = [];
+    const passages = new Map();
+    const ocrIndexes = new Set(needsOcr.map(number => number - 1));
+    for (const segment of segments) {
+      if (segment.passage && !passages.has(segment.passage)) {
+        const refs = await cropRange(segment.passage);
+        if (!refs.length) throw Object.assign(new Error('Không cắt được đoạn dùng chung trước câu ' + segment.num + '.'), { status: 400 });
+        passages.set(segment.passage, refs);
+      }
+      const refs = await cropRange(segment);
+      if (!refs.length) throw Object.assign(new Error('Không cắt được ảnh câu ' + segment.num + '.'), { status: 400 });
+      const sourcePage = regions[segment.start.page].page + 1;
+      const shared = passages.get(segment.passage) ?? [];
+      const question = imageQuestion(segment, [...shared, ...refs]);
+      if (shared.length) question.sharedStem = shared.join('\n');
+      question.sourcePage = sourcePage;
+      if (regions.slice(segment.start.page, segment.end.page + 1).some(region => ocrIndexes.has(region.page))) question.ocrText = segment.text.join('\n');
+      questions.push(question);
+    }
+
+    resolveAnswers(questions);
+    const warnings = ['Kiểm tra vùng cắt và xác nhận đáp án trước khi lưu.'];
+    const withHiddenNotes = segments.filter(segment => segment.end && (segment.answerCands.length || segment.inSolution)).length;
+    if (withHiddenNotes) warnings.push('Đã tách dòng đáp án hoặc lời giải có nhãn khỏi ảnh của ' + withHiddenNotes + ' câu. Kiểm tra lại nếu đề có đáp án in ngay trong phần câu hỏi.');
+    if (needsOcr.length) warnings.push('Đã dùng OCR tìm ranh giới câu ở ' + needsOcr.length + ' trang scan.');
+    if (passages.size) warnings.push('Đã ghép ' + passages.size + ' đoạn hoặc hướng dẫn dùng chung vào các câu thuộc phạm vi tương ứng.');
     if (segments.some(segment => segment.essay)) warnings.push('Đề có phần tự luận. Ảnh vẫn giữ nội dung gốc, nhưng hệ thống hiện chỉ chấm tự động trắc nghiệm, đúng/sai và trả lời ngắn.');
-    return { questions, images, info: { kind: 'pdf-scan', engine: 'Ảnh cắt từ PDF', pages: pdf.numPages }, warnings };
+    const info = { kind: 'pdf-scan', engine: needsOcr.length ? 'OCR cục bộ + ảnh nguồn' : 'Ảnh cắt từ PDF', pages: pdf.numPages,
+      scannedPages: needsOcr, sharedPassages: passages.size };
+    return { questions, images, warnings, info };
   } finally {
+    await worker?.terminate();
     await pdf.destroy();
   }
 }
 
-export async function importScannedPdf(bytes, options = {}) {
-  const { createCanvas } = await import('@napi-rs/canvas');
-  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
-  const { createWorker } = await import('tesseract.js');
-  const language = require('@tesseract.js-data/vie');
-  const document = await pdfjs.getDocument({ data: new Uint8Array(bytes), isEvalSupported: false, verbosity: 0 }).promise;
-  let worker;
-  const pages = [];
-  try {
-    if (document.numPages > 8) throw Object.assign(new Error('Mỗi lần đọc PDF scan tối đa 8 trang. Hãy chia file rồi nhập tiếp.'), { status: 400 });
-    worker = await createWorker('vie', 1, { langPath: language.langPath, gzip: true, cacheMethod: 'none',
-      logger: progress => options.onProgress?.({ phase: 'ocr', page: pages.length + 1, pages: document.numPages, progress: progress.progress ?? 0 }) });
-    await worker.setParameters({ tessedit_pageseg_mode: '3', preserve_interword_spaces: '1' });
-    for (let number = 1; number <= document.numPages; number++) {
-      options.signal?.throwIfAborted();
-      const page = await document.getPage(number);
-      const base = page.getViewport({ scale: 1 });
-      const viewport = page.getViewport({ scale: Math.min(1700 / base.width, 2400 / base.height) });
-      const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
-      await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
-      const image = canvas.toBuffer('image/png');
-      const { data } = await worker.recognize(image, {}, { text: true, blocks: true });
-      const lines = (data.blocks ?? []).flatMap(b => (b.paragraphs ?? []).flatMap(p => p.lines ?? []));
-      pages.push({ canvas, width: canvas.width, height: canvas.height, lines, text: data.text, confidence: data.confidence });
-      page.cleanup();
-      options.onProgress?.({ phase: 'ocr', page: number, pages: document.numPages, progress: 1 });
-    }
-    const segments = locateScanQuestions(pages);
-    if (!segments.length || segments.length > 100) throw Object.assign(new Error('Chưa xác định được ranh giới câu trong bản scan. Hãy dùng bản Word hoặc PDF rõ hơn có nhãn “Câu 1.”.'), { status: 400 });
-    const numbering = scanNumberingProblems(pages, segments);
-    if (numbering.length) throw Object.assign(new Error(`OCR chưa xác định đủ ranh giới câu: ${numbering.join(', ')}. Hãy dùng bản scan rõ hơn hoặc bản Word; hệ thống không tự gộp hay bỏ câu.`), { status: 400, extra: { code: 'SCAN_BOUNDARIES_INCOMPLETE' } });
-    const images = [];
-    const questions = segments.map((segment, index) => {
-      const refs = [];
-      for (let pageIndex = segment.start.page; pageIndex <= segment.end.page; pageIndex++) {
-        const page = pages[pageIndex];
-        const y = pageIndex === segment.start.page ? segment.start.y : 0;
-        const end = pageIndex === segment.end.page ? segment.end.y : page.height;
-        const height = Math.min(page.height - y, Math.ceil(end - y));
-        if (height < 2) continue;
-        const crop = createCanvas(page.width, height);
-        crop.getContext('2d').drawImage(page.canvas, 0, y, page.width, height, 0, 0, page.width, height);
-        const key = `scan${index + 1}p${pageIndex + 1}`;
-        images.push({ key, mime: 'image/png', data: crop.toBuffer('image/png'), cx: 6000000, cy: Math.round(height / page.width * 6000000) });
-        refs.push(`[[img:${key}]]`);
-      }
-      return { ...imageQuestion(segment, refs), ocrText: segment.text.join('\n') };
-    });
-    if (images.reduce((n, image) => n + image.data.length, 0) > 25 * 1024 * 1024) throw Object.assign(new Error('Ảnh câu hỏi vượt quá 25 MB; hãy chia nhỏ PDF scan.'), { status: 400 });
-    return { questions, images, warnings: ['Bản scan được xử lý cục bộ. Công thức và hình giữ trong ảnh gốc; chữ OCR chỉ giúp tìm ranh giới câu, không dùng làm đáp án. Đối chiếu từng câu trước khi lưu.'],
-      info: { kind: 'pdf-scan', engine: 'OCR cục bộ + ảnh nguồn', pages: document.numPages, detectedHeadings: pages.flatMap(p => p.lines.filter(l => /^PH/i.test(l.text.trim())).map(l => l.text)), confidence: Math.round(pages.reduce((n, p) => n + p.confidence, 0) / pages.length) } };
-  } finally {
-    await worker?.terminate();
-    await document.destroy();
-  }
+export function importScannedPdf(bytes, options = {}) {
+  return importPdfQuestionImages(bytes, null, null, options);
 }

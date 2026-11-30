@@ -50,12 +50,22 @@ export async function pdfToText(buf, { includeLayout = false, signal } = {}) {
       for (const [y, items] of [...rows.entries()].sort((a, b) => b[0] - a[0])) {
         const text = joinRow(items.sort((a, b) => a.x - b.x));
         pageLines.push(text);
-        if (layout) {
-          const top = layout.convertToViewportPoint(items[0].x, y)[1] - Math.max(...items.map(item => item.h));
-          linesWithBounds.push({ text, bbox: { y0: Math.max(0, top) } });
+        if (!layout) continue;
+        const runs = [];
+        for (const item of items.filter(item => item.s.trim())) {
+          const run = runs.at(-1);
+          const previous = run?.at(-1);
+          if (previous && item.x - previous.x - previous.w < layout.width * 0.045) run.push(item);
+          else runs.push([item]);
+        }
+        for (const run of runs) {
+          const [x0, baseline] = layout.convertToViewportPoint(run[0].x, y);
+          const [x1] = layout.convertToViewportPoint(run.at(-1).x + run.at(-1).w, y);
+          const y0 = Math.max(0, baseline - Math.max(...run.map(item => item.h)));
+          linesWithBounds.push({ text: joinRow(run), bbox: { x0, x1, y0, y1: baseline } });
         }
       }
-      if (layout) layouts.push({ height: layout.height, lines: linesWithBounds });
+      if (layout) layouts.push({ width: layout.width, height: layout.height, lines: linesWithBounds });
       lines.push(...pageLines);
       pageTexts.push(pageLines.join('\n'));
     }
@@ -146,8 +156,13 @@ async function parseImportFile(name, buf, options = {}) {
   } else if (ext === 'pdf') {
     const { text, pages, scannedPages, layouts } = await pdfToText(buf, { includeLayout: options.pdfImages, signal: options.signal });
     info.pages = pages;
+    if (options.pdfImages) {
+      const { importPdfQuestionImages } = await import('./scan-import.mjs');
+      const result = await importPdfQuestionImages(buf, layouts, scannedPages, options);
+      return { ...result, questions: tagDrafts(result.questions, 'pdf-scan') };
+    }
     if (scannedPages.length || text.replace(/\s/g, '').length < 20) {
-      if (options.scanOcr || options.pdfImages) {
+      if (options.scanOcr) {
         const { importScannedPdf } = await import('./scan-import.mjs');
         const scan = await importScannedPdf(buf, options);
         return { ...scan, questions: tagDrafts(scan.questions, 'pdf-scan') };
@@ -157,11 +172,6 @@ async function parseImportFile(name, buf, options = {}) {
         new Error(`PDF là bản scan${pagesLabel}, không có lớp chữ. App không tự đọc ảnh: hãy chuyển đề sang Word (.docx) hoặc gói nhập chuẩn (.json/.zip) rồi nhập lại.`),
         { status: 400, extra: { code: 'PDF_SCAN_REQUIRES_OCR' } },
       );
-    }
-    if (options.pdfImages) {
-      const { importPdfQuestionImages } = await import('./scan-import.mjs');
-      const result = await importPdfQuestionImages(buf, layouts, options);
-      return { ...result, questions: tagDrafts(result.questions, 'pdf-scan') };
     }
     parsed = parseExamText(text);
     info.engine = 'PDF Text';

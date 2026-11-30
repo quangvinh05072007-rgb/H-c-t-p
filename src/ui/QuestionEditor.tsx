@@ -5,7 +5,7 @@ import { useApp } from './kit';
 import { get, post } from '../api';
 const RichField=lazy(()=>import('./RichField'));
 
-export type Draft = { id?: number; type: 'mcq' | 'tf' | 'short'; stem: string; options: string[]; answer: any; explanation: string; topic: string | null; level: number; distractors?: any; group_id?: string | null; ocrText?: string; sourceStem?: string; form?: string | null };
+export type Draft = { id?: number; type: 'mcq' | 'tf' | 'short'; stem: string; options: string[]; answer: any; explanation: string; topic: string | null; level: number; distractors?: any; group_id?: string | null; ocrText?: string; sourceStem?: string; sharedStem?: string; form?: string | null };
 
 export function QuestionEditor({ q, onChange }: { q: Draft; onChange: (q: Draft) => void }) {
   const { meta } = useApp();
@@ -79,7 +79,7 @@ export function QuestionEditor({ q, onChange }: { q: Draft; onChange: (q: Draft)
   };
   return (
     <div className={`question-editor ${original?'has-source':''}`}>
-      {original&&<aside className="question-source"><h3>Ảnh gốc đối chiếu</h3><MathText as="div" text={original}/><p className="tiny muted">Giữ nguyên hình và công thức gốc để kiểm tra nội dung sau khi sửa.</p>{q.stem===original&&q.ocrText&&<button className="btn sm" type="button" onClick={()=>set({sourceStem:original,stem:q.ocrText??''})}>Soạn lại từ chữ OCR</button>}</aside>}
+      {original&&<aside className="question-source"><h3>Ảnh gốc đối chiếu</h3><MathText as="div" text={original}/><p className="tiny muted">Giữ nguyên hình và công thức gốc để kiểm tra nội dung sau khi sửa.</p>{q.stem===original&&q.ocrText&&<button className="btn sm" type="button" onClick={()=>set({sourceStem:original,stem:[q.sharedStem, q.ocrText].filter(Boolean).join('\n')})}>Soạn lại từ chữ OCR</button>}</aside>}
     <div className="stack question-edit-content">
       <div className="row">
         <div className="seg">

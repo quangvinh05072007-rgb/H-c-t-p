@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
+import { PDFDocument, rgb } from 'pdf-lib';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import JSZip from 'jszip';
@@ -19,7 +21,7 @@ test('PDF image mode sends cropped question images and source pages through the 
   const bytes = readFileSync(new URL('./fixtures/de-xuat-tu-word.pdf', import.meta.url));
   const result = await runImportFile('de.pdf', bytes, { pdfImages: true });
   assert.equal(result.info.engine, 'Ảnh cắt từ PDF');
-  assert.deepEqual(result.questions.map(q => [q.type, q.sourcePage, q.answer]), [['mcq', 1, null], ['short', 1, null]]);
+  assert.deepEqual(result.questions.map(q => [q.type, q.sourcePage, q.answer]), [['mcq', 1, null], ['short', 1, '1']]);
   for (const q of result.questions) {
     assert.match(q.stem, /^\[\[img:\w+\]\]$/);
     assert.equal(q.stem, q.sourceStem);
@@ -27,6 +29,57 @@ test('PDF image mode sends cropped question images and source pages through the 
   }
   assert.equal(result.images.length, 2);
   assert.ok(result.images.every(image => image.data.subarray(0, 4).equals(Buffer.from([137, 80, 78, 71]))));
+});
+
+test('mixed PDF uses OCR on scan pages, reads columns in order and reuses the shared passage', async () => {
+  const pdf = await PDFDocument.create();
+  const first = pdf.addPage([600, 800]);
+  const text = (value, x, y) => first.drawText(value, { x, y, size: 12 });
+  text('Read the following passage carefully and answer questions 1 to 3.', 35, 755);
+  text('This shared reading passage stretches across the page above both columns.', 35, 725);
+  text('Question 1: First column.', 35, 680);
+  text('A. Alpha    B. Beta', 35, 652);
+  first.drawText('Answer: A', { x: 35, y: 638, size: 12, color: rgb(0, 0, 1) });
+  text('Question 2: Still in the left column.', 35, 610);
+  text('A. Red    B. Green', 35, 580);
+  text('Question 3: At the top of the right column.', 322, 680);
+  first.drawRectangle({ x: 345, y: 625, width: 90, height: 28, color: rgb(1, 0, 0) });
+  const raster = createCanvas(1200, 1600);
+  const ctx = raster.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, raster.width, raster.height);
+  ctx.fillStyle = '#000'; ctx.font = '40px sans-serif';
+  ['A. This is the continuation of question three.', 'B. Another answer choice.', 'Cau 4. Tinh 1 + 1.', 'A. 1    B. 2    C. 3    D. 4', 'HET']
+    .forEach((line, i) => ctx.fillText(line, 60, 140 + i * 140));
+  const second = pdf.addPage([600, 800]);
+  second.drawImage(await pdf.embedPng(raster.toBuffer('image/png')), { x: 0, y: 0, width: 600, height: 800 });
+
+  const result = await runImportFile('mixed.pdf', Buffer.from(await pdf.save()), { pdfImages: true });
+  assert.deepEqual(result.info.scannedPages, [2]);
+  assert.equal(result.info.sharedPassages, 1);
+  assert.deepEqual(result.questions.map(q => [q.num, q.sourcePage]), [[1, 1], [2, 1], [3, 1], [4, 2]]);
+  const [q1, q2, q3, q4] = result.questions;
+  assert.ok(q1.sharedStem && q1.sharedStem === q2.sharedStem && q2.sharedStem === q3.sharedStem);
+  assert.equal(q4.sharedStem, undefined);
+  assert.equal(q1.answer, 0);
+  assert.equal(q2.answer, null);
+  assert.equal(q1.ocrText, undefined);
+  assert.match(q3.ocrText, /continuation of question three/i);
+  assert.equal(q3.stem.slice(q3.sharedStem.length).match(/\[\[img:/g).length, 2);
+  const ownImage = async q => {
+    const key = q.stem.slice(q.sharedStem.length).match(/\[\[img:(\w+)\]\]/)[1];
+    return loadImage(result.images.find(image => image.key === key).data);
+  };
+  const left = await ownImage(q1);
+  const right = await ownImage(q3);
+  assert.ok(left.width < 1000 && right.width < 1000);
+  const leftPixels = createCanvas(left.width, left.height).getContext('2d');
+  leftPixels.drawImage(left, 0, 0);
+  const leftRgba = leftPixels.getImageData(0, 0, left.width, left.height).data;
+  assert.equal(leftRgba.some((v, i) => i % 4 === 2 && v > 240 && leftRgba[i - 1] < 10 && leftRgba[i - 2] < 10), false);
+  const pixels = createCanvas(right.width, right.height).getContext('2d');
+  pixels.drawImage(right, 0, 0);
+  const rgba = pixels.getImageData(0, 0, right.width, right.height).data;
+  assert.ok(rgba.some((v, i) => i % 4 === 0 && v > 240 && rgba[i + 1] < 10 && rgba[i + 2] < 10));
 });
 
 test('key files preserve decimal dots, decimal commas, fractions and compact TF', () => {
