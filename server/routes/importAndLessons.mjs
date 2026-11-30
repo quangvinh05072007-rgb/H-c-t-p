@@ -120,7 +120,7 @@ export function registerImportAndLessonRoutes(ctx) {
     const owner = db.get('SELECT * FROM users WHERE id=? AND school_id=? AND active=1', job.owner_id, job.school_id);
     const teacherJob = job.meta?.kind === 'teacher';
     if (!owner || (owner.role !== 'admin' && !(teacherJob && owner.role === 'teacher'))) fail(403, 'Tài khoản tạo tác vụ không còn quyền nhập đề.');
-    const result = await (config.importRunner ?? runImportFile)(job.name, Buffer.from(job.input), { ...options, scanOcr: Boolean(job.meta?.scanOcr) });
+    const result = await (config.importRunner ?? runImportFile)(job.name, Buffer.from(job.input), { ...options, scanOcr: Boolean(job.meta?.scanOcr), pdfImages: teacherJob });
     options.signal.throwIfAborted();
     if (teacherJob) {
       if (!result.questions?.length || result.questions.length > 100) fail(400, 'Mỗi đề cần từ 1 đến 100 câu.');

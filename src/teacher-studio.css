@@ -579,6 +579,13 @@
   background: var(--primary-soft);
 }
 .composer-scan-option { margin-top: 12px; }
+.composer-pdf-review { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.composer-pdf-review > :only-child { grid-column: 1 / -1; }
+.composer-pdf-source { position: sticky; top: 12px; min-width: 0; max-height: 75vh; overflow: auto; scrollbar-gutter: stable; }
+@media (max-width: 900px) {
+  .composer-pdf-review { grid-template-columns: minmax(0, 1fr); }
+  .composer-pdf-source { position: static; order: -1; max-height: 55vh; }
+}
 .composer-intake textarea { resize: vertical; }
 .composer-save-status { flex: 1 1 145px; align-self: center; display: flex; flex-wrap: wrap; gap: 4px 10px; }
 @media (max-width: 650px) {
