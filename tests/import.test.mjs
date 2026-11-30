@@ -1,7 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseExamText } from '../shared/parse.mjs';
+import { shortMatches } from '../shared/grading.mjs';
 import { rowsToQuestions, parseCsv, CSV_TEMPLATE } from '../shared/sheet.mjs';
+
+test('Đề dán nhận nhãn Question và đáp án ngắn phân tách bằng dấu |', () => {
+  const { questions } = parseExamText('PHẦN III\nQuestion 1: Cho một giá trị phù hợp.\nĐáp án: 2 | 3\ncâu 2. Viết biểu thức.\nĐáp án: $|x|$ | $\\lvert x\\rvert$');
+  assert.equal(questions.length, 2);
+  assert.equal(questions[0].type, 'short');
+  assert.equal(shortMatches(questions[0].answer, '2'), true);
+  assert.equal(shortMatches(questions[0].answer, '3'), true);
+  assert.equal(shortMatches(questions[0].answer, '4'), false);
+  assert.equal(questions[1].answer, '$|x|$ ; $\\lvert x\\rvert$');
+  assert.equal(parseExamText('Câu 1. Biểu thức\nĐáp án: |x|').questions[0].answer, '|x|');
+});
 
 const EXAM = `SỞ GIÁO DỤC VÀ ĐÀO TẠO
 ĐỀ KIỂM TRA

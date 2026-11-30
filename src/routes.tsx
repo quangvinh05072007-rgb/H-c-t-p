@@ -218,7 +218,7 @@ export function getSearchItems(role: User['role']) {
     { title: 'Tổng quan giảng dạy', desc: 'Lớp học đang mở, bài giao & việc cần xử lý', path: '/', icon: Home },
     { title: 'Lớp học của tôi', desc: 'Danh sách học sinh, bài giao và bảng điểm', path: '/lop-hoc', icon: GraduationCap },
     { title: 'Kho đề', desc: 'Tham khảo đề có sẵn, giao lớp & quản lý đề của tôi', path: '/thu-vien', icon: FolderOpen },
-    { title: 'Tạo đề từ file Word', desc: 'Nhập Word, PDF có chữ hoặc Excel, kiểm tra đáp án', path: '/tai-de', icon: Upload },
+    { title: 'Nhập đề có sẵn', desc: 'Tải file, dán nội dung hoặc nhập từ ảnh chụp', path: '/tai-de', icon: Upload },
     { title: 'Tạo đề từ ngân hàng chung', desc: 'Chọn câu hoặc sinh đề theo ma trận từ SmartExam', path: '/tao-de', icon: Database },
     { title: 'Đảo đề & In A4', desc: 'Trộn mã đề, xuất Word/PDF & bảng đáp án chéo', path: '/dao-de', icon: Shuffle },
     { title: 'Báo cáo định kỳ', desc: 'Thống kê tiến độ & kết quả các lớp phụ trách', path: '/bao-cao', icon: LineChart },

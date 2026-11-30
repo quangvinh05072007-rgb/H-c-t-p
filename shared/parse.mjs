@@ -7,7 +7,7 @@ import { normalizeShort, parseNumber } from './grading.mjs';
 export const OK_MARK = '[[OK]]';
 
 const PART_RE = /^\s*PH[ẦẦAÂ]N\s+(III|II|I|3|2|1)\b[.:\s-]*(.*)$/iu;
-const Q_RE = /^\s*(?:Câu|CÂU|Bài|BÀI)\s*(\d+)\s*[.:)]?\s*(.*)$/u;
+const Q_RE = /^\s*(?:Câu|Bài|Question)\s*(\d+)\s*[.:)]?\s*(.*)$/iu;
 const KEY_HEADER_RE = /^\s*(?:BẢNG\s+)?(?:ĐÁP\s*ÁN|DAP\s*AN)(?:\s+(?:VÀ\s+)?(?:THAM\s+KHẢO|ĐỀ\s+THI|CHI\s+TIẾT))?\s*[.:]?\s*$/iu;
 const ANSWER_LINE_RE = /^\s*(?:Đáp\s*án|ĐA|Đáp\s*số|Kết\s*quả|Trả\s*lời)\s*[:.]\s*(.+)$/imu;
 const EXPLAIN_RE = /^\s*(?:Lời\s*giải|Hướng\s*dẫn(?:\s*giải)?|Giải(?:\s*thích)?)\s*[:.]?/imu;
@@ -25,6 +25,13 @@ function hasOk(s) {
 
 function stripOk(s) {
   return s.split(OK_MARK).join('');
+}
+
+function normalizeShortAlternatives(answer) {
+  if (/^\|[^|]+\|$/.test(answer)) return answer;
+  return answer.split(/(\$\$[^$]+\$\$|\$[^$]+\$|\\\([^\n]*?\\\))/g)
+    .map((segment, index) => index % 2 === 0 ? segment.replace(/(?<!\\)\|/g, ';') : segment)
+    .join('');
 }
 
 /** Tìm chuỗi nhãn liên tiếp (A,B,C,D hoặc a,b,c,d) trong khối; trả về vị trí các nhãn hoặc null. */
@@ -133,7 +140,7 @@ function parseBlock(block) {
   let answerRaw = null;
   const al = text.match(ANSWER_LINE_RE) ?? explanation.match(ANSWER_LINE_RE);
   if (al) {
-    answerRaw = al[1].trim();
+    answerRaw = stripOk(al[1]).trim();
     if (text.match(ANSWER_LINE_RE)) text = text.replace(ANSWER_LINE_RE, '');
     else explanation = explanation.replace(ANSWER_LINE_RE, '');
   }
@@ -178,7 +185,7 @@ function parseBlock(block) {
     let fromLine = null;
     if (type === 'mcq' && kv.kind === 'mcq') fromLine = kv.value;
     else if (type === 'tf') fromLine = parseTfTokens(answerRaw);
-    else if (type === 'short') fromLine = kv.kind === 'short' ? kv.value : answerRaw;
+    else if (type === 'short') fromLine = kv.kind === 'short' ? kv.value : normalizeShortAlternatives(answerRaw);
     if (fromLine !== null) {
       q.answer = fromLine;
       q.answerCands.push({ src: 'line', value: fromLine });
