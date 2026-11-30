@@ -118,8 +118,7 @@ export function rowsToQuestions(rows) {
     const ans = get('Đáp án');
     if (type === 'mcq' || type === 'tf') q.options = ['A', 'B', 'C', 'D'].map(get);
     if (type === 'mcq') {
-      const i = 'ABCD'.indexOf(ans.toUpperCase());
-      if (i >= 0) q.answer = i;
+      if (/^[A-D]$/i.test(ans)) q.answer = 'ABCD'.indexOf(ans.toUpperCase());
     } else if (type === 'tf') {
       const v = ans.toUpperCase().replace(/[^ĐSTF]/g, '');
       if (v.length === 4) q.answer = [...v].map((c) => c === 'Đ' || c === 'T');

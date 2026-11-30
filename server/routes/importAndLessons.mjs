@@ -111,6 +111,7 @@ export function registerImportAndLessonRoutes(ctx) {
       q.options = (q.options ?? []).map(fix);
       q.explanation = fix(q.explanation);
       q.sourceStem = fix(q.sourceStem ?? (q.ocrText ? q.stem : ''));
+      if (q.sharedStem) q.sharedStem = fix(q.sharedStem);
     }
     delete res.images;
     return res;

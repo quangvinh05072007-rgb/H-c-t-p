@@ -186,9 +186,11 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
     const current = questions[index];
     const next = questions[index + 1];
     if (!next || !window.confirm('Ghép nội dung câu sau vào câu này và xóa đáp án hiện có để kiểm tra lại?')) return;
+    const shared = next.sharedStem;
+    const repeatsPassage = shared && shared === current.sharedStem && current.stem.startsWith(shared) && next.stem.startsWith(shared);
     const joined = {
       ...current,
-      stem: [current.stem, next.stem].filter(Boolean).join('\n'),
+      stem: [current.stem, repeatsPassage ? next.stem.slice(shared.length).trimStart() : next.stem].filter(Boolean).join('\n'),
       ocrText: [current.ocrText, next.ocrText].filter(Boolean).join('\n'),
       answer: null,
       answerReviewed: false,
@@ -392,8 +394,8 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
                     return;
                   }
                   setQuestions(current => current.map((q, i) => i === index ? {
-                    ...q, stem: action === 'append' && q.stem.trim() ? q.stem + '\n' + marker : marker,
-                    ...(action === 'replace' ? { sourcePage: page, sourceStem: marker } : {}),
+                    ...q, stem: [action === 'append' ? q.stem : q.sharedStem, marker].filter(Boolean).join('\n'),
+                    ...(action === 'replace' ? { sourcePage: page, sourceStem: [q.sharedStem, marker].filter(Boolean).join('\n') } : {}),
                     visualMath: true, sourceReviewed: false,
                   } : q));
                   setCropIndex(null);
