@@ -30,6 +30,9 @@ test('key matching follows original numbers after reordering and refuses duplica
   assert.equal(matchImportKey(ambiguous, entries)[0].safe, false);
   assert.equal(applyAnswerEntries(ambiguous, entries).applied, 0);
   assert.equal(matchImportKey(questions, [...entries, ...entries]).every(e => !e.safe), true);
+  const unnumberedKey = [{ num: 1, kind: 'mcq', value: 1 }];
+  assert.equal(matchImportKey([{ ...question, num: 5 }], unnumberedKey)[0].safe, false);
+  assert.equal(matchImportKey([question], unnumberedKey)[0].safe, true);
 });
 
 test('unresolved formulas, figures, partial TF and unchecked scans cannot become ready', () => {

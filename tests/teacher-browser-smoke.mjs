@@ -35,7 +35,7 @@ try {
   await navigate('/');
   await page.getByRole('heading', { name: /Chào buổi/ }).waitFor();
   await page.locator('.teacher-start-grid').getByText('Kho đề', { exact: true }).waitFor();
-  await page.locator('.teacher-start-grid').getByText('Tạo đề từ file Word', { exact: true }).waitFor();
+  await page.locator('.teacher-start-grid').getByText('Nhập đề có sẵn', { exact: true }).waitFor();
   await page.locator('.teacher-start-grid').getByText('Tạo đề từ ngân hàng chung', { exact: true }).waitFor();
   const rail = page.getByRole('navigation', { name: 'Danh mục giáo viên' });
   assert.deepEqual(await rail.getByRole('link').allTextContents(), ['Trang chủ', 'Lớp học', 'Kho đề']);
@@ -53,8 +53,8 @@ try {
   await page.getByRole('link', { name: 'Tạo đề thi' }).click();
   await page.getByRole('heading', { name: 'Tạo đề thi', exact: true }).waitFor();
   await page.getByRole('button', { name: /Tạo đề từ ngân hàng chung/ }).waitFor();
-  await page.getByRole('button', { name: /Tạo đề từ file Word/ }).click();
-  await page.getByRole('heading', { name: 'Tạo đề từ file Word' }).waitFor();
+  await page.getByRole('button', { name: /Nhập đề có sẵn/ }).click();
+  await page.getByRole('heading', { name: 'Nhập đề có sẵn' }).waitFor();
   await page.locator('.composer-word-steps').waitFor();
   await page.getByText('Đang kiểm tra bản nháp…', { exact: true }).waitFor({ state: 'hidden' });
   const upload = page.locator('.composer-upload input[type=file]');
@@ -106,6 +106,7 @@ try {
   assert.equal((await context.request.delete(base + '/api/teacher/exam-drafts/word', { headers: { 'content-type': 'application/json' } })).status(), 200);
   await navigate('/tai-de');
   await page.getByText('Đang kiểm tra bản nháp…', { exact: true }).waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: 'Ảnh chụp', exact: true }).click();
   await page.getByLabel('Nhập từ ảnh chụp').setInputFiles({ name: 'scan-ui.png', mimeType: 'image/png', buffer: makeScanPhoto() });
   await page.getByRole('button', { name: 'Ghép ảnh và đọc đề', exact: true }).click();
   await page.locator('.composer-word-summary').waitFor({ timeout: 90000 });

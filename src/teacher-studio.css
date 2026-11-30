@@ -567,6 +567,24 @@
 .composer-source-note { grid-column: 1 / -1; margin: 0; }
 .composer-word .composer-upload { border: 1px dashed var(--line-strong); padding: 22px; border-radius: 12px; }
 .composer-word .composer-upload.is-dragging { border-color: var(--primary); background: var(--primary-soft); }
+.composer-intake-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.composer-intake-options .btn { min-height: 44px; justify-content: center; white-space: normal; }
+.composer-intake-options .btn[aria-pressed="true"] {
+  color: var(--primary);
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+.composer-scan-option { margin-top: 12px; }
+.composer-intake textarea { resize: vertical; }
+.composer-save-status { flex: 1 1 145px; align-self: center; display: flex; flex-wrap: wrap; gap: 4px 10px; }
+@media (max-width: 650px) {
+  .composer-intake-options .btn { flex-direction: column; gap: 4px; padding-inline: 4px; }
+  .composer-save-status { flex-basis: 100%; }
+}
 .composer-word-steps { display: flex; gap: 8px; flex-wrap: wrap; padding: 0; margin: 0; list-style: none; }
 .composer-word-steps li { flex: 1 1 130px; display: flex; align-items: center; gap: 8px; color: var(--ink-3); border-bottom: 2px solid var(--line); padding: 8px 2px; font-size: 13px; }
 .composer-word-steps li[aria-current="step"] { color: var(--primary); border-color: var(--primary); font-weight: 650; }

@@ -77,7 +77,7 @@ export function TeacherHome() {
       <section className="teacher-start-grid" aria-label="Tạo và quản lý đề">
         {[
           { href: '/thu-vien', title: 'Kho đề', description: 'Xem, sắp xếp và giao đề đã lưu.', icon: FolderOpen, tone: 'blue' },
-          { href: '/tai-de', title: 'Tạo đề từ file Word', description: 'Word, PDF có chữ, Excel · kiểm tra đáp án, lưu đề riêng.', icon: FileUp, tone: 'violet' },
+          { href: '/tai-de', title: 'Nhập đề có sẵn', description: 'Tải tệp, dán văn bản hoặc nhập từ ảnh chụp.', icon: FileUp, tone: 'violet' },
           { href: '/tao-de', title: 'Tạo đề từ ngân hàng chung', description: 'Chọn câu hỏi, lập ma trận và sinh đề từ kho SmartExam.', icon: Database, tone: 'teal' },
         ].map(({ href, title, description, icon: Icon, tone }) => (
           <a key={href} href={`#${href}`} className={`teacher-start-card is-${tone}`}>

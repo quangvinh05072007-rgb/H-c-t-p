@@ -682,7 +682,7 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
           {source === 'word' && <button className="btn ghost sm" type="button" onClick={() => {
             if (window.confirm('Quay lại chọn cách tạo đề? Bản đang đối chiếu sẽ bị đóng.')) setSource(null);
           }}>Đổi cách tạo</button>}
-          <h1>{source === 'word' ? 'Tạo đề từ file Word' : 'Tạo đề thi'}</h1>
+          <h1>{source === 'word' ? 'Nhập đề có sẵn' : 'Tạo đề thi'}</h1>
           <p className="nx-header-sub">{source === 'word' ? 'Nhập tài liệu của bạn, kiểm tra nội dung rồi lưu và giao đề.' : 'Chọn nguồn câu hỏi phù hợp. Cả hai cách đều hỗ trợ xem A4, lưu kho và giao lớp.'}</p>
         </div>
       </header>
@@ -691,10 +691,10 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
         <div className="composer-source-grid">
           <button type="button" className="card composer-source is-word" onClick={() => setSource('word')}>
             <span className="composer-source-icon"><FilePlus2 size={26} aria-hidden="true" /></span>
-            <strong>Tạo đề từ file Word</strong>
-            <span>Word, PDF có chữ, Excel, CSV hoặc TXT.</span>
+            <strong>Nhập đề có sẵn</strong>
+            <span>Tải Word, PDF, Excel hoặc dán văn bản và nhập từ ảnh.</span>
             <span className="composer-source-features"><span>Nhận diện câu hỏi, công thức và hình ảnh</span><span>Kiểm tra, sửa đáp án trước khi lưu</span><span>Lưu file gốc trong kho riêng</span></span>
-            <span className="composer-source-action">Chọn file đề thi <ArrowRight size={16} aria-hidden="true" /></span>
+            <span className="composer-source-action">Mở màn hình nhập đề <ArrowRight size={16} aria-hidden="true" /></span>
           </button>
           <button type="button" className="card composer-source is-bank" onClick={() => setSource('bank')}>
             <span className="composer-source-icon"><Database size={26} aria-hidden="true" /></span>
