@@ -85,8 +85,9 @@ export function registerStudentRoutes(ctx) {
       : [];
     const items = asg.map((a) => {
       const done = !!(a.status && a.status !== 'in_progress');
-      const scoreVisible = done && (a.show_result === 'after_submit' || a.show_result === 'score_only_until_close' || t > a.close_at);
-      const answersVisible = done && (a.show_result === 'after_submit' || t > a.close_at);
+      const resultClosed = t > a.close_at + (a.max_attempts > 1 ? SAVE_GRACE_MS : 0);
+      const scoreVisible = done && (a.show_result === 'after_submit' || a.show_result === 'score_only_until_close' || resultClosed);
+      const answersVisible = done && (a.show_result === 'after_submit' || resultClosed);
       return {
         ...a,
         scoreVisible,

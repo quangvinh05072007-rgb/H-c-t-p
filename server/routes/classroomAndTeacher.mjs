@@ -18,6 +18,7 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     deny,
     needReason,
     STAFF,
+    SAVE_GRACE_MS,
     dayKey,
     questionsMap,
     teacherClassIds,
@@ -1013,7 +1014,7 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     const asgId = posInt(params.id);
     const a = asgId ? db.get('SELECT * FROM assignments WHERE id = ? AND school_id = ?', asgId, user.school_id) : null;
     if (!a || !teacherClassIds(user).includes(a.class_id)) fail(404, 'Không tìm thấy bài giao.');
-    if (a.lifecycle !== 'published' || (a.max_attempts > 1 && now() <= a.close_at)) fail(409, 'Bài nhiều lượt chỉ công bố đáp án sau khi đóng.');
+    if (a.lifecycle !== 'published' || (a.max_attempts > 1 && now() <= a.close_at + SAVE_GRACE_MS)) fail(409, 'Bài nhiều lượt chỉ công bố đáp án sau khi đóng.');
     db.run("UPDATE assignments SET show_result = 'after_submit' WHERE id = ?", a.id);
     audit(user, 'assignment_release_results', `công bố đáp án bài giao #${a.id}`, ip, { target: `assignment:${a.id}` });
     return { ok: true, showResult: 'after_submit' };
@@ -1323,7 +1324,8 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     const assignment = db.get('SELECT max_attempts, close_at FROM assignments WHERE id = ?', att.assignment_id);
     if (latest?.id !== att.id || (assignment?.max_attempts > 1 && now() > assignment.close_at)) fail(409, 'Không thể mở lại lượt cũ hoặc bài nhiều lượt đã đóng.');
     const minutes = Math.min(180, Math.max(5, Number(body.minutes) || 15));
-    const deadline = now() + minutes * 60000;
+    const requestedDeadline = now() + minutes * 60000;
+    const deadline = assignment?.max_attempts > 1 ? Math.min(requestedDeadline, assignment.close_at) : requestedDeadline;
     db.tx(() => {
       db.run('DELETE FROM evidence WHERE attempt_id = ?', att.id);
       db.run("UPDATE attempts SET status = 'in_progress', submitted_at = NULL, score10 = NULL, points = NULL, max_points = NULL, score_override = NULL, result_json = NULL, diagnosis_json = NULL, late_json = NULL, deadline_at = ? WHERE id = ?", deadline, att.id);
@@ -1350,7 +1352,10 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     if (att.status !== 'in_progress') fail(400, 'Chỉ gia hạn được bài đang làm. Với bài đã nộp hãy mở lại.');
     if (!Number(body.minutes)) fail(400, 'Nhập số phút gia hạn.');
     const minutes = Math.min(120, Math.max(1, Number(body.minutes)));
-    const deadline = (att.deadline_at ?? now()) + minutes * 60000;
+    const requestedDeadline = (att.deadline_at ?? now()) + minutes * 60000;
+    const assignment = db.get('SELECT max_attempts, close_at FROM assignments WHERE id = ?', att.assignment_id);
+    const deadline = assignment?.max_attempts > 1 ? Math.min(requestedDeadline, assignment.close_at) : requestedDeadline;
+    if (assignment?.max_attempts > 1 && (deadline <= now() || deadline <= att.deadline_at)) fail(409, 'Hạn lượt làm không được vượt quá giờ đóng bài nhiều lượt.');
     db.run('UPDATE attempts SET deadline_at = ? WHERE id = ?', deadline, att.id);
     audit(user, 'attempt_extend', `bài làm #${att.id} +${minutes} phút`, ip, { target: `attempt:${att.id}`, old: { deadline_at: att.deadline_at }, new: { deadline_at: deadline }, reason: body.reason });
     return { ok: true, deadlineAt: deadline };

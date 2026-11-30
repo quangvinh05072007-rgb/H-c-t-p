@@ -346,13 +346,14 @@ export function createApp(config = {}) {
     if (att.status === 'in_progress') {
       return { scoreVisible: false, answersVisible: false, policy: 'after_close', releaseAt: null };
     }
-    const asg = db.get('SELECT show_result, close_at FROM assignments WHERE id = ?', att.assignment_id);
+    const asg = db.get('SELECT show_result, close_at, max_attempts FROM assignments WHERE id = ?', att.assignment_id);
     if (!asg) return { scoreVisible: false, answersVisible: false, policy: 'after_close', releaseAt: null };
-    const closed = now() > asg.close_at;
+    const releaseAt = asg.close_at + (asg.max_attempts > 1 ? SAVE_GRACE_MS : 0);
+    const closed = now() > releaseAt;
     const policy = asg.show_result || 'score_only_until_close';
     const scoreVisible = policy === 'after_submit' || policy === 'score_only_until_close' || closed;
     const answersVisible = policy === 'after_submit' || closed;
-    return { scoreVisible, answersVisible, policy, releaseAt: asg.close_at };
+    return { scoreVisible, answersVisible, policy, releaseAt };
   }
 
   function resultVisible(att) {
@@ -431,7 +432,7 @@ export function createApp(config = {}) {
   function lockedAnswerData(studentId) {
     const tNow = now();
     const rows = db.all(
-      `SELECT a.id, a.layout_json, a.status, s.show_result, s.close_at
+      `SELECT a.id, a.layout_json, a.status, s.show_result, s.close_at, s.max_attempts
        FROM attempts a
        JOIN assignments s ON s.id = a.assignment_id
        WHERE a.student_id = ? AND a.kind = 'assignment'`,
@@ -441,7 +442,7 @@ export function createApp(config = {}) {
     const questionIds = new Set();
     for (const r of rows) {
       const policy = r.show_result || 'score_only_until_close';
-      const closed = !r.close_at || tNow > r.close_at;
+      const closed = !r.close_at || tNow > r.close_at + (r.max_attempts > 1 ? SAVE_GRACE_MS : 0);
       const answersVisible = r.status !== 'in_progress' && (policy === 'after_submit' || closed);
       if (!answersVisible) {
         attemptIds.add(r.id);
@@ -461,9 +462,9 @@ export function createApp(config = {}) {
     const classes = studentClassIds(studentId);
     if (classes.length) {
       const pending = db.all(`SELECT a.* FROM assignments a
-        WHERE a.lifecycle = 'published' AND a.class_id IN (${classes.map(() => '?').join(',')}) AND a.open_at <= ? AND a.close_at >= ?
+        WHERE a.lifecycle = 'published' AND a.class_id IN (${classes.map(() => '?').join(',')}) AND a.open_at <= ? AND a.close_at + CASE WHEN a.max_attempts > 1 THEN ? ELSE 0 END >= ?
         AND NOT EXISTS (SELECT 1 FROM attempts t WHERE t.assignment_id = a.id AND t.student_id = ?)`,
-        ...classes, tNow, tNow, studentId);
+        ...classes, tNow, SAVE_GRACE_MS, tNow, studentId);
       for (const assignment of pending) {
         if (Array.isArray(assignment.target) && !assignment.target.includes(studentId)) continue;
         const exam = db.get('SELECT items_json FROM exams WHERE id = ?', assignment.exam_id);

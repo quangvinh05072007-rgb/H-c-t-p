@@ -305,6 +305,11 @@ test('Assignment lifecycle and explicit retries preserve one-attempt defaults', 
   assert.equal(report.data.summary.submitted, 1);
   assert.equal(report.data.rows.find(row => row.attemptId === second.id).score10, 10);
   assert.ok(report.data.rows.every(row => row.attemptId !== first.id));
+  app.db.run('UPDATE assignments SET close_at = ? WHERE id = ?', Date.now() - 1000, id);
+  assert.equal((await student.get('/api/attempts/' + first.id + '/result')).data.answersVisible, false);
+  assert.equal((await teacher.post('/api/assignments/' + id + '/release-results')).status, 409);
+  app.db.run('UPDATE assignments SET close_at = ? WHERE id = ?', Date.now() - 60000, id);
+  assert.equal((await student.get('/api/attempts/' + first.id + '/result')).data.answersVisible, true);
 
   const singleId = (await create({})).data.ids[0];
   const single = (await student.post('/api/attempts/start', { assignmentId: singleId })).data;
