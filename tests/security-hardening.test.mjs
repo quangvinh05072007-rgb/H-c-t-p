@@ -278,3 +278,28 @@ test('Browser same-origin registration and login work when a reverse proxy rewri
   assert.equal((await c.post('/api/login', {}, { origin: base, 'sec-fetch-site': 'cross-site' })).status, 403);
   assert.equal((await c.post('/api/login', {}, { 'sec-fetch-site': 'cross-site' })).status, 403);
 });
+
+test('Invite-only teacher enrollment fails closed while student registration remains available', async () => {
+  const fixtureCode = 'fixture-only-teacher-code';
+  const protectedApp = createApp({ dbFile: ':memory:', teacherRegistration: 'invite', teacherInviteCode: fixtureCode });
+  const listener = http.createServer(protectedApp.handle);
+  try {
+    await new Promise(resolve => listener.listen(0, '127.0.0.1', resolve));
+    const client = makeClient('http://127.0.0.1:' + listener.address().port);
+    const meta = await client.get('/api/meta');
+    assert.equal(meta.data.teacherRegistrationRequiresInvite, true);
+    assert.equal(JSON.stringify(meta.data).includes(fixtureCode), false);
+    const request = { role: 'teacher', username: 'invited.teacher', displayName: 'Giáo viên thử nghiệm', password: 'sample-password' };
+    assert.equal((await client.post('/api/register', request)).status, 403);
+    assert.equal((await client.post('/api/register', { ...request, teacherInviteCode: 'wrong-code' })).status, 403);
+    assert.equal(protectedApp.db.get("SELECT COUNT(*) n FROM users WHERE username = 'invited.teacher'").n, 0);
+    assert.equal((await client.post('/api/register', { ...request, username: 'independent.student', role: 'student' })).status, 200);
+    assert.equal((await client.post('/api/register', { ...request, teacherInviteCode: fixtureCode })).status, 200);
+    assert.equal(protectedApp.db.get("SELECT role FROM users WHERE username = 'invited.teacher'").role, 'teacher');
+    assert.equal(protectedApp.db.all('SELECT detail FROM audit_log').some(row => row.detail?.includes(fixtureCode)), false);
+  } finally {
+    await new Promise(resolve => listener.close(resolve));
+    await protectedApp.importJobs.close();
+    protectedApp.db.close();
+  }
+});

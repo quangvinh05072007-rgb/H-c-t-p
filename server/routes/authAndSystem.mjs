@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { hashPassword, verifyPasswordAsync, newToken } from '../security.mjs';
@@ -28,6 +29,13 @@ export function registerAuthAndSystemRoutes(ctx) {
   const ALL_ROLES = ['admin', 'teacher', 'student'];
   const SELF_REGISTER_ROLES = ['teacher', 'student'];
   const startedAt = now();
+  const teacherPolicy = config.teacherRegistration ?? process.env.SMARTEXAM_TEACHER_REGISTRATION ?? 'open';
+  if (!['open', 'invite'].includes(teacherPolicy)) throw new Error('SMARTEXAM_TEACHER_REGISTRATION must be open or invite');
+  const configuredInvite = config.teacherInviteCode ?? process.env.SMARTEXAM_TEACHER_INVITE_CODE ?? '';
+  const inviteHash = value => createHash('sha256').update(value).digest();
+  const expectedInvite = teacherPolicy === 'invite' && typeof configuredInvite === 'string' && configuredInvite.length >= 12 && configuredInvite.length <= 256
+    ? inviteHash(configuredInvite)
+    : null;
 
   // ---- kiểm tra sức khỏe & sẵn sàng vận hành ----
   route('GET', '/api/health', null, () => ({
@@ -48,7 +56,7 @@ export function registerAuthAndSystemRoutes(ctx) {
     }
   });
 
-  // ---- Học sinh và Giáo viên tự đăng ký dùng ngay; không tự đăng ký Quản trị ----
+  // ---- Tự đăng ký Học sinh và Giáo viên theo cấu hình ----
   route('POST', '/api/register', null, async ({ req, body, ip, setCookie }) => {
     const regKey = `reg|${ip ?? 'local'}`;
     if (regLimiter.blocked(regKey, now())) fail(429, 'Thao tác đăng ký quá nhanh. Đợi một lát rồi thử lại.');
@@ -56,6 +64,14 @@ export function registerAuthAndSystemRoutes(ctx) {
     if (!SELF_REGISTER_ROLES.includes(role)) {
       regLimiter.fail(regKey, now());
       fail(400, 'Chỉ hỗ trợ đăng ký vai trò Học sinh hoặc Giáo viên.');
+    }
+    if (role === 'teacher' && teacherPolicy === 'invite') {
+      if (!expectedInvite) fail(503, 'Đăng ký giáo viên chưa mở. Liên hệ quản trị viên.');
+      const invite = body.teacherInviteCode;
+      if (typeof invite !== 'string' || invite.length > 256 || !timingSafeEqual(expectedInvite, inviteHash(invite))) {
+        regLimiter.fail(regKey, now());
+        fail(403, 'Mã mời giáo viên không hợp lệ.');
+      }
     }
     const displayName = String(body.displayName ?? '').trim();
     if (displayName.length < 2 || displayName.length > 80) {
@@ -182,7 +198,7 @@ export function registerAuthAndSystemRoutes(ctx) {
     officialBlueprint: OFFICIAL_BLUEPRINT,
     mathVerifyAvailable: isMathVerifyAvailable(),
     omrAvailable: isOmrAvailable(),
-    teacherRegistrationRequiresInvite: false,
+    teacherRegistrationRequiresInvite: teacherPolicy === 'invite',
     coreEngines: {
       computeEngine: true,
       miniSearch: true,

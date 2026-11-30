@@ -21,3 +21,7 @@ Giáo viên hoặc quản trị trong phạm vi lớp gọi `GET/POST/PUT /api/a
 Token ngẫu nhiên 32 byte. SQLite chỉ giữ SHA-256, không lưu URL gốc. Fragment trên URL giữ liên kết qua đăng nhập, không gửi token trong URL của yêu cầu HTTP. Học sinh bắt đầu bằng cùng `POST /api/attempts/start`, gửi token trong JSON thay cho ID. Backend kiểm tra trường, lớp, danh sách nhận bài, cửa sổ thời gian và lượt làm hiện có. Đồng hồ chỉ bắt đầu khi học sinh bấm Vào làm bài. Tạo, đổi và thu hồi có nhật ký không chứa token.
 
 QR tạo trong trình duyệt theo yêu cầu với `qrcode-generator@2.0.4` (MIT, không có phụ thuộc runtime, nạp động). Không gửi URL sang dịch vụ QR. [Nguồn và giấy phép](https://github.com/kazuhikoarase/qrcode-generator/blob/master/js/package.json).
+
+## Chính sách tự đăng ký giáo viên
+
+`SMARTEXAM_TEACHER_REGISTRATION=open` giữ luồng hiện tại. Với môi trường nội bộ, cấu hình `invite` và cấp `SMARTEXAM_TEACHER_INVITE_CODE` bằng một giá trị ngẫu nhiên từ 12 đến 256 ký tự qua secret của máy chủ. Khi thiếu secret hợp lệ, tự đăng ký giáo viên bị chặn với 503; đăng ký học sinh và đăng nhập hiện có vẫn hoạt động. Giá trị không hợp lệ của chế độ bị báo khi khởi động. API meta chỉ công bố một cờ để hiện trường nhập mã. Mã được đối chiếu hằng thời gian trên digest cố định, không được ghi vào nhật ký hoặc gửi qua URL. Mã dùng chung là chính sách ghi danh, không phải một tài khoản riêng hoặc cấp quyền quản trị.

@@ -18,7 +18,7 @@ Các trạng thái dưới đây là đánh giá ban đầu ở mốc nền, kh�
 | 12 | Blueprint | DetailedMatrix, `generate.mjs`, API generate | blueprint_templates, bank scope | PARTIAL. Có ma trận chi tiết và tỉ lệ, cần 1.000 ca nghiệm thu. |
 | 13 | Variants | VariantShuffler, `generate.mjs` | exam_variants, seed, Staff | PARTIAL. Test ánh xạ đáp án và chùm. Đồng nhất giới hạn mã. |
 | 14 | Publication | Exams, ExamLibrary, update/official | Snapshot và phiên bản đề | PARTIAL. Đề khóa khi đã dùng. Cần chuẩn hóa draft/published. |
-| 15 | Distribution | AssignExamDrawer, POST assignments | assignments, target_json, giáo viên phụ trách | PARTIAL. Đã thêm giao cá nhân/nhóm ở luồng chung. Link, QR còn thiếu. |
+| 15 | Distribution | AssignExamDrawer, POST assignments | assignments, target_json, giáo viên phụ trách | PARTIAL. Đã thêm giao cá nhân/nhóm ở luồng chung. Có link và QR; còn vòng đời kỳ thi và nhiều lượt. |
 | 16 | Session | ExamRoom, attempts/start | attempts, một lượt mỗi bài giao/HS | PARTIAL. Test tải và hạn theo server. Cần chính sách nhiều lượt. |
 | 17 | Synchronization | ExamRoom, attempts/save | Phiên bản và bản lưu cục bộ | PARTIAL. Chromium mất mạng; cần test soak theo hạ tầng. |
 | 18 | Submission | ExamRoom, attempts/submit, accept-late | Bản chốt và bản muộn, HS/GV theo quyền | PARTIAL. Test phát lại và reload. Cần mở rộng ma trận lỗi mạng. |

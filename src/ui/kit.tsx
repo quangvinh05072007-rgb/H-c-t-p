@@ -26,6 +26,7 @@ export function go(path: string) {
 
 // ---------- dữ liệu chung ----------
 export type Meta = {
+  teacherRegistrationRequiresInvite?: boolean;
   strands?: Record<string, string>;
   topics: { code: string; grade: number; strand?: string; name: string; forms?: { code: string; name: string }[] }[];
   forms?: { code: string; topic: string; grade: number; strand?: string; name: string }[];

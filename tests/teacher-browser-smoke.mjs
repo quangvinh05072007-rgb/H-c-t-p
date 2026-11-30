@@ -224,6 +224,18 @@ try {
   }
   assert.deepEqual(errors, [], 'No uncaught browser JavaScript errors');
   console.log('Teacher desktop/mobile browser smoke: PASS');
+  const admin = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const adminLogin = await admin.request.post(base + '/api/login', { data: { username: 'admin', password: SAMPLE_PASSWORD } });
+  assert.equal(adminLogin.status(), 200);
+  const adminPage = await admin.newPage();
+  await adminPage.goto(base + '/#/ngan-hang');
+  await adminPage.getByRole('heading', { name: 'Ngân hàng câu hỏi', exact: true }).waitFor();
+  await adminPage.setViewportSize({ width: 390, height: 844 });
+  await adminPage.goto(base + '/#/chuong-trinh');
+  await adminPage.getByRole('heading', { name: 'Chương trình chuẩn (YCCĐ)', exact: true }).waitFor();
+  await admin.close();
+  console.log('Admin bank and curriculum browser smoke: PASS');
+
 } finally {
   await browser?.close();
   await new Promise(resolve => proxy.close(resolve));

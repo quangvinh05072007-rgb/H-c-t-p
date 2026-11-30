@@ -128,6 +128,8 @@ export function Login({
 }) {
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [role, setRole] = useState<User['role']>('student');
+  const [teacherInviteCode, setTeacherInviteCode] = useState('');
+  const requiresInvite = role === 'teacher' && meta?.teacherRegistrationRequiresInvite === true;
   const [displayName, setDisplayName] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -230,6 +232,7 @@ export function Login({
         password,
         role,
       };
+      if (requiresInvite) payload.teacherInviteCode = teacherInviteCode;
       const res = await post('/api/register', payload);
       if (res.token) setSessionToken(res.token);
       onLogin(res.user);
@@ -542,6 +545,17 @@ export function Login({
                     {showError('confirmPassword') && (
                       <span id="lg-confirm-password-err" className="lg-field-err">{showError('confirmPassword')}</span>
                     )}
+                  </div>
+                )}
+
+                {authMode === 'register' && requiresInvite && (
+                  <div className="lg-field">
+                    <label className="lg-label" htmlFor="lg-teacher-invite">Mã mời giáo viên</label>
+                    <input id="lg-teacher-invite" className="input lg-input" type="password" value={teacherInviteCode}
+                      autoComplete="off" required maxLength={256} onChange={event => {
+                        setTeacherInviteCode(event.target.value);
+                        setServerError(null);
+                      }} />
                   </div>
                 )}
 
