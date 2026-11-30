@@ -111,6 +111,28 @@ try {
   const assignmentId = (await published.json()).ids[0];
   const studentId = app.db.get("SELECT id FROM users WHERE username = 'hs.an.nm'").id;
   assert.deepEqual(app.db.get('SELECT target_json FROM assignments WHERE id = ?', assignmentId).target, [studentId]);
+
+  const roomId = app.db.get('SELECT class_id FROM assignments WHERE id = ?', assignmentId).class_id;
+  await navigate('/lop/' + roomId + '/ket-qua/' + assignmentId);
+  await page.getByText('Liên kết vào bài', { exact: true }).click();
+  await page.getByRole('button', { name: 'Tạo liên kết', exact: true }).click();
+  const share = page.getByLabel('Địa chỉ gửi học sinh');
+  await share.waitFor();
+  await page.getByRole('button', { name: 'Hiện mã QR' }).click();
+  const qr = page.getByRole('img', { name: 'Mã QR vào bài được giao' });
+  await qr.waitFor();
+  assert.ok(await qr.evaluate(image => image.complete && image.naturalWidth > 0));
+
+  assert.match(await share.inputValue(), /#\/vao-bai\/[A-Za-z0-9_-]{43}$/);
+  page.once('dialog', dialog => dialog.accept());
+  const revokeResponse = page.waitForResponse(response => response.url().endsWith('/api/assignments/' + assignmentId + '/distribution-link')
+    && response.request().method() === 'PUT');
+  await page.getByRole('button', { name: 'Thu hồi liên kết' }).click();
+  const revoked = await revokeResponse;
+  assert.equal(revoked.status(), 200, await revoked.text());
+  await share.waitFor({ state: 'hidden' });
+  assert.equal(app.db.get('SELECT COUNT(*) n FROM assignment_links WHERE assignment_id = ?', assignmentId).n, 0);
+
   await page.setViewportSize({ width: 390, height: 844 });
   await navigate('/');
   await page.getByRole('heading', { name: /Chào buổi/ }).waitFor();

@@ -172,7 +172,7 @@ export function TeacherHome() {
                         <div className="nx-row-title">{a.title}</div>
                         <div className="nx-row-sub">
                           Lớp {a.class_name} · <span className="mono-num">{a.submitted ?? 0}/{a.students ?? 0}</span> đã nộp ·{' '}
-                          {isUpcoming ? `Mở ${fmtDateTime(a.open_at)}` : tab === 'open' ? rem.label : 'Đã chấm'}
+                          {isUpcoming ? `Mở ${fmtDateTime(a.open_at)}` : tab === 'open' ? rem.label : 'Đã đóng'}
                         </div>
                       </div>
                       {tab === 'closed' && a.avg !== null && a.avg !== undefined && (

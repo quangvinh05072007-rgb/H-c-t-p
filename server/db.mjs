@@ -45,6 +45,11 @@ CREATE TABLE IF NOT EXISTS assignments (
   title TEXT NOT NULL, open_at INTEGER NOT NULL, close_at INTEGER NOT NULL, duration_min INTEGER NOT NULL,
   show_result TEXT NOT NULL DEFAULT 'after_submit', created_by INTEGER NOT NULL, created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS assignment_links (
+  assignment_id INTEGER PRIMARY KEY REFERENCES assignments(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,
+  expires_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS attempts (
   id INTEGER PRIMARY KEY, school_id INTEGER NOT NULL, assignment_id INTEGER, student_id INTEGER NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('assignment','practice')), title TEXT,

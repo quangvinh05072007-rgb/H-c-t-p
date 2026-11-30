@@ -63,6 +63,12 @@ export function AssignExamDrawer({
   };
 
   useEffect(() => {
+    setTargeted(false);
+    setStudentIds([]);
+    setVariantList({});
+  }, [isOpen, examId]);
+
+  useEffect(() => {
     setDuration(durationMin);
   }, [durationMin, examId]);
 
@@ -118,7 +124,7 @@ export function AssignExamDrawer({
         durationMin: mode === 'exam' ? Math.max(5, Number(duration) || durationMin) : durationMin,
         showResult,
       });
-      toast(`Đã giao đề "${examTitle}" cho ${validSelected.length} lớp!`);
+      toast(`Đã giao đề "${examTitle}" cho ${targeted ? `${selected.length} học sinh` : `${validSelected.length} lớp`}.`);
       onAssigned?.(validSelected);
       onClose();
       if (!stayHere) {
@@ -321,7 +327,7 @@ export function AssignExamDrawer({
                 <p className="tiny muted">Những học sinh chưa chỉ định mã sẽ được chia tự động.</p>
                 {(roster.loading || variants.loading) && <Loading />}
                 {(roster.error || variants.error) && <ErrorBox error={roster.error || variants.error || 'Không tải được danh sách.'} />}
-                {(roster.data ?? []).map(s => <label className="row between" key={s.id}>
+                {(roster.data ?? []).filter(s => !targeted || studentIds.includes(s.id)).map(s => <label className="row between" key={s.id}>
                   <span>{s.display_name ?? s.name}</span>
                   <select className="input" style={{ width: 'auto' }} value={variantList[s.id] ?? ''} onChange={e => setVariantList(old => ({ ...old, [s.id]: e.target.value }))}>
                     <option value="">Tự chia</option>
@@ -351,7 +357,7 @@ export function AssignExamDrawer({
             disabled={busy || !validSelected.length || (variantMode === 'list' && (roster.loading || !!roster.error || variants.loading || !!variants.error))}
             onClick={() => handleSubmit(false)}
           >
-            <Send size={14} /> {busy ? 'Đang giao…' : `Giao cho ${validSelected.length || '…'} lớp`}
+            <Send size={14} /> {busy ? 'Đang giao…' : `Giao cho ${targeted ? `${studentIds.length} học sinh` : `${validSelected.length || '…'} lớp`}`}
           </button>
         </footer>
       </aside>

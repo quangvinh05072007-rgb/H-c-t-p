@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { posInt, safeCsvCell } from '../security.mjs';
 import { buildXlsx } from '../../shared/xlsxWrite.mjs';
 import { generateExam, imageOptions, apportion, makeVariants, assignVariants, toOriginalResponse } from '../../shared/generate.mjs';
@@ -943,6 +943,44 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     return { ids };
   });
 
+  function distributionAssignment(user, id) {
+    const assignment = db.get('SELECT id, class_id, close_at FROM assignments WHERE id = ? AND school_id = ?', posInt(id), user.school_id);
+    if (!assignment || !teacherClassIds(user).includes(assignment.class_id)) fail(404, 'Không tìm thấy bài giao.');
+    return assignment;
+  }
+
+  route('GET', '/api/assignments/:id/distribution-link', STAFF, ({ user, params }) => {
+    const a = distributionAssignment(user, params.id);
+    const link = db.get('SELECT expires_at FROM assignment_links WHERE assignment_id = ?', a.id);
+    const archived = db.get('SELECT archived_at FROM classes WHERE id = ?', a.class_id)?.archived_at;
+    const expiresAt = link ? Math.min(link.expires_at, a.close_at) : null;
+    return { active: !archived && expiresAt !== null && expiresAt >= now(), expiresAt };
+  });
+
+  route('POST', '/api/assignments/:id/distribution-link', STAFF, ({ user, params, ip }) => {
+    const a = distributionAssignment(user, params.id);
+    requireActiveClass(a.class_id);
+    if (a.close_at <= now()) fail(409, 'Bài đã đóng.');
+    const token = randomBytes(32).toString('base64url');
+    const hash = createHash('sha256').update(token).digest('hex');
+    db.tx(() => {
+      db.run(`INSERT INTO assignment_links (assignment_id, token_hash, expires_at) VALUES (?, ?, ?)
+        ON CONFLICT(assignment_id) DO UPDATE SET token_hash = excluded.token_hash, expires_at = excluded.expires_at`, a.id, hash, a.close_at);
+      audit(user, 'assignment_link_issue', null, ip, { target: `assignment:${a.id}` });
+    });
+    return { active: true, distributionToken: token, expiresAt: a.close_at };
+  });
+
+  route('PUT', '/api/assignments/:id/distribution-link', STAFF, ({ user, params, body, ip }) => {
+    const a = distributionAssignment(user, params.id);
+    if (body?.revoke !== true) fail(400, 'Chọn thu hồi liên kết.');
+    db.tx(() => {
+      const result = db.run('DELETE FROM assignment_links WHERE assignment_id = ?', a.id);
+      if (result.changes) audit(user, 'assignment_link_revoke', null, ip, { target: `assignment:${a.id}` });
+    });
+    return { active: false, expiresAt: null };
+  });
+
   route('POST', '/api/assignments/:id/release-results', STAFF, ({ user, params, ip }) => {
     const asgId = posInt(params.id);
     const a = asgId ? db.get('SELECT * FROM assignments WHERE id = ? AND school_id = ?', asgId, user.school_id) : null;
@@ -1014,7 +1052,7 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     sweepExpired(`AND assignment_id IN (SELECT id FROM assignments WHERE class_id IN (${ids.map(() => '?').join(',')}))`, ...ids);
     return db.all(
       `SELECT a.*, c.name class_name,
-        (SELECT COUNT(DISTINCT s.id) FROM users s WHERE s.role='student' AND s.active = 1 AND (s.id IN (SELECT student_id FROM class_members WHERE class_id = a.class_id) OR s.class_id = a.class_id) AND (a.target_json IS NULL OR EXISTS (SELECT 1 FROM json_each(a.target_json) target WHERE target.value = s.id))) students,
+        (SELECT COUNT(DISTINCT s.id) FROM users s WHERE s.school_id = a.school_id AND s.role='student' AND s.active = 1 AND (EXISTS (SELECT 1 FROM class_members m WHERE m.student_id = s.id AND m.class_id = a.class_id) OR (s.class_id = a.class_id AND NOT EXISTS (SELECT 1 FROM class_members m WHERE m.student_id = s.id))) AND (a.target_json IS NULL OR EXISTS (SELECT 1 FROM json_each(a.target_json) target WHERE target.value = s.id))) students,
         (SELECT COUNT(*) FROM attempts t WHERE t.assignment_id = a.id AND t.status != 'in_progress') submitted,
         (SELECT COUNT(*) FROM attempts t WHERE t.assignment_id = a.id AND t.status = 'in_progress') doing,
         (SELECT AVG(score10) FROM attempts t WHERE t.assignment_id = a.id AND t.status != 'in_progress') avg
@@ -1036,32 +1074,40 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     const classes = db.all(
       `SELECT c.id, c.name, c.grade,
          (SELECT COUNT(*) FROM users s WHERE s.school_id = c.school_id AND s.role = 'student' AND s.active = 1
-           AND (s.class_id = c.id OR EXISTS (SELECT 1 FROM class_members m WHERE m.class_id = c.id AND m.student_id = s.id))) students
+           AND ((s.class_id = c.id AND NOT EXISTS (SELECT 1 FROM class_members m WHERE m.student_id = s.id)) OR EXISTS (SELECT 1 FROM class_members m WHERE m.class_id = c.id AND m.student_id = s.id))) students
        FROM classes c WHERE c.school_id = ? AND c.archived_at IS NULL AND c.id IN (${allowedSlots}) ORDER BY c.name, c.id`,
       user.school_id, ...allowedIds,
     );
     const ids = classes.map(c => c.id);
     if (!ids.length) return empty;
     const slots = ids.map(() => '?').join(',');
-    const assignments = listAssignments(ids);
-    const todo = teacherTodo(user, ids, assignments);
+    const listed = listAssignments(ids);
     const t = now();
+    const currentCounts = db.all(
+      `SELECT a.id, COUNT(*) submitted, AVG(t.score10) avg
+       FROM attempts t JOIN assignments a ON a.id = t.assignment_id JOIN users s ON s.id = t.student_id
+       WHERE a.school_id = ? AND a.class_id IN (${slots}) AND a.open_at <= ?
+         AND t.status IN ('submitted', 'auto_submitted') AND s.school_id = a.school_id AND s.role = 'student' AND s.active = 1
+         AND ((s.class_id = a.class_id AND NOT EXISTS (SELECT 1 FROM class_members m WHERE m.student_id = s.id))
+           OR EXISTS (SELECT 1 FROM class_members m WHERE m.student_id = s.id AND m.class_id = a.class_id))
+         AND (a.target_json IS NULL OR EXISTS (SELECT 1 FROM json_each(a.target_json) target WHERE target.value = s.id))
+       GROUP BY a.id`,
+      user.school_id, ...ids, t,
+    );
+    const byAssignment = new Map(currentCounts.map(row => [row.id, row]));
+    const assignments = listed.map(a => ({
+      ...a, submitted: byAssignment.get(a.id)?.submitted ?? 0, avg: byAssignment.get(a.id)?.avg ?? null,
+    }));
+    const todo = teacherTodo(user, ids, assignments);
     const opened = assignments.filter(a => a.open_at <= t && a.close_at >= t);
     const upcoming = assignments.filter(a => a.open_at > t).sort((a, b) => a.open_at - b.open_at);
     const closed = assignments.filter(a => a.close_at < t);
-    const eligible = [...opened, ...closed].filter(a => a.students > 0);
+    const eligible = [...opened, ...closed];
     const targetCount = eligible.reduce((sum, a) => sum + a.students, 0);
-    const completed = db.get(
-      `SELECT COUNT(*) n FROM attempts t JOIN assignments a ON a.id = t.assignment_id JOIN users s ON s.id = t.student_id
-       WHERE a.school_id = ? AND a.class_id IN (${slots}) AND a.open_at <= ?
-         AND t.status IN ('submitted', 'auto_submitted') AND s.school_id = a.school_id AND s.role = 'student' AND s.active = 1
-         AND (s.class_id = a.class_id OR EXISTS (SELECT 1 FROM class_members m WHERE m.student_id = s.id AND m.class_id = a.class_id))
-         AND (a.target_json IS NULL OR EXISTS (SELECT 1 FROM json_each(a.target_json) target WHERE target.value = s.id))`,
-      user.school_id, ...ids, t,
-    ).n;
+    const completed = eligible.reduce((sum, a) => sum + a.submitted, 0);
     const studentCount = db.get(
       `SELECT COUNT(*) n FROM users s WHERE s.school_id = ? AND s.role = 'student' AND s.active = 1 AND
-       (s.class_id IN (${slots}) OR EXISTS (SELECT 1 FROM class_members m WHERE m.student_id = s.id AND m.class_id IN (${slots})))`,
+       ((s.class_id IN (${slots}) AND NOT EXISTS (SELECT 1 FROM class_members m WHERE m.student_id = s.id)) OR EXISTS (SELECT 1 FROM class_members m WHERE m.student_id = s.id AND m.class_id IN (${slots})))`,
       user.school_id, ...ids, ...ids,
     ).n;
     const pendingAppeals = db.get(

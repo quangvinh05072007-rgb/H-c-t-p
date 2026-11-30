@@ -242,11 +242,11 @@ export function createApp(config = {}) {
   function classStudents(classId) {
     return db.all(
       `SELECT DISTINCT u.id, u.username, u.display_name, u.xp, u.streak, u.last_active_day, u.target_score, u.class_id
-       FROM users u
+       FROM users u JOIN classes c ON c.id = ? AND c.school_id = u.school_id
        WHERE u.role = 'student' AND u.active = 1
-         AND (u.id IN (SELECT student_id FROM class_members WHERE class_id = ?) OR u.class_id = ?)
+         AND (EXISTS (SELECT 1 FROM class_members m WHERE m.student_id = u.id AND m.class_id = c.id)
+           OR (u.class_id = c.id AND NOT EXISTS (SELECT 1 FROM class_members m WHERE m.student_id = u.id)))
        ORDER BY u.display_name`,
-      classId,
       classId,
     );
   }
@@ -285,7 +285,7 @@ export function createApp(config = {}) {
 
   function teacherClassIds(user) {
     if (user.role === 'admin') return db.all('SELECT id FROM classes WHERE school_id = ?', user.school_id).map((c) => c.id);
-    return db.all('SELECT id FROM classes WHERE teacher_id = ?', user.id).map((c) => c.id);
+    return db.all('SELECT id FROM classes WHERE teacher_id = ? AND school_id = ?', user.id, user.school_id).map((c) => c.id);
   }
 
   function selectedClassIds(user, value) {

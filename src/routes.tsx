@@ -36,6 +36,7 @@ export const StudentHome = lazyNamed(() => import('./pages/student/StudentHome')
 export const StudentClass = lazyNamed(() => import('./pages/student/StudentClass'), 'StudentClass');
 export const SelfStudy = lazyNamed(() => import('./pages/student/SelfStudy'), 'SelfStudy');
 export const PracticeHub = lazyNamed(() => import('./pages/student/Practice'), 'PracticeHub');
+export const AssignmentEntry = lazyNamed(() => import('./pages/student/AssignmentEntry'), 'AssignmentEntry');
 export const ExamRoom = lazyNamed(() => import('./pages/student/ExamRoom'), 'ExamRoom');
 export const ResultPage = lazyNamed(() => import('./pages/student/Result'), 'ResultPage');
 export const AnswerReviewRoom = lazyNamed(() => import('./pages/student/AnswerReviewRoom'), 'AnswerReviewRoom');
@@ -114,6 +115,7 @@ export function buildRoutes(role: User['role'], logout: () => void): RouteEntry[
       ['/thu-vien', () => <PracticeHub />],
       ['/phong-thi', () => <PracticeHub />],
       ['/ngan-hang', () => <SelfStudy />],
+      ['/vao-bai/:token', ([token]) => <AssignmentEntry key={token} token={token} />],
       ['/thi/:id', ([id]) => <ExamRoom key={id} attemptId={Number(id)} />],
       ['/ket-qua/:id/dap-an', ([id]) => <AnswerReviewRoom key={id} attemptId={Number(id)} />],
       ['/ket-qua/:id', ([id]) => <ResultPage key={id} attemptId={Number(id)} />],

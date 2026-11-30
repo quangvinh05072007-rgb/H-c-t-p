@@ -31,11 +31,16 @@ try {
   const q = app.db.get("SELECT id FROM questions WHERE type = 'mcq' AND status = 'approved' AND scope IS NOT 'private'");
   const exam = await post(teacher, '/api/exams', { title: 'Kiểm tra đồng bộ', items: [{ qid: q.id }], durationMin: 5, variants: 1 });
 
-  async function start() {
+  async function assign() {
     const { ids } = await post(teacher, '/api/assignments', {
       examId: exam.id, classId: classroom, mode: 'exam', openAt: clock - 1, closeAt: clock + 300000,
     });
-    return { ...await post(student, '/api/attempts/start', { assignmentId: ids[0] }), assignmentId: ids[0] };
+    return ids[0];
+  }
+
+  async function start() {
+    const assignmentId = await assign();
+    return { ...await post(student, '/api/attempts/start', { assignmentId }), assignmentId };
   }
   const page = await student.newPage();
   const option = page.getByRole('group', { name: 'Các phương án trả lời' }).locator('.q-opt-main').first();
@@ -87,6 +92,21 @@ try {
     status: 'submitted', responses: { [q.id]: 0 },
   });
   console.log('Student mobile offline recovery after reload and restart: PASS');
+
+  const linkedId = await assign();
+  const { distributionToken } = await post(teacher, '/api/assignments/' + linkedId + '/distribution-link', {});
+  const signedOut = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await signedOut.goto(base + '/#/vao-bai/' + distributionToken);
+  await signedOut.getByLabel('Tên đăng nhập').fill('hs.an.nm');
+  await signedOut.locator('#lg-password').fill(SAMPLE_PASSWORD);
+  await signedOut.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+  await signedOut.getByRole('heading', { name: 'Vào bài được giao' }).waitFor();
+  assert.equal(app.db.get('SELECT COUNT(*) n FROM attempts WHERE assignment_id = ?', linkedId).n, 0);
+  await signedOut.getByRole('button', { name: 'Vào làm bài' }).click();
+  await signedOut.getByRole('group', { name: 'Các phương án trả lời' }).waitFor();
+  const linkedAttempt = app.db.get('SELECT id FROM attempts WHERE assignment_id = ?', linkedId);
+  assert.ok(signedOut.url().endsWith('/#/thi/' + linkedAttempt.id));
+  console.log('Student logged-out assignment link resumes after login: PASS');
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));

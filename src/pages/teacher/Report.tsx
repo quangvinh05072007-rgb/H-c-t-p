@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { download, get, post } from '../../api';
 import { MathText } from '../../ui/MathText';
+import { AssignmentDistributionLink } from '../../ui/AssignmentDistributionLink';
 import { TeacherWrittenWork } from '../../ui/WrittenWork';
 import { AssignmentExtension, AttemptActions } from '../../ui/StaffActions';
 import { Icon, Bar, ErrorBox, ErrorTypeBadge, fmtDateTime, fmtScore, Loading, pct, scoreColor, topicName, useApp, useAsync } from '../../ui/kit';
@@ -221,6 +222,7 @@ export function Report({ id, classId }: { id: number; classId?: number }) {
           </div>
         </div>
 
+        <AssignmentDistributionLink key={id} assignmentId={id} />
         <div className="row mt" style={{ flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
           <AssignmentExtension id={id} onDone={silentRefresh} />
           {answersLocked && (

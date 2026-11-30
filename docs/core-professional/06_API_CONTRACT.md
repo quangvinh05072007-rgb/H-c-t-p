@@ -13,3 +13,11 @@ Kiểm thử tại `tests/teacher-features.test.mjs` bao phủ nhóm rỗng, h�
 `GET /api/teacher/overview` dành cho Staff. API trả tối đa 5 lớp đang hoạt động, 6 bài mỗi trạng thái, 4 việc đang chờ và 5 đề gần đây. Chỉ trả trường cần cho giao diện, không trả đối tượng người nhận hay layout. Học sinh bị từ chối ở tầng vai trò. Giữ hai API danh sách và việc cần xử lý cho các màn hình hiện hữu.
 
 Sĩ số đếm học sinh đang hoạt động, khử trùng giữa các lớp. Tỷ lệ hoàn thành dùng lượt giao đã tới giờ mở và đếm bài chốt thuộc đối tượng hiện tại. Khi mẫu số bằng 0, giá trị là null. Phúc khảo đang mở và bản tự luận chưa chấm lấy từ hàng nghiệp vụ theo phạm vi lớp. Có thể quay về dashboard cũ mà không cần migration.
+
+## Liên kết vào bài và QR
+
+Giáo viên hoặc quản trị trong phạm vi lớp gọi `GET/POST/PUT /api/assignments/:id/distribution-link`. GET trả trạng thái và hạn. POST phát hành mới hoặc thay liên kết trước, trả `distributionToken` một lần. PUT với `{ "revoke": true }` thu hồi liên kết. Bài đã đóng hoặc lớp lưu trữ không cấp link mới. Link đang lưu tạm mất hiệu lực khi lớp lưu trữ, và có thể dùng lại sau khi mở lớp nếu chưa hết hạn. Hạn được giới hạn bởi thời điểm đóng đã lưu lúc phát hành và thời điểm đóng hiện tại. Nếu gia hạn bài, giáo viên có thể cấp link mới.
+
+Token ngẫu nhiên 32 byte. SQLite chỉ giữ SHA-256, không lưu URL gốc. Fragment trên URL giữ liên kết qua đăng nhập, không gửi token trong URL của yêu cầu HTTP. Học sinh bắt đầu bằng cùng `POST /api/attempts/start`, gửi token trong JSON thay cho ID. Backend kiểm tra trường, lớp, danh sách nhận bài, cửa sổ thời gian và lượt làm hiện có. Đồng hồ chỉ bắt đầu khi học sinh bấm Vào làm bài. Tạo, đổi và thu hồi có nhật ký không chứa token.
+
+QR tạo trong trình duyệt theo yêu cầu với `qrcode-generator@2.0.4` (MIT, không có phụ thuộc runtime, nạp động). Không gửi URL sang dịch vụ QR. [Nguồn và giấy phép](https://github.com/kazuhikoarase/qrcode-generator/blob/master/js/package.json).

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { toQuestion } from '../db.mjs';
 import { LoginLimiter, posInt } from '../security.mjs';
 import { gradeQuestion } from '../../shared/grading.mjs';
@@ -593,7 +594,17 @@ export function registerStudentRoutes(ctx) {
   });
 
   route('POST', '/api/attempts/start', ['student'], ({ user, body, ip }) => {
-    const assignmentId = posInt(body?.assignmentId);
+    let assignmentId = posInt(body?.assignmentId);
+    if (body?.distributionToken !== undefined) {
+      const token = body.distributionToken;
+      if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(token)) fail(404, 'Không tìm thấy bài được giao.');
+      const hash = createHash('sha256').update(token).digest('hex');
+      const active = db.get(`SELECT a.id FROM assignment_links l JOIN assignments a ON a.id = l.assignment_id JOIN classes c ON c.id = a.class_id
+        WHERE l.token_hash = ? AND a.school_id = ? AND c.school_id = a.school_id AND c.archived_at IS NULL AND l.expires_at >= ? AND a.close_at >= ?`,
+        hash, user.school_id, now(), now());
+      if (!active) fail(404, 'Liên kết đã hết hạn hoặc không tìm thấy bài được giao.');
+      assignmentId = active.id;
+    }
     if (!assignmentId) fail(400, 'Thiếu mã bài được giao.');
     const a = db.get('SELECT * FROM assignments WHERE id = ? AND school_id = ?', assignmentId, user.school_id);
     if (!a || !studentClassIds(user.id).includes(a.class_id) || (Array.isArray(a.target) && !a.target.includes(user.id))) fail(404, 'Không tìm thấy bài được giao.');
