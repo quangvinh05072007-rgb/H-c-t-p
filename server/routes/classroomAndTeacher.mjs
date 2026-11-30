@@ -902,32 +902,44 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     const variantMode = body.variantMode === 'list' ? 'list' : body.variantMode === 'per_student' ? 'per_student' : 'random';
     const list = variantMode === 'list' && body.variantList && typeof body.variantList === 'object' ? body.variantList : {};
     const requestedModuleId = body.moduleId ? Number(body.moduleId) : null;
+    const targetedAudience = body.studentIds !== undefined;
+    if (targetedAudience && (!Array.isArray(body.studentIds) || !body.studentIds.length ||
+        body.studentIds.length > 5000 || body.studentIds.some(id => !Number.isSafeInteger(id) || id <= 0))) {
+      fail(400, 'Chọn ít nhất một học sinh hợp lệ.');
+    }
+    const requested = new Set(targetedAudience ? body.studentIds : []);
+    const coveredStudents = new Set();
     const plans = classIds.map((c) => {
-      const studentIds = classStudents(c).map((r) => r.id);
+      const studentIds = classStudents(c).map(r => r.id).filter(id => !targetedAudience || requested.has(id));
+      if (targetedAudience && !studentIds.length) fail(400, 'Mỗi lớp được chọn cần có ít nhất một học sinh nhận bài.');
+      for (const id of studentIds) coveredStudents.add(id);
+      const target = targetedAudience ? JSON.stringify(studentIds) : null;
       const own = Object.fromEntries(Object.entries(list).filter(([sid]) => studentIds.includes(Number(sid))));
-      if (variantMode === 'per_student') return {};
+      if (variantMode === 'per_student') return { target, variants: {} };
       const res = assignVariants({ studentIds, codes, mode: variantMode, seed: `${exam.id}-${c}-${body.variantSeed ?? now()}`, list: own });
       if (res.errors.length) fail(400, res.errors.join(' '));
-      return res.map;
+      return { target, variants: res.map };
     });
-    const covered = new Set(plans.flatMap((m) => Object.keys(m)));
+    if (targetedAudience && [...requested].some(id => !coveredStudents.has(id))) fail(400, 'Có học sinh không thuộc lớp nhận bài hoặc không còn hoạt động.');
+    const covered = new Set(plans.flatMap(({ variants }) => Object.keys(variants)));
     for (const sid of Object.keys(list)) if (!covered.has(String(sid))) fail(400, `Học sinh #${sid} không thuộc lớp được giao.`);
     const defaultResultPolicy = mode === 'exam' ? 'score_only_until_close' : 'after_submit';
     const showResultPolicy = ['after_submit', 'score_only_until_close', 'after_close'].includes(body.showResult)
       ? body.showResult
       : defaultResultPolicy;
-    const ids = db.tx(() =>
-      classIds.map((c, i) => {
+    const ids = db.tx(() => {
+      const created = classIds.map((c, i) => {
         const modOk = requestedModuleId ? db.get('SELECT id FROM class_modules WHERE id = ? AND class_id = ?', requestedModuleId, c)?.id ?? null : null;
         return Number(
           db.run(
-            'INSERT INTO assignments (school_id, exam_id, class_id, mode, title, open_at, close_at, duration_min, show_result, created_by, created_at, variant_mode, variant_map_json, module_id, written_work) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-            user.school_id, exam.id, c, mode, String(body.title || exam.title), openAt, closeAt, duration, showResultPolicy, user.id, now(), variantMode, JSON.stringify(plans[i]), modOk, mode === 'homework' && body.writtenWork === true ? 1 : 0,
+            'INSERT INTO assignments (school_id, exam_id, class_id, mode, title, open_at, close_at, duration_min, show_result, created_by, created_at, variant_mode, variant_map_json, module_id, written_work, target_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            user.school_id, exam.id, c, mode, String(body.title || exam.title), openAt, closeAt, duration, showResultPolicy, user.id, now(), variantMode, JSON.stringify(plans[i].variants), modOk, mode === 'homework' && body.writtenWork === true ? 1 : 0, plans[i].target,
           ).lastInsertRowid,
         );
-      }),
-    );
-    audit(user, 'assignment_create', `đề #${exam.id} → lớp ${classIds.join(',')}`, ip);
+      });
+      audit(user, 'assignment_create', `đề #${exam.id} → lớp ${classIds.join(',')}`, ip);
+      return created;
+    });
     return { ids };
   });
 
@@ -948,9 +960,8 @@ export function registerClassroomAndTeacherRoutes(ctx) {
   });
 
   // ---- VIỆC CẦN XỬ LÝ CỦA GIÁO VIÊN ----
-  route('GET', '/api/teacher/todo', STAFF, ({ user }) => {
+  function teacherTodo(user, ids, assignments) {
     const t = now();
-    const ids = teacherClassIds(user);
     const items = [];
     const inList = ids.map(() => '?').join(',');
     if (ids.length) {
@@ -965,16 +976,16 @@ export function registerClassroomAndTeacherRoutes(ctx) {
       for (const g of Object.values(byClass)) {
         items.push({ kind: 'appeal', priority: 1, label: `${g.n} khiếu nại điểm chờ trả lời`, meta: `Lớp ${g.class_name}`, href: `/lop/${g.class_id}/ket-qua?view=appeals` });
       }
-      const asgs = db.all(`SELECT a.*, c.name class_name FROM assignments a JOIN classes c ON c.id = a.class_id WHERE a.class_id IN (${inList})`, ...ids);
+      const asgs = assignments ?? db.all(`SELECT a.*, c.name class_name FROM assignments a JOIN classes c ON c.id = a.class_id WHERE a.class_id IN (${inList})`, ...ids);
       for (const a of asgs) {
-        const students = targeted(a, classStudents(a.class_id)).length;
-        const submitted = db.get("SELECT COUNT(*) n FROM attempts WHERE assignment_id = ? AND status != 'in_progress'", a.id).n;
+        const students = a.students ?? targeted(a, classStudents(a.class_id)).length;
+        const submitted = a.submitted ?? db.get("SELECT COUNT(*) n FROM attempts WHERE assignment_id = ? AND status != 'in_progress'", a.id).n;
         const missing = Math.max(0, students - submitted);
         if (a.open_at <= t && a.close_at > t && a.close_at - t <= 48 * 3600000 && missing > 0) {
           items.push({ kind: 'closing', priority: 2, label: `${a.title}: còn ${missing}/${students} em chưa nộp`, meta: `Lớp ${gName(a.class_name)} · đóng ${new Date(a.close_at).toISOString()}`, closeAt: a.close_at, href: `/lop/${a.class_id}/ket-qua/${a.id}` });
         }
         if (a.close_at <= t && t - a.close_at <= 7 * 86400000 && submitted > 0) {
-          const avg = db.get("SELECT AVG(score10) v FROM attempts WHERE assignment_id = ? AND status != 'in_progress'", a.id).v;
+          const avg = assignments ? a.avg : db.get("SELECT AVG(score10) v FROM attempts WHERE assignment_id = ? AND status != 'in_progress'", a.id).v;
           items.push({ kind: 'review', priority: 3, label: `Xem kết quả: ${a.title}`, meta: `Lớp ${a.class_name} · ${submitted}/${students} bài · TB ${avg === null ? '—' : (Math.round(avg * 100) / 100).toString().replace('.', ',')}`, href: `/lop/${a.class_id}/ket-qua/${a.id}` });
         }
       }
@@ -989,27 +1000,96 @@ export function registerClassroomAndTeacherRoutes(ctx) {
       if (jobs.length) items.push({ kind: 'import', priority: 5, label: `${jobs.length} file đã tách xong chờ đối chiếu`, meta: jobs.slice(0, 2).map((j) => j.name).join(', '), href: '/nhap-de' });
     }
     items.sort((x, y) => x.priority - y.priority || (x.closeAt ?? 0) - (y.closeAt ?? 0));
-    return { items };
-  });
+    return items;
+  }
+
+  route('GET', '/api/teacher/todo', STAFF, ({ user }) => ({ items: teacherTodo(user, teacherClassIds(user)) }));
 
   function gName(n) {
     return n || '';
   }
 
-  route('GET', '/api/assignments', STAFF, ({ user, query }) => {
-    const ids = selectedClassIds(user, query.classId);
-    if (!ids.length) return { assignments: [] };
+  function listAssignments(ids) {
+    if (!ids.length) return [];
     sweepExpired(`AND assignment_id IN (SELECT id FROM assignments WHERE class_id IN (${ids.map(() => '?').join(',')}))`, ...ids);
-    const rows = db.all(
+    return db.all(
       `SELECT a.*, c.name class_name,
-        (SELECT COUNT(DISTINCT s.id) FROM users s WHERE s.role='student' AND s.active = 1 AND (s.id IN (SELECT student_id FROM class_members WHERE class_id = a.class_id) OR s.class_id = a.class_id)) students,
+        (SELECT COUNT(DISTINCT s.id) FROM users s WHERE s.role='student' AND s.active = 1 AND (s.id IN (SELECT student_id FROM class_members WHERE class_id = a.class_id) OR s.class_id = a.class_id) AND (a.target_json IS NULL OR EXISTS (SELECT 1 FROM json_each(a.target_json) target WHERE target.value = s.id))) students,
         (SELECT COUNT(*) FROM attempts t WHERE t.assignment_id = a.id AND t.status != 'in_progress') submitted,
         (SELECT COUNT(*) FROM attempts t WHERE t.assignment_id = a.id AND t.status = 'in_progress') doing,
         (SELECT AVG(score10) FROM attempts t WHERE t.assignment_id = a.id AND t.status != 'in_progress') avg
        FROM assignments a JOIN classes c ON c.id = a.class_id WHERE a.class_id IN (${ids.map(() => '?').join(',')}) ORDER BY a.open_at DESC`,
       ...ids,
     );
-    return { assignments: rows };
+  }
+
+  route('GET', '/api/assignments', STAFF, ({ user, query }) => ({ assignments: listAssignments(selectedClassIds(user, query.classId)) }));
+
+  route('GET', '/api/teacher/overview', STAFF, ({ user }) => {
+    const allowedIds = teacherClassIds(user);
+    const empty = {
+      classes: [], assignments: [], todo: [], recentExams: [],
+      metrics: { classCount: 0, studentCount: 0, pendingAppeals: 0, pendingWritten: 0, completionRate: null, openCount: 0, upcomingCount: 0, closedCount: 0, todoCount: 0 },
+    };
+    if (!allowedIds.length) return empty;
+    const allowedSlots = allowedIds.map(() => '?').join(',');
+    const classes = db.all(
+      `SELECT c.id, c.name, c.grade,
+         (SELECT COUNT(*) FROM users s WHERE s.school_id = c.school_id AND s.role = 'student' AND s.active = 1
+           AND (s.class_id = c.id OR EXISTS (SELECT 1 FROM class_members m WHERE m.class_id = c.id AND m.student_id = s.id))) students
+       FROM classes c WHERE c.school_id = ? AND c.archived_at IS NULL AND c.id IN (${allowedSlots}) ORDER BY c.name, c.id`,
+      user.school_id, ...allowedIds,
+    );
+    const ids = classes.map(c => c.id);
+    if (!ids.length) return empty;
+    const slots = ids.map(() => '?').join(',');
+    const assignments = listAssignments(ids);
+    const todo = teacherTodo(user, ids, assignments);
+    const t = now();
+    const opened = assignments.filter(a => a.open_at <= t && a.close_at >= t);
+    const upcoming = assignments.filter(a => a.open_at > t).sort((a, b) => a.open_at - b.open_at);
+    const closed = assignments.filter(a => a.close_at < t);
+    const eligible = [...opened, ...closed].filter(a => a.students > 0);
+    const targetCount = eligible.reduce((sum, a) => sum + a.students, 0);
+    const completed = db.get(
+      `SELECT COUNT(*) n FROM attempts t JOIN assignments a ON a.id = t.assignment_id JOIN users s ON s.id = t.student_id
+       WHERE a.school_id = ? AND a.class_id IN (${slots}) AND a.open_at <= ?
+         AND t.status IN ('submitted', 'auto_submitted') AND s.school_id = a.school_id AND s.role = 'student' AND s.active = 1
+         AND (s.class_id = a.class_id OR EXISTS (SELECT 1 FROM class_members m WHERE m.student_id = s.id AND m.class_id = a.class_id))
+         AND (a.target_json IS NULL OR EXISTS (SELECT 1 FROM json_each(a.target_json) target WHERE target.value = s.id))`,
+      user.school_id, ...ids, t,
+    ).n;
+    const studentCount = db.get(
+      `SELECT COUNT(*) n FROM users s WHERE s.school_id = ? AND s.role = 'student' AND s.active = 1 AND
+       (s.class_id IN (${slots}) OR EXISTS (SELECT 1 FROM class_members m WHERE m.student_id = s.id AND m.class_id IN (${slots})))`,
+      user.school_id, ...ids, ...ids,
+    ).n;
+    const pendingAppeals = db.get(
+      `SELECT COUNT(*) n FROM score_appeals p JOIN attempts t ON t.id = p.attempt_id JOIN assignments a ON a.id = t.assignment_id
+       WHERE p.school_id = ? AND p.status = 'open' AND a.class_id IN (${slots})`, user.school_id, ...ids,
+    ).n;
+    const pendingWritten = db.get(
+      `SELECT COUNT(*) n FROM written_work_submissions w JOIN assignments a ON a.id = w.assignment_id
+       WHERE w.school_id = ? AND w.graded_at IS NULL AND a.class_id IN (${slots})`, user.school_id, ...ids,
+    ).n;
+    const recentExams = db.all(
+      `SELECT e.id, e.title FROM exams e JOIN assignments a ON a.exam_id = e.id WHERE
+       e.school_id = ? AND e.trashed_at IS NULL AND (e.created_by = ? OR e.visibility = 'school' OR ? = 'admin')
+       AND a.class_id IN (${slots}) GROUP BY e.id ORDER BY MAX(a.created_at) DESC, e.id DESC LIMIT 5`,
+      user.school_id, user.id, user.role, ...ids,
+    );
+    const preview = [...opened.slice(0, 6), ...upcoming.slice(0, 6), ...closed.slice(0, 6)].map(a => ({
+      id: a.id, title: a.title, class_id: a.class_id, class_name: a.class_name,
+      open_at: a.open_at, close_at: a.close_at, students: a.students, submitted: a.submitted, avg: a.avg,
+    }));
+    return {
+      now: t, classes: classes.slice(0, 5), assignments: preview, todo: todo.slice(0, 4), recentExams,
+      metrics: {
+        classCount: classes.length, studentCount, pendingAppeals, pendingWritten,
+        completionRate: targetCount ? Math.round(100 * completed / targetCount) : null,
+        openCount: opened.length, upcomingCount: upcoming.length, closedCount: closed.length, todoCount: todo.length,
+      },
+    };
   });
 
   function writtenAssignment(user, id) {

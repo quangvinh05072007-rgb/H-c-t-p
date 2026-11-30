@@ -43,7 +43,13 @@ export function AssignExamDrawer({
   const [duration, setDuration] = useState<number>(durationMin);
   const [variantMode, setVariantMode] = useState<'per_student' | 'random' | 'list'>('per_student');
   const [variantList, setVariantList] = useState<Record<number, string>>({});
-  const roster = useAsync(async () => isOpen && variantMode === 'list' ? [...new Map<number, any>((await Promise.all(classIds.map(c => get(`/api/classes/${c}`)))).flatMap(r => r.students ?? []).map((s: any): [number, any] => [s.id, s])).values()] : [], [isOpen, variantMode, classIds.join(',')]);
+  const [targeted, setTargeted] = useState(false);
+  const [studentIds, setStudentIds] = useState<number[]>([]);
+  const roster = useAsync(async () => {
+    if (!isOpen || (!targeted && variantMode !== 'list')) return [];
+    const classrooms = await Promise.all(classIds.map(id => get<{ students: { id: number; name?: string; display_name?: string; displayName?: string }[] }>(`/api/classes/${id}`)));
+    return [...new Map(classrooms.flatMap(room => room.students ?? []).map(student => [student.id, student])).values()];
+  }, [isOpen, targeted, variantMode, classIds.join(',')]);
   const variants = useAsync(async () => isOpen && variantMode === 'list' ? (await get(`/api/exams/${examId}`)).exam.variants as string[] : [], [isOpen, variantMode, examId]);
   const [showResult, setShowResult] = useState<'score_only_until_close' | 'after_close' | 'after_submit'>('score_only_until_close');
   const [resultCustom, setResultCustom] = useState(false);
@@ -89,17 +95,24 @@ export function AssignExamDrawer({
       toast('Vui lòng chọn ít nhất một lớp học.');
       return;
     }
-    if (busy || (variantMode === 'list' && (roster.loading || roster.error || variants.loading || variants.error))) return;
+    if (busy || ((targeted || variantMode === 'list') && (roster.loading || roster.error)) ||
+        (variantMode === 'list' && (variants.loading || variants.error))) return;
+    const selected = (roster.data ?? []).filter(student => studentIds.includes(student.id)).map(student => student.id);
+    if (targeted && !selected.length) {
+      toast('Chọn ít nhất một học sinh nhận bài.');
+      return;
+    }
     if (!openAt || !closeAt || !(new Date(closeAt).getTime() > new Date(openAt).getTime())) { toast('Giờ đóng phải sau giờ mở.'); return; }
     setBusy(true);
     try {
       await post('/api/assignments', {
         examId,
         classIds: validSelected,
+        studentIds: targeted ? selected : undefined,
         mode,
         writtenWork: mode === 'homework' && writtenWork,
         variantMode,
-        variantList: variantMode === 'list' ? Object.fromEntries((roster.data ?? []).filter(s => variantList[s.id]).map(s => [s.id, variantList[s.id]])) : undefined,
+        variantList: variantMode === 'list' ? Object.fromEntries((roster.data ?? []).filter(s => variantList[s.id] && (!targeted || selected.includes(s.id))).map(s => [s.id, variantList[s.id]])) : undefined,
         openAt: new Date(openAt).getTime(),
         closeAt: new Date(closeAt).getTime(),
         durationMin: mode === 'exam' ? Math.max(5, Number(duration) || durationMin) : durationMin,
@@ -192,6 +205,22 @@ export function AssignExamDrawer({
                   </div>
                 )}
               </section>
+
+              <fieldset className="stack" style={{ gap: 8 }}>
+                <legend className="small strong">Người nhận bài</legend>
+                <label className="small">
+                  <input type="checkbox" checked={targeted} onChange={event => setTargeted(event.target.checked)} /> Chỉ giao cho học sinh được chọn
+                </label>
+                {targeted && (roster.loading ? <Loading text="Đang tải danh sách học sinh…" /> : roster.error
+                  ? <ErrorBox error={roster.error} onRetry={roster.reload} />
+                  : (roster.data ?? []).length ? (roster.data ?? []).map(student => (
+                    <label key={student.id} className="small">
+                      <input type="checkbox" checked={studentIds.includes(student.id)}
+                        onChange={event => setStudentIds(current => event.target.checked ? [...current, student.id] : current.filter(id => id !== student.id))} />
+                      {' '}{student.name ?? student.display_name ?? student.displayName ?? `#${student.id}`}
+                    </label>
+                  )) : <p className="small muted">Chọn lớp có học sinh để lập danh sách người nhận.</p>)}
+              </fieldset>
 
               <section className="stack" style={{ gap: 8 }}>
                 <label className="small strong">Hình thức giao bài</label>

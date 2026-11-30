@@ -189,3 +189,39 @@ test('Ma trận & bản đặc tả: đếm đúng câu theo phần × mức; g�
   assert.match(xml, /BẢN ĐẶC TẢ/);
   assert.equal((await lan.get(`/api/exams/${exam.id}`)).status, 200);
 });
+
+test('Assignment audience uses selected active members in each class and rejects an invalid batch atomically', async () => {
+  const teacher = await login('gv.lan');
+  const cid = classId('12A1');
+  const exam = app.db.get("SELECT exam_id AS id FROM assignments WHERE class_id = ? ORDER BY id LIMIT 1", cid);
+  const selected = app.db.get("SELECT id FROM users WHERE username = 'hs.an.nm'").id;
+  const outsider = app.db.get("SELECT id FROM users WHERE username = 'hs.dang.nh'").id;
+  const before = app.db.get('SELECT COUNT(*) n FROM assignments').n;
+  const invalid = await teacher.post('/api/assignments', { examId: exam.id, classId: cid, studentIds: [selected, outsider] });
+  assert.equal(invalid.status, 400);
+  assert.equal(app.db.get('SELECT COUNT(*) n FROM assignments').n, before);
+  assert.equal((await teacher.post('/api/assignments', { examId: exam.id, classId: cid, studentIds: [] })).status, 400);
+
+  const valid = await teacher.post('/api/assignments', { examId: exam.id, classId: cid, studentIds: [selected, selected] });
+  assert.equal(valid.status, 200, JSON.stringify(valid.data));
+  const id = valid.data.ids[0];
+  assert.deepEqual(app.db.get('SELECT target_json FROM assignments WHERE id = ?', id).target, [selected]);
+  const listing = await teacher.get('/api/assignments?classId=' + cid);
+  assert.equal(listing.data.assignments.find(a => a.id === id).students, 1);
+  const member = await login('hs.an.nm');
+  assert.equal((await member.post('/api/attempts/start', { assignmentId: id })).status, 200);
+  const other = app.db.get("SELECT username FROM users WHERE role = 'student' AND class_id = ? AND id != ?", cid, selected);
+  assert.equal((await (await login(other.username)).post('/api/attempts/start', { assignmentId: id })).status, 404);
+});
+
+test('Teacher overview scopes statistics and previews to classes the teacher manages', async () => {
+  const lan = await login('gv.lan');
+  const result = await lan.get('/api/teacher/overview');
+  assert.equal(result.status, 200);
+  const active = classId('12A1');
+  assert.deepEqual(result.data.classes.map(room => room.id), [active]);
+  assert.equal(result.data.metrics.classCount, 1);
+  assert.equal(result.data.metrics.studentCount, app.db.get("SELECT COUNT(*) n FROM users WHERE role = 'student' AND class_id = ? AND active = 1", active).n);
+  assert.ok(result.data.assignments.every(item => item.class_id === active));
+  assert.equal((await (await login('hs.an.nm')).get('/api/teacher/overview')).status, 403);
+});

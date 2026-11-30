@@ -34,6 +34,9 @@ try {
   const navigate = async route => page.goto(base + '/#' + route);
   await navigate('/');
   await page.getByRole('heading', { name: /Chào buổi/ }).waitFor();
+  await page.getByRole('region', { name: 'Tổng quan lớp đang hoạt động' }).waitFor();
+  await page.getByRole('tab', { name: /Sắp mở/ }).click();
+  assert.equal(await page.getByRole('tab', { name: /Sắp mở/ }).getAttribute('aria-selected'), 'true');
   await page.locator('.teacher-start-grid').getByText('Kho đề', { exact: true }).waitFor();
   await page.locator('.teacher-start-grid').getByText('Tạo đề từ file Word', { exact: true }).waitFor();
   await page.locator('.teacher-start-grid').getByText('Tạo đề từ ngân hàng chung', { exact: true }).waitFor();
@@ -98,6 +101,16 @@ try {
   await page.locator('#drawer-variants').waitFor();
   await page.locator('#drawer-variants').selectOption('list');
   await page.getByText('Những học sinh chưa chỉ định mã sẽ được chia tự động.').waitFor();
+  await page.getByRole('button', { name: /12A1/ }).click();
+  await page.getByRole('checkbox', { name: 'Chỉ giao cho học sinh được chọn' }).check();
+  await page.getByRole('checkbox', { name: 'Nguyễn Minh An' }).check();
+  const created = page.waitForResponse(response => response.url().endsWith('/api/assignments') && response.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Giao & Ở lại', exact: true }).click();
+  const published = await created;
+  assert.equal(published.status(), 200, await published.text());
+  const assignmentId = (await published.json()).ids[0];
+  const studentId = app.db.get("SELECT id FROM users WHERE username = 'hs.an.nm'").id;
+  assert.deepEqual(app.db.get('SELECT target_json FROM assignments WHERE id = ?', assignmentId).target, [studentId]);
   await page.setViewportSize({ width: 390, height: 844 });
   await navigate('/');
   await page.getByRole('heading', { name: /Chào buổi/ }).waitFor();
