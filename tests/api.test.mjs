@@ -82,10 +82,13 @@ test('Đăng nhập: sai mật khẩu báo lỗi; khóa sau 5 lần sai', async 
   assert.equal(anon.status, 401);
 });
 
-test('Giáo viên nhập đề từ văn bản → nháp có nhãn Imported → sửa đáp án → duyệt', async () => {
+test('Quản trị nhập đề từ văn bản → nháp có nhãn Imported → sửa đáp án → duyệt', async () => {
   teacher = client();
   await teacher.login('gv.lan');
-  const parsed = await teacher.post('/api/import', { text: IMPORT_TEXT });
+  const admin = client();
+  await admin.login('admin');
+  assert.equal((await teacher.post('/api/import', { text: IMPORT_TEXT })).status, 403);
+  const parsed = await admin.post('/api/import', { text: IMPORT_TEXT });
   assert.equal(parsed.status, 200);
   const qs = parsed.data.questions;
   assert.equal(qs.length, 3);
@@ -93,24 +96,26 @@ test('Giáo viên nhập đề từ văn bản → nháp có nhãn Imported → 
   assert.equal(qs[1].topic, 'T12.OXYZ');
   assert.equal(qs[2].topic, 'T11.MULOG');
   assert.equal(qs[1].answer, null, 'câu 2 chưa có đáp án');
-  const saved = await teacher.post('/api/import/save', { questions: qs, origin: 'de-thu.txt' });
+  const saved = await admin.post('/api/import/save', { questions: qs, origin: 'de-thu.txt' });
   assert.equal(saved.data.ids.length, 3);
-  const list = await teacher.get('/api/questions?status=draft');
+  const list = await admin.get('/api/questions?status=draft');
   const drafts = list.data.questions.filter((q) => saved.data.ids.includes(q.id));
   assert.ok(drafts.every((q) => q.source === 'imported' && q.status === 'draft'));
   // câu thiếu đáp án không duyệt được
-  const ap1 = await teacher.post('/api/questions/approve', { ids: saved.data.ids });
+  const ap1 = await admin.post('/api/questions/approve', { ids: saved.data.ids });
   assert.equal(ap1.data.approved.length, 2);
   assert.equal(ap1.data.rejected[0].id, saved.data.ids[1]);
   assert.match(ap1.data.rejected[0].errors.join(' '), /đáp án/);
-  await teacher.put(`/api/questions/${saved.data.ids[1]}`, { answer: 0 });
-  const ap2 = await teacher.post('/api/questions/approve', { ids: [saved.data.ids[1]] });
+  await admin.put(`/api/questions/${saved.data.ids[1]}`, { answer: 0 });
+  const ap2 = await admin.post('/api/questions/approve', { ids: [saved.data.ids[1]] });
   assert.deepEqual(ap2.data.approved, [saved.data.ids[1]]);
 });
 
 test('Câu chưa duyệt không vào được đề', async () => {
-  const draft = await teacher.post('/api/questions', { type: 'short', stem: 'Tính 1+1', answer: '2', topic: 'T10.MENHDE', level: 1 });
-  const r = await teacher.post('/api/exams', { title: 'Đề lỗi', items: [{ qid: draft.data.id }] });
+  const admin = client();
+  await admin.login('admin');
+  const draft = await admin.post('/api/questions', { type: 'short', stem: 'Tính 1+1', answer: '2', topic: 'T10.MENHDE', level: 1, autoApprove: false });
+  const r = await admin.post('/api/exams', { title: 'Đề lỗi', items: [{ qid: draft.data.id }] });
   assert.equal(r.status, 400);
   assert.match(r.data.error, /chưa được duyệt/);
 });
@@ -193,6 +198,11 @@ test('Lưu tự động theo phiên bản; bản cũ đến muộn không ghi đ
   assert.equal(stale.data.version, 2);
   const view = await student.get(`/api/attempts/${attempt.id}`);
   assert.equal(Object.keys(view.data.responses).length, 22, 'bản cũ không xóa câu trả lời');
+  const conflict = await student.put(`/api/attempts/${attempt.id}/save`, {
+    responses: {}, baseVersion: 1, version: 3, clientId: 'may-2',
+  });
+  assert.equal(conflict.status, 409);
+  assert.equal(app.db.get('SELECT version FROM attempts WHERE id = ?', attempt.id).version, 2);
   // Mở trên máy thứ hai → ghi nhận tín hiệu
   await student.put(`/api/attempts/${attempt.id}/save`, { responses: answers, version: 3, clientId: 'may-2' });
 });
@@ -201,6 +211,9 @@ test('Hết giờ khi mất mạng: máy chủ tự chốt bằng bản lưu cu�
   clock = attempt.deadlineAt + SAVE_GRACE_MS + 60000;
   const wrong = { ...answers };
   for (const k of Object.keys(wrong)) wrong[k] = typeof wrong[k] === 'number' ? (wrong[k] + 1) % 4 : wrong[k];
+  // A report can finalize an expired attempt before the disconnected device returns.
+  assert.equal((await teacher.get(`/api/assignments/${assignmentId}/report`)).status, 200);
+  assert.equal(app.db.get('SELECT status FROM attempts WHERE id = ?', attempt.id).status, 'auto_submitted');
   const late = await student.put(`/api/attempts/${attempt.id}/save`, { responses: wrong, version: 9, clientId: 'may-1' });
   assert.equal(late.data.closed, true);
   assert.equal(late.data.late, true);
@@ -209,8 +222,16 @@ test('Hết giờ khi mất mạng: máy chủ tự chốt bằng bản lưu cu�
   assert.equal(res.data.result.score10, 10, 'chấm bằng bản lưu đúng hạn');
   assert.equal(res.data.result.late.accepted, false);
   // nộp lại sau khi đã chốt: không đổi kết quả, không tạo bài mới
-  const dup = await student.post(`/api/attempts/${attempt.id}/submit`, { responses: {}, version: 99 });
+  const dup = await student.post(`/api/attempts/${attempt.id}/submit`, { responses: wrong, version: 9, clientId: 'may-1' });
   assert.equal(dup.data.result.score10, 10);
+  assert.equal(dup.data.late, true);
+  const older = await student.put(`/api/attempts/${attempt.id}/save`, { responses: {}, version: 8 });
+  assert.equal(older.data.late, false);
+  const otherDevice = await student.put(`/api/attempts/${attempt.id}/save`, {
+    responses: {}, baseVersion: 3, version: 10, clientId: 'may-2',
+  });
+  assert.equal(otherDevice.status, 409);
+  assert.equal(app.db.get('SELECT late_json FROM attempts WHERE id = ?', attempt.id).late.version, 9);
   const report = await teacher.get(`/api/assignments/${assignmentId}/report`);
   const row = report.data.rows.find((r) => r.attemptId === attempt.id);
   assert.equal(row.score10, 10);
@@ -218,11 +239,18 @@ test('Hết giờ khi mất mạng: máy chủ tự chốt bằng bản lưu cu�
   assert.equal(row.signals.secondDevice, 1);
   assert.ok(row.late && !row.late.accepted);
   // Giáo viên chấp nhận bản muộn → chấm lại
+  const beforeAccept = app.db.get('SELECT submitted_at, student_id FROM attempts WHERE id = ?', attempt.id);
+  const beforeXp = app.db.get('SELECT xp FROM users WHERE id = ?', beforeAccept.student_id).xp;
   const acc = await teacher.post(`/api/attempts/${attempt.id}/accept-late`);
   assert.equal(acc.status, 200);
   const after = await student.get(`/api/attempts/${attempt.id}/result`);
   assert.ok(after.data.result.score10 < 10);
   assert.equal(after.data.result.late.accepted, true);
+  assert.equal(app.db.get('SELECT submitted_at FROM attempts WHERE id = ?', attempt.id).submitted_at, beforeAccept.submitted_at);
+  assert.equal(app.db.get('SELECT xp FROM users WHERE id = ?', beforeAccept.student_id).xp, beforeXp);
+  assert.equal(app.db.get('SELECT COUNT(*) n FROM evidence WHERE attempt_id = ?', attempt.id).n, 22);
+  assert.equal((await teacher.post(`/api/attempts/${attempt.id}/accept-late`)).status, 200);
+  assert.equal(app.db.get('SELECT COUNT(*) n FROM evidence WHERE attempt_id = ?', attempt.id).n, 22);
 });
 
 test('Nộp đúng hạn có chẩn đoán lỗi; xem lại có đáp án và lời giải', async () => {
@@ -272,7 +300,7 @@ test('Luyện lại thích ứng: chọn chuyên đề yếu, chấm từng câu
   assert.ok(home.today.questions >= 1);
 });
 
-test('Báo cáo lớp: phân tích câu hỏi, bản đồ nhiệt, gợi ý hành động; quản lý xem toàn trường và nhật ký', async () => {
+test('Báo cáo lớp: phân tích câu hỏi, bản đồ nhiệt và chẩn đoán', async () => {
   const rep = await teacher.get(`/api/assignments/${assignmentId}/report`);
   assert.equal(rep.data.summary.submitted, 2);
   assert.equal(rep.data.items.length, 22);
@@ -281,21 +309,6 @@ test('Báo cáo lớp: phân tích câu hỏi, bản đồ nhiệt, gợi ý hà
   const detail = await teacher.get(`/api/classes/${cls.id}`);
   assert.ok(Object.keys(detail.data.heat).length >= 8);
   assert.ok(detail.data.classMastery.length > 0);
-  const admin = client();
-  await admin.login('admin');
-  const ov = await admin.get('/api/admin/overview');
-  assert.ok(ov.data.classes.length === 3 && ov.data.teachers.length === 2);
-  assert.ok(ov.data.grades.find((g) => g.grade === 12).avg > 0);
-  const audit = await admin.get('/api/admin/audit');
-  const actions = new Set(audit.data.entries.map((e) => e.action));
-  for (const a of ['login', 'import_save', 'question_approve', 'exam_create', 'assignment_create', 'attempt_submit', 'late_accept', 'exam_export_docx']) assert.ok(actions.has(a), a);
-  const tAdmin = await teacher.get('/api/admin/overview');
-  assert.equal(tAdmin.status, 403);
-  const created = await admin.post('/api/admin/users', { role: 'student', username: 'hs.moi', displayName: 'Học sinh mới', classId: cls.id });
-  assert.equal(created.status, 200);
-  const s = client();
-  const login = await s.call('POST', '/api/login', { username: 'hs.moi', password: created.data.tempPassword });
-  assert.equal(login.status, 200);
 });
 
 test('Chống CSRF: yêu cầu ghi không phải JSON bị từ chối', async () => {
@@ -303,10 +316,12 @@ test('Chống CSRF: yêu cầu ghi không phải JSON bị từ chối', async (
   assert.equal(r.status, 400);
 });
 
-test('Không có AI: ảnh và PDF scan bị từ chối rõ ràng, hướng dẫn chuyển sang Word hoặc gói nhập', async () => {
+test('Nhập ảnh trực tiếp sai định dạng bị từ chối', async () => {
   const meta = await teacher.get('/api/meta');
   assert.equal(meta.data.aiEnabled, undefined);
-  const img = await teacher.call('POST', '/api/import?filename=de.png', Buffer.from([1, 2, 3]));
+  const admin = client();
+  await admin.login('admin');
+  const img = await admin.call('POST', '/api/import?filename=de.png', Buffer.from([1, 2, 3]));
   assert.equal(img.status, 400);
   assert.match(img.data.error, /gói nhập/);
 });
@@ -326,7 +341,9 @@ test('Xưởng A4 & Nhập đề: autoApprove câu hỏi, quét trùng lặp hà
   assert.ok(createdQ.data.id > 0);
   assert.equal(createdQ.data.question.status, 'approved');
 
-  const dupScan = await teacher.post('/api/questions/check-duplicates-batch', {
+  const admin = client();
+  await admin.login('admin');
+  const dupScan = await admin.post('/api/questions/check-duplicates-batch', {
     items: [
       { stem: uniqueStem },
       { stem: 'Tính nguyên hàm của hàm số $f(x) = \\sin(2x) + 3e^x$ trên tập số thực' },

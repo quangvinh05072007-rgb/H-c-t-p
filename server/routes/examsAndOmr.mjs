@@ -769,24 +769,40 @@ export function registerExamAndOmrRoutes(ctx) {
     const qid = Number(body.qid);
     const q = e.snapshot[qid];
     if (!q) fail(400, 'Câu này không có trong đề.');
-    const reason = needReason(body);
+    const reason = needReason(body).slice(0, 500);
+    const requestId = body.requestId ?? null;
+    if (requestId !== null && (typeof requestId !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(requestId))) {
+      fail(400, 'Mã yêu cầu chấm lại không hợp lệ.');
+    }
+    const previous = requestId && db.get('SELECT * FROM exam_answer_revisions WHERE exam_id = ? AND request_id = ?', e.id, requestId);
+    if (previous) {
+      if (previous.user_id !== user.id || previous.qid !== qid || JSON.stringify(previous.new_answer) !== JSON.stringify(body.answer) || previous.reason !== reason) {
+        fail(409, 'Mã yêu cầu này đã dùng cho một lần sửa đáp án khác.');
+      }
+      return { ok: true, regraded: previous.regraded, changed: previous.changed, revision: previous.revision };
+    }
+    if (body.expectedAnswer !== undefined && !sameAnswer(q.type, q.answer, body.expectedAnswer)) {
+      fail(409, 'Đáp án đã thay đổi. Hãy tải lại báo cáo trước khi chấm lại.');
+    }
+    const revision = (db.get('SELECT MAX(revision) AS n FROM exam_answer_revisions WHERE exam_id = ?', e.id).n ?? 0) + 1;
     const candidate = { ...q, answer: body.answer };
     const errs = validateQuestion({ ...candidate, topic: q.topic ?? 'T10.MENHDE', level: q.level ?? 1 }).filter((m) => /đáp án|Chọn/i.test(m));
     if (errs.length) fail(400, errs.join(' '));
     if (sameAnswer(q.type, q.answer, body.answer)) fail(400, 'Đáp án mới giống đáp án hiện tại.');
     const snapshot = { ...e.snapshot, [qid]: { ...q, answer: body.answer } };
-    const attempts = db.all("SELECT t.* FROM attempts t JOIN assignments a ON a.id = t.assignment_id WHERE a.exam_id = ? AND t.status != 'in_progress'", e.id);
+    const attempts = db.all("SELECT t.* FROM attempts t JOIN assignments a ON a.id = t.assignment_id WHERE a.exam_id = ? AND t.status IN ('submitted', 'auto_submitted')", e.id);
     let changed = 0;
     db.tx(() => {
       db.run('UPDATE exams SET snapshot_json = ? WHERE id = ?', JSON.stringify(snapshot), e.id);
       for (const t of attempts) {
-        db.run('DELETE FROM evidence WHERE attempt_id = ?', t.id);
         const after = finalize({ ...t, checked: {} }, t.responses, t.times, t.status, { rescore: true });
         if (after.score10 !== t.score10) changed++;
       }
+      db.run('INSERT INTO exam_answer_revisions (exam_id, revision, request_id, qid, old_answer_json, new_answer_json, reason, user_id, at, regraded, changed) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+        e.id, revision, requestId, qid, JSON.stringify(q.answer), JSON.stringify(body.answer), reason, user.id, now(), attempts.length, changed);
+      audit(user, 'exam_answer_fix', `đề #${e.id} câu #${qid}: chấm lại ${attempts.length} bài, ${changed} bài đổi điểm`, ip, { target, old: { qid, answer: q.answer }, new: { qid, answer: body.answer, regraded: attempts.length, changed, revision }, reason });
     });
-    audit(user, 'exam_answer_fix', `đề #${e.id} câu #${qid}: chấm lại ${attempts.length} bài, ${changed} bài đổi điểm`, ip, { target, old: { qid, answer: q.answer }, new: { qid, answer: body.answer, regraded: attempts.length, changed }, reason });
-    return { ok: true, regraded: attempts.length, changed };
+    return { ok: true, regraded: attempts.length, changed, revision };
   });
 
   // ---- thi trên giấy (OMR) ----

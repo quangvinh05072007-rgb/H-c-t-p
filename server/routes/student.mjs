@@ -36,6 +36,7 @@ export function registerStudentRoutes(ctx) {
     now,
     fail,
     audit,
+    saveFlaggedToNotebook,
     DAY_GOAL,
     SAVE_GRACE_MS,
     LATE_WINDOW_MS,
@@ -622,74 +623,89 @@ export function registerStudentRoutes(ctx) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) fail(400, 'Dữ liệu bài làm không hợp lệ.');
     const version = Number(body.version ?? 0);
     if (!Number.isSafeInteger(version) || version < 0) fail(400, 'Phiên bản bản lưu không hợp lệ.');
+    if (body.baseVersion !== undefined && (!Number.isSafeInteger(body.baseVersion) || body.baseVersion < 0)) {
+      fail(400, 'Phiên bản gốc của bài làm không hợp lệ.');
+    }
     const isPlainObj = (v) => v === undefined || (v !== null && typeof v === 'object' && !Array.isArray(v));
     if (!isPlainObj(body?.responses) || !isPlainObj(body?.times)) fail(400, 'Dữ liệu bài làm không hợp lệ.');
     if (body?.responses && JSON.stringify(body.responses).length > 262144) fail(400, 'Dữ liệu câu trả lời vượt quá giới hạn.');
     if (body?.times && JSON.stringify(body.times).length > 131072) fail(400, 'Dữ liệu thời gian vượt quá giới hạn.');
   }
 
+  function checkSaveBase(att, body, version) {
+    if (body.baseVersion === undefined || body.responses === undefined) return;
+    if (body.baseVersion === att.version && version > att.version) return;
+    // The previous write may have succeeded even if its response was lost.
+    if (version === att.version && JSON.stringify(body.responses) === JSON.stringify(att.responses)) return;
+    fail(409, 'Bài làm đã thay đổi trên thiết bị khác. Bản trên máy này vẫn được giữ.');
+  }
+
+  function keepLateDraft(att, body, t, events) {
+    if (att.kind !== 'assignment' || !att.deadline_at || t <= att.deadline_at + SAVE_GRACE_MS ||
+        !['in_progress', 'auto_submitted'].includes(att.status) || body.responses === undefined) return false;
+    const version = Number(body.version) || 0;
+    if (version === att.late?.version) {
+      if (JSON.stringify(body.responses) !== JSON.stringify(att.late.responses)) {
+        fail(409, 'Đã có một bản đồng bộ muộn khác cùng phiên bản.');
+      }
+      return true;
+    }
+    if (t > att.deadline_at + LATE_WINDOW_MS || att.late?.accepted ||
+        version <= att.version || version < (att.late?.version ?? 0)) return false;
+    const clientId = String(body.clientId ?? '').slice(0, 40) || null;
+    const replacesPending = att.late && body.baseVersion === att.late.version;
+    if (!replacesPending) {
+      checkSaveBase(att, body, version);
+      if (body.baseVersion !== undefined && att.late?.clientId && att.late.clientId !== clientId) {
+        fail(409, 'Thiết bị khác đã gửi một bản đồng bộ muộn. Bản trên máy này vẫn được giữ.');
+      }
+    }
+    const flagged = Array.isArray(body.flagged) ? body.flagged.slice(0, 60) : [];
+    const draft = { responses: body.responses, times: body.times ?? {}, flagged, at: t, version, clientId };
+    db.run('UPDATE attempts SET late_json = ?, events_json = ? WHERE id = ?', JSON.stringify(draft), JSON.stringify(events), att.id);
+    return true;
+  }
+
   route('PUT', '/api/attempts/:id/save', ['student'], ({ user, params, body }) => {
     const att = ownAttempt(user, params.id);
     validateAttemptPayload(body);
     const t = now();
-    if (att.status !== 'in_progress') return { closed: true, status: att.status, serverNow: t, version: att.version };
     const version = Number(body.version) || 0;
     const events = mergeEvents(att, body, body.clientId);
-    if (att.deadline_at && t > att.deadline_at + SAVE_GRACE_MS) {
-      if (t <= att.deadline_at + LATE_WINDOW_MS && version > att.version) {
-        db.tx(() => {
-          db.run('UPDATE attempts SET late_json = ?, events_json = ? WHERE id = ?', JSON.stringify({ responses: body.responses ?? {}, times: body.times ?? {}, at: t, version }), JSON.stringify(events), att.id);
-          finalize({ ...att, events }, att.responses, att.times, 'auto_submitted');
-        });
-        return { closed: true, late: true, status: 'auto_submitted', serverNow: t };
-      }
-      finalizeIfExpired(att);
-      return { closed: true, status: 'auto_submitted', serverNow: t };
+    if (att.status !== 'in_progress' || (att.deadline_at && t > att.deadline_at + SAVE_GRACE_MS)) {
+      return db.tx(() => {
+        const late = keepLateDraft(att, body, t, events);
+        const done = att.status === 'in_progress' ? finalize(late ? { ...att, events } : att, att.responses, att.times, 'auto_submitted') : att;
+        return { closed: true, late, status: done.status, serverNow: t, version: done.version };
+      });
     }
-    if (version > att.version) {
-      db.run('UPDATE attempts SET responses_json = ?, times_json = ?, version = ?, saved_at = ?, events_json = ? WHERE id = ?', JSON.stringify(body.responses ?? {}), JSON.stringify(body.times ?? {}), version, t, JSON.stringify(events), att.id);
+    checkSaveBase(att, body, version);
+    if (version > att.version && body.responses !== undefined) {
+      db.run('UPDATE attempts SET responses_json = ?, times_json = ?, version = ?, saved_at = ?, events_json = ? WHERE id = ?', JSON.stringify(body.responses), JSON.stringify(body.times ?? {}), version, t, JSON.stringify(events), att.id);
     } else {
       db.run('UPDATE attempts SET events_json = ? WHERE id = ?', JSON.stringify(events), att.id);
     }
-    return { ok: true, version: Math.max(version, att.version), serverNow: t, deadlineAt: att.deadline_at };
+    return { ok: true, version: body.responses === undefined ? att.version : Math.max(version, att.version), serverNow: t, deadlineAt: att.deadline_at };
   });
-
-  function saveFlaggedToNotebook(user, att, flagged) {
-    if (!Array.isArray(flagged) || !flagged.length) return;
-    const inAttempt = new Set((att.layout ?? []).map((it) => Number(it.qid)));
-    const qids = [...new Set(flagged.map(Number))].filter((q) => Number.isInteger(q) && inAttempt.has(q)).slice(0, 60);
-    const t = now();
-    db.run('UPDATE attempts SET flagged_json = ? WHERE id = ?', JSON.stringify(qids), att.id);
-    for (const qid of qids) {
-      db.run(
-        `INSERT INTO student_notes (student_id, qid, school_id, note, tag, updated_at)
-         VALUES (?, ?, ?, ?, 'important', ?)
-         ON CONFLICT(student_id, qid) DO NOTHING`,
-        user.id, qid, user.school_id, 'Đánh dấu xem lại khi làm bài', t,
-      );
-    }
-  }
 
   route('POST', '/api/attempts/:id/submit', ['student'], ({ user, params, body, ip }) => {
     const att = ownAttempt(user, params.id);
     validateAttemptPayload(body);
     const t = now();
-    if (att.status !== 'in_progress') return attemptView(att);
     const version = Number(body.version) || 0;
     const inTime = !att.deadline_at || t <= att.deadline_at + SAVE_GRACE_MS;
-    const useBody = inTime && version >= att.version && body.responses;
     const events = mergeEvents(att, body, body.clientId);
-    const done = db.tx(() => {
-      db.run('UPDATE attempts SET events_json = ? WHERE id = ?', JSON.stringify(events), att.id);
-      if (!inTime && body.responses && version > att.version && t <= att.deadline_at + LATE_WINDOW_MS) {
-        db.run('UPDATE attempts SET late_json = ? WHERE id = ?', JSON.stringify({ responses: body.responses, times: body.times ?? {}, at: t, version }), att.id);
-      }
+    if (att.status === 'in_progress' && inTime) checkSaveBase(att, body, version);
+    return db.tx(() => {
+      const late = keepLateDraft(att, body, t, events);
+      if (att.status !== 'in_progress') return { ...attemptView(att), late };
+      const useBody = inTime && version >= att.version && body.responses !== undefined;
+      db.run('UPDATE attempts SET events_json = ?, version = ? WHERE id = ?', JSON.stringify(events), useBody ? version : att.version, att.id);
       const result = finalize({ ...att, events }, useBody ? body.responses : att.responses, useBody ? body.times ?? {} : att.times, inTime ? 'submitted' : 'auto_submitted');
-      saveFlaggedToNotebook(user, att, body.flagged);
+      if (inTime) saveFlaggedToNotebook(att, body.flagged);
       audit(user, 'attempt_submit', `bài làm #${att.id}${inTime ? '' : ' (quá giờ, chốt bằng bản lưu)'}`, ip);
-      return result;
+      return { ...attemptView(result), late };
     });
-    return attemptView(done);
   });
 
   /**
@@ -1806,7 +1822,7 @@ export function registerStudentRoutes(ctx) {
     if (att.kind !== 'practice') fail(400, 'Không phải bài luyện tập.');
     if (att.status !== 'in_progress') return attemptView(att);
     const done = db.tx(() => finalize(att, { ...att.responses, ...(body.responses ?? {}) }, body.times ?? att.times, 'submitted'));
-    saveFlaggedToNotebook(user, att, body.flagged);
+    saveFlaggedToNotebook(att, body.flagged);
     return attemptView(done);
   });
 

@@ -383,6 +383,7 @@ export function createApp(config = {}) {
       serverNow: now(),
       version: att.version,
       responses: att.responses,
+      lateVersion: att.late && !att.late.accepted ? att.late.version : null,
       times: att.times,
       checked: att.kind === 'practice'
         ? Object.fromEntries(Object.entries(att.checked ?? {}).filter(([qid]) => !locked.has(Number(qid))))
@@ -498,11 +499,15 @@ export function createApp(config = {}) {
     db.run('UPDATE users SET xp = xp + ?, streak = ?, last_active_day = ? WHERE id = ?', xp, streak, day, studentId);
   }
 
-  function recordEvidence(att, q, response, seconds) {
-    const g = gradeQuestion(q, response);
-    const d = diagnoseItem(q, response, seconds);
-    const t = now();
-    db.run(
+  function recordEvidence(att, q, response, seconds, { at = now(), rescore = false, credited = false } = {}) {
+    const originalGrade = gradeQuestion(q, response);
+    const g = credited ? { ...originalGrade, points: originalGrade.max, correct: true } : originalGrade;
+    const d = credited ? null : diagnoseItem(q, response, seconds);
+    const previous = rescore && db.get('SELECT id FROM evidence WHERE attempt_id = ? AND qid = ?', att.id, q.id);
+    if (previous) {
+      db.run('UPDATE evidence SET score = ?, correct = ?, error_type = ? WHERE id = ?',
+        g.points / g.max, g.correct ? 1 : 0, d?.errors?.[0]?.type ?? (d?.kind === 'blank' ? 'blank' : null), previous.id);
+    } else db.run(
       'INSERT INTO evidence (school_id, student_id, qid, topic, form, level, score, correct, error_type, attempt_id, at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
       att.school_id,
       att.student_id,
@@ -514,27 +519,49 @@ export function createApp(config = {}) {
       g.correct ? 1 : 0,
       d?.errors?.[0]?.type ?? (d?.kind === 'blank' ? 'blank' : null),
       att.id,
-      t,
+      at,
     );
-    const cur = db.get('SELECT * FROM review_items WHERE student_id = ? AND qid = ?', att.student_id, q.id);
-    const prev = cur ? { box: cur.box, due_day: cur.due_day ?? vnDay(cur.due_at), last_day: cur.last_day, lapses: cur.lapses } : null;
-    const { state: next, action } = scheduleReview(prev, g.correct, t);
-    if (action === 'skip' || action === 'early' || action === 'none') {
-      // giữ nguyên lịch
-    } else if (next) {
+    if (!rescore) {
+      const cur = db.get('SELECT * FROM review_items WHERE student_id = ? AND qid = ?', att.student_id, q.id);
+      const prev = cur ? { box: cur.box, due_day: cur.due_day ?? vnDay(cur.due_at), last_day: cur.last_day, lapses: cur.lapses } : null;
+      const { state, action } = scheduleReview(prev, g.correct, at);
+      if (!['skip', 'early', 'none'].includes(action)) storeReview(att, q.id, state);
+    }
+    return { g, d };
+  }
+
+  function rebuildReview(att, qid) {
+    const history = db.all('SELECT correct, at FROM evidence WHERE student_id = ? AND qid = ? AND school_id = ? ORDER BY at, id', att.student_id, qid, att.school_id);
+    let state = null;
+    for (const event of history) state = scheduleReview(state, Boolean(event.correct), event.at).state;
+    storeReview(att, qid, state);
+  }
+
+  function storeReview(att, qid, next) {
+    if (next) {
       db.run(
         'INSERT INTO review_items (student_id, qid, school_id, box, due_at, due_day, last_day, lapses) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(student_id, qid) DO UPDATE SET box = excluded.box, due_at = excluded.due_at, due_day = excluded.due_day, last_day = excluded.last_day, lapses = excluded.lapses',
-        att.student_id,
-        q.id,
-        att.school_id,
-        next.box,
-        startOfDayMs(next.due_day),
-        next.due_day,
-        next.last_day,
-        next.lapses,
+        att.student_id, qid, att.school_id, next.box, startOfDayMs(next.due_day), next.due_day, next.last_day, next.lapses,
       );
-    } else if (cur) db.run('DELETE FROM review_items WHERE student_id = ? AND qid = ?', att.student_id, q.id);
-    return { g, d };
+    } else {
+      db.run('DELETE FROM review_items WHERE student_id = ? AND qid = ?', att.student_id, qid);
+    }
+  }
+
+  function saveFlaggedToNotebook(att, flagged) {
+    if (!Array.isArray(flagged) || !flagged.length) return;
+    const inAttempt = new Set((att.layout ?? []).map((it) => Number(it.qid)));
+    const qids = [...new Set(flagged.map(Number))].filter((q) => Number.isInteger(q) && inAttempt.has(q)).slice(0, 60);
+    const t = now();
+    db.run('UPDATE attempts SET flagged_json = ? WHERE id = ?', JSON.stringify(qids), att.id);
+    for (const qid of qids) {
+      db.run(
+        `INSERT INTO student_notes (student_id, qid, school_id, note, tag, updated_at)
+         VALUES (?, ?, ?, ?, 'important', ?)
+         ON CONFLICT(student_id, qid) DO NOTHING`,
+        att.student_id, qid, att.school_id, 'Đánh dấu xem lại khi làm bài', t,
+      );
+    }
   }
 
   /** Chốt bài: chấm, chẩn đoán, ghi bằng chứng. Gọi trong giao dịch. Bỏ qua câu đã "kiểm tra" khi luyện tập. */
@@ -542,20 +569,27 @@ export function createApp(config = {}) {
     const qmap = attemptQuestions(att);
     const qs = att.layout.map((it) => qmap[it.qid]);
     const orig = originalResponses(att, responses);
-    const grade = gradeAttempt(qs, orig);
+    const previousItems = opts.rescore ? att.result?.items ?? [] : [];
+    const creditedQuestions = new Set(previousItems.filter(item => item.appealCredit).map(item => item.qid));
+    const grade = gradeAttempt(qs, orig, creditedQuestions);
+    // Older records may have adjusted totals before score_override was stored.
+    const itemPoints = previousItems.reduce((sum, item) => sum + item.points, 0) / 1000;
+    const hasLegacyOverride = previousItems.length > 0 && att.points != null && Math.abs(itemPoints - att.points) > 0.000001;
+    const override = opts.rescore ? att.score_override ?? (hasLegacyOverride ? att.score10 : null) : null;
     const diag = diagnoseAttempt(qs, orig, times);
     const t = opts.rescore ? att.submitted_at ?? now() : status === 'auto_submitted' ? Math.min(att.deadline_at ?? now(), now()) : now();
     db.run(
-      `UPDATE attempts SET status = ?, submitted_at = ?, responses_json = ?, times_json = ?, score10 = ?, points = ?, max_points = ?, result_json = ?, diagnosis_json = ? WHERE id = ?`,
+      `UPDATE attempts SET status = ?, submitted_at = ?, responses_json = ?, times_json = ?, score10 = ?, points = ?, max_points = ?, result_json = ?, diagnosis_json = ?, score_override = ? WHERE id = ?`,
       status,
       t,
       JSON.stringify(responses ?? {}),
       JSON.stringify(times ?? {}),
-      grade.score10,
-      grade.points,
+      override ?? grade.score10,
+      override == null ? grade.points : Math.round(override * grade.max * 10) / 100,
       grade.max,
       JSON.stringify(grade),
       JSON.stringify(diag),
+      override,
       att.id,
     );
     let n = 0;
@@ -564,7 +598,8 @@ export function createApp(config = {}) {
       if (att.checked?.[q.id]) continue;
       const answered = gradeQuestion(q, orig[q.id]).answered;
       if (!answered && att.kind === 'practice') continue;
-      const { g } = recordEvidence(att, q, orig[q.id], times?.[q.id]);
+      const { g } = recordEvidence(att, q, orig[q.id], times?.[q.id], opts.rescore ? { at: t, rescore: true, credited: creditedQuestions.has(q.id) } : undefined);
+      if (opts.rescore) rebuildReview(att, q.id);
       n++;
       if (g.correct) nc++;
     }
@@ -894,6 +929,7 @@ export function createApp(config = {}) {
     resultDetail,
     bumpActivity,
     recordEvidence,
+    saveFlaggedToNotebook,
     finalize,
     getAttempt,
     finalizeIfExpired,

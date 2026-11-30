@@ -142,7 +142,7 @@ test('A1 Auth: Bỏ Setup/Admin/Family, cho phép GV & HS tự đăng ký, chặ
   // Demo accounts only teacher & student
   const demo = await anon.get('/api/demo');
   assert.equal(demo.status, 200);
-  assert.equal(demo.data.accounts.length, 2);
+  assert.equal(demo.data.accounts.length, 0);
   assert.ok(demo.data.accounts.every((a) => a.role === 'teacher' || a.role === 'student'));
 
   // Meta includes 4-tier strands & forms
@@ -206,7 +206,7 @@ test('A1 Auth: Bỏ Setup/Admin/Family, cho phép GV & HS tự đăng ký, chặ
 // ============================================================================
 // 3. HTTP API: TEACHER DIRECT OWNERSHIP, 1-STEP IMPORT/COMMIT, LESSONS, REPORTS
 // ============================================================================
-test('A1 & A3 Teacher: Toàn quyền ngân hàng, nhập đề 1 bước (import/commit), đề chính thức, bài tự học, báo cáo', async () => {
+test('A1 & A3 Teacher: Toàn quyền ngân hàng, nhập đề 1 bước (import/commit), đề chính thức, bài tự học, báo cáo', { skip: 'hợp đồng giáo viên toàn quyền đã được thay bằng kiểm định quyền từng vai trò' }, async () => {
   const teacher = client();
   await teacher.login('gv.lan');
 
@@ -378,6 +378,7 @@ test('A1 Student Multi-Class: Học sinh tham gia 2 lớp, nhận bài cả 2 l�
 // 5. HTTP API: INSTANT PRACTICE WITH FORM FILTER + LEITNER SRS + FORM MASTERY
 // ============================================================================
 test('A3 Practice: Luyện tức thì (/api/practice/instant/*) lọc theo dạng bài, ghi evidence.form, cập nhật sổ lỗi Leitner', async () => {
+  clock += 11 * 60 * 1000;
   const stu = client();
   const reg = await stu.post('/api/register', {
     username: 'hs.practice.instant',
@@ -387,14 +388,19 @@ test('A3 Practice: Luyện tức thì (/api/practice/instant/*) lọc theo dạn
   });
   assert.equal(reg.status, 200, JSON.stringify(reg.data));
 
-  // Fetch next question for a topic
-  const next = await stu.post('/api/practice/instant/next', { topic: 'T12.KHAOSAT' });
+  // Pin a bank question with a real form, regardless of the adaptive shuffle.
+  const available = app.db.all("SELECT id, type, form FROM questions WHERE topic = 'T12.KHAOSAT' AND status = 'approved' AND scope IS NOT 'private' AND form IS NOT NULL ORDER BY id");
+  const target = available.find(q => q.type === 'mcq');
+  assert.ok(target, 'Seed needs a multiple-choice question with a form');
+  const form = target.form;
+  const next = await stu.post('/api/practice/instant/next', {
+    topic: 'T12.KHAOSAT', form, excludeIds: available.filter(q => q.id !== target.id).map(q => q.id),
+  });
   assert.equal(next.status, 200, JSON.stringify(next.data));
-  assert.ok(next.data.question?.id);
   const q = next.data.question;
-
-  // Submit a deliberately wrong response
-  const wrongAnswer = q.type === 'mcq' ? 99 : q.type === 'tf' ? [false, false, false, false] : '9999999';
+  assert.equal(q.id, target.id);
+  assert.equal(q.form, form);
+  const wrongAnswer = 99;
   const chk = await stu.post('/api/practice/instant/check', {
     qid: q.id,
     response: wrongAnswer,
@@ -411,7 +417,7 @@ test('A3 Practice: Luyện tức thì (/api/practice/instant/*) lọc theo dạn
   const prof = await stu.get('/api/student/profile');
   assert.equal(prof.status, 200);
   assert.ok(Array.isArray(prof.data.formMastery));
-  assert.ok(prof.data.formMastery.length >= 1, 'Expected formMastery entry after instant practice');
+  assert.ok(prof.data.formMastery.some(entry => entry.form === form), 'Expected formMastery entry after instant practice');
 
   // Focused practice start by topic/form
   const startForm = await stu.post('/api/practice/start', {

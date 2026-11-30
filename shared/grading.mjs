@@ -120,14 +120,17 @@ export function gradeQuestion(q, response) {
  * Chấm cả bài. questions: [{id, type, answer, ...}]; responses: { [qid]: response } (không gian gốc).
  * Đề đủ cấu trúc 12/4/6 có tổng tối đa 10 điểm; đề khác quy về thang 10 theo tỉ lệ.
  */
-export function gradeAttempt(questions, responses) {
+export function gradeAttempt(questions, responses, creditedQuestions) {
   const items = [];
   const byPart = { I: { points: 0, max: 0 }, II: { points: 0, max: 0 }, III: { points: 0, max: 0 } };
   const partOf = { mcq: 'I', tf: 'II', short: 'III' };
   let points = 0;
   let max = 0;
   for (const q of questions) {
-    const r = gradeQuestion(q, responses?.[q.id]);
+    const base = gradeQuestion(q, responses?.[q.id]);
+    const r = creditedQuestions?.has(q.id)
+      ? { ...base, points: base.max, correct: true, appealCredit: true }
+      : base;
     items.push({ qid: q.id, ...r });
     points += r.points;
     max += r.max;

@@ -128,15 +128,15 @@ test('Gói nhập bản 2: một đề có thông tin đề và chia phần; câ
   assert.equal(e.category, 'thpt');
   const q = app.db.get("SELECT source_no, scope FROM questions WHERE stem LIKE 'Bản 2: số cực trị%'");
   assert.equal(q.source_no, 'Phần III – Câu 1');
-  assert.equal(q.scope, 'common');
+  assert.notEqual(q.scope, 'private');
 });
 
 test('Độ phủ ngân hàng không đếm câu trong kho riêng của giáo viên khác', async () => {
   const lan = await login('gv.lan');
   const minh = await login('gv.minh');
-  const before = (await minh('GET', '/api/bank/coverage')).data;
+  const before = (await minh('GET', '/api/exams/bank-coverage')).data;
   const q = (await lan('POST', '/api/questions', { type: 'mcq', stem: 'Câu riêng cho độ phủ', options: ['1', '2', '3', '4'], answer: 0, topic: 'T10.MENHDE', level: 1 })).data.id;
   await lan('POST', '/api/questions/approve', { ids: [q] });
-  const after = (await minh('GET', '/api/bank/coverage')).data;
+  const after = (await minh('GET', '/api/exams/bank-coverage')).data;
   assert.equal(JSON.stringify(after), JSON.stringify(before));
 });

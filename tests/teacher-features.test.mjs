@@ -86,7 +86,9 @@ test('Phân tích câu: có thời gian trung vị và số em đánh dấu phâ
 
 test('Độ phủ ngân hàng: bảng đủ 23 chuyên đề × 3 mức × 3 loại, số đề thi thử ghép được khớp số câu', async () => {
   const lan = await login('gv.lan');
-  const r = await lan.get('/api/bank/coverage');
+  const admin = await login('admin');
+  assert.equal((await lan.get('/api/bank/coverage')).status, 403);
+  const r = await admin.get('/api/bank/coverage');
   assert.equal(r.status, 200);
   assert.equal(r.data.topics.length, 23);
   const sum = r.data.topics.reduce((s, t) => s + t.total, 0);
@@ -99,9 +101,11 @@ test('Độ phủ ngân hàng: bảng đủ 23 chuyên đề × 3 mức × 3 lo�
 test('Câu cần sửa: gắn nhãn từ bài làm, phát hiện câu trùng; mở câu theo id', async () => {
   const lan = await login('gv.lan');
   const q = app.db.get("SELECT * FROM questions WHERE status = 'approved' AND type = 'mcq' LIMIT 1");
-  // Tạo bản trùng hệt để kiểm tra nhãn trùng
-  await lan.post('/api/questions', { type: 'mcq', stem: q.stem, options: q.options, answer: q.answer, topic: q.topic, level: q.level });
-  const r = await lan.get('/api/bank/quality');
+  const admin = await login('admin');
+  // Tạo bản trùng hệt trong kho chung.
+  await admin.post('/api/questions', { type: 'mcq', stem: q.stem, options: q.options, answer: q.answer, topic: q.topic, level: q.level });
+  assert.equal((await lan.get('/api/bank/quality')).status, 403);
+  const r = await admin.get('/api/bank/quality');
   assert.equal(r.status, 200);
   assert.ok(r.data.analysedAttempts > 0);
   const dup = r.data.questions.find((x) => x.id === q.id);
@@ -133,7 +137,9 @@ test('Ghi điểm phiếu tô vào bảng điểm: đúng mã đề, không ghi 
 
 test('Đề cấu trúc Bộ bằng 1 nút: đúng 12/4/6, 90 phút; đề tương đương cùng ma trận khác câu', async () => {
   const lan = await login('gv.lan');
-  const off = await lan.post('/api/exams/official', {});
+  const admin = await login('admin');
+  assert.equal((await lan.post('/api/exams/official', {})).status, 403);
+  const off = await admin.post('/api/exams/official', {});
   assert.equal(off.status, 200, JSON.stringify(off.data));
   const e = app.db.get('SELECT items_json, duration_min FROM exams WHERE id = ?', off.data.id);
   const c = { mcq: 0, tf: 0, short: 0 };
@@ -141,7 +147,7 @@ test('Đề cấu trúc Bộ bằng 1 nút: đúng 12/4/6, 90 phút; đề tươ
   assert.deepEqual(c, { mcq: 12, tf: 4, short: 6 });
   assert.equal(e.duration_min, 90);
 
-  const eq = await lan.post(`/api/exams/${off.data.id}/equivalent`, {});
+  const eq = await admin.post(`/api/exams/${off.data.id}/equivalent`, {});
   assert.equal(eq.status, 200, JSON.stringify(eq.data));
   const e2 = app.db.get('SELECT items_json, parent_id FROM exams WHERE id = ?', eq.data.id);
   assert.equal(e2.parent_id, off.data.id);

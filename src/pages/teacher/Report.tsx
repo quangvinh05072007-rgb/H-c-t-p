@@ -507,13 +507,20 @@ export function Report({ id, classId }: { id: number; classId?: number }) {
                 <button
                   className="btn sm mt"
                   onClick={async () => {
-                    const letter = prompt('Đáp án ĐÚNG của câu này theo đề gốc là phương án nào? (A, B, C hoặc D)\nHệ thống sẽ sửa đáp án trong đề và chấm lại mọi bài đã nộp.');
-                    const idx = 'ABCD'.indexOf(String(letter ?? '').trim().toUpperCase());
-                    if (idx < 0) return;
+                    const letter = prompt('Đáp án ĐÚNG của câu này theo đề gốc là phương án nào? (A, B, C hoặc D)\nHệ thống sẽ chấm lại mọi bài đã nộp và giữ điểm đã chỉnh thủ công.');
+                    const selected = String(letter ?? '').trim().toUpperCase();
+                    if (!/^[ABCD]$/.test(selected)) return;
+                    const idx = 'ABCD'.indexOf(selected);
                     const reason = prompt('Lý do sửa đáp án (bắt buộc, được ghi vào nhật ký):');
                     if (!reason) return;
                     try {
-                      const r = await post(`/api/exams/${data.assignment.examId}/fix-answer`, { qid: it.qid, answer: idx, reason });
+                      const url = `/api/exams/${data.assignment.examId}/fix-answer`;
+                      const requestId = globalThis.crypto?.randomUUID?.() ?? Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+                      const correction = { qid: it.qid, answer: idx, expectedAnswer: it.answer, reason, requestId };
+                      const r = await post(url, correction).catch((error) => {
+                        if (error.status === 0) return post(url, correction);
+                        throw error;
+                      });
                       toast(`Đã chấm lại ${r.regraded} bài, ${r.changed} bài đổi điểm.`);
                       silentRefresh();
                     } catch (e: any) {

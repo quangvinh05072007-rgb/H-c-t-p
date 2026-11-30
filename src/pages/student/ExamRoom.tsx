@@ -17,6 +17,7 @@ type Attempt = {
   deadlineAt: number | null;
   serverNow: number;
   version: number;
+  lateVersion?: number | null;
   responses: Record<string, any>;
   times: Record<string, number>;
   checked: Record<string, any>;
@@ -63,6 +64,7 @@ function fmtClock(ms: number) {
 export function ExamRoom({ attemptId }: { attemptId: number }) {
   const { toast } = useApp();
   const [att, setAtt] = useState<Attempt | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cur, setCur] = useState(0);
   const [responses, setResponses] = useState<Record<string, any>>({});
@@ -89,6 +91,10 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
   const enterAt = useRef(Date.now());
   const saveTimer = useRef<number | null>(null);
   const finished = useRef(false);
+  const saveInFlight = useRef<Promise<void> | null>(null);
+  const submitInFlight = useRef(false);
+  const pendingSubmit = useRef(false);
+  const syncBlocked = useRef(false);
   const respRef = useRef<Record<string, any>>({});
   const cid = useMemo(clientId, []);
 
@@ -96,20 +102,26 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
   useEffect(() => {
     get<Attempt>(`/api/attempts/${attemptId}`)
       .then((a) => {
-        if (a.status !== 'in_progress') {
+        const local = readLocal(a.id);
+        pendingSubmit.current = local?.pendingSubmit === true;
+        if (a.status !== 'in_progress' && !(a.kind === 'assignment' && a.status === 'auto_submitted' && local?.version > (local.baseVersion ?? a.version))) {
           finished.current = true;
           setSubmittedKind(a.kind);
           setSubmittedView('summary');
           return;
         }
         offset.current = a.serverNow - Date.now();
-        const local = readLocal(a.id);
         let resp = a.responses ?? {};
         version.current = a.version;
         serverVersion.current = a.version;
         times.current = { ...(a.times ?? {}) };
-        if (local && local.version > a.version) {
+        if (local && (local.version > a.version || local.version > local.baseVersion)) {
           resp = local.responses;
+          serverVersion.current = local.baseVersion ?? a.version;
+          // A write may have succeeded with its acknowledgement lost.
+          if (local.version === a.version && JSON.stringify(resp) === JSON.stringify(a.responses)) {
+            serverVersion.current = a.version;
+          }
           version.current = local.version;
           times.current = local.times ?? times.current;
         }
@@ -126,26 +138,83 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
   }, [attemptId]);
 
   // ---- đồng bộ ----
-  const flush = useCallback(async () => {
-    if (!att || finished.current) return;
+  const flush = useCallback(() => {
+    if (!att || finished.current || pendingSubmit.current || submitInFlight.current || saveInFlight.current || syncBlocked.current) return;
     if (version.current <= serverVersion.current && !events.current.length) return;
     const sending = events.current.splice(0);
     const v = version.current;
-    try {
-      const r = await api('PUT', `/api/attempts/${att.id}/save`, { responses: respRef.current, times: times.current, version: v, events: sending, clientId: cid }, { timeoutMs: 15000 });
-      offset.current = r.serverNow - Date.now();
-      if (r.closed) {
-        finished.current = true;
-        toast(r.late ? 'Đã hết giờ. Bài được chốt bằng bản lưu đúng hạn; phần làm khi mất mạng được gửi để giáo viên xem xét.' : 'Đã hết giờ. Bài được chốt bằng bản lưu cuối.');
-        setSubmittedKind(att.kind);
-        setSubmittedView('summary');
-        return;
+    const baseVersion = serverVersion.current;
+    const dirty = v > baseVersion;
+    saveInFlight.current = (async () => {
+      try {
+        const r = await api('PUT', `/api/attempts/${att.id}/save`, {
+          ...(dirty ? { responses: respRef.current, times: times.current,
+            flagged: Object.keys(flagsRef.current).filter((key) => flagsRef.current[key]).map(Number) } : {}),
+          version: v, baseVersion, events: sending, clientId: cid,
+        }, { timeoutMs: 15000 });
+        offset.current = r.serverNow - Date.now();
+        if (r.closed) {
+          if (version.current > v) {
+            if (r.late) {
+              serverVersion.current = v;
+              const local = readLocal(att.id);
+              if (local) writeLocal(att.id, { ...local, baseVersion: v });
+            }
+            return;
+          }
+          if (!r.late && dirty && v > r.version) {
+            syncBlocked.current = true;
+            setSyncError('Bản làm trên máy chưa được máy chủ nhận. Bản này vẫn được giữ trên thiết bị.');
+            return;
+          }
+          finished.current = true;
+          if (r.late) writeLocal(att.id, null);
+          toast(r.late ? 'Đã gửi bản đồng bộ muộn để giáo viên xem xét.' : 'Bài đã được chốt bằng bản lưu trên máy chủ.');
+          setSubmittedKind(att.kind);
+          setSubmittedView('summary');
+          return;
+        }
+        serverVersion.current = r.version;
+        const local = readLocal(att.id);
+        if (local) writeLocal(att.id, { ...local, baseVersion: r.version });
+      } catch (e: any) {
+        events.current.unshift(...sending);
+        if (e.status === 409) {
+          syncBlocked.current = true;
+          setSyncError(e.message);
+        }
+      } finally {
+        saveInFlight.current = null;
       }
-      serverVersion.current = Math.max(serverVersion.current, r.version);
-    } catch {
-      events.current.unshift(...sending);
+    })();
+  }, [att, cid, toast]);
+
+  async function resolveSyncConflict(useLocal: boolean) {
+    if (!att) return;
+    try {
+      const current = await get<Attempt>(`/api/attempts/${att.id}`);
+      const baseVersion = useLocal ? current.lateVersion ?? current.version : current.version;
+      serverVersion.current = baseVersion;
+      version.current = baseVersion + (useLocal ? 1 : 0);
+      if (!useLocal) {
+        respRef.current = current.responses;
+        times.current = current.times ?? {};
+        setResponses(current.responses);
+      }
+      if (!useLocal) pendingSubmit.current = false;
+      writeLocal(att.id, { ...readLocal(att.id), pendingSubmit: pendingSubmit.current, responses: respRef.current, times: times.current, version: version.current, baseVersion });
+      syncBlocked.current = false;
+      setSyncError(null);
+      if (useLocal) flush();
+      else if (current.status !== 'in_progress') {
+        finished.current = true;
+        setSubmittedKind(current.kind);
+        setSubmittedView('summary');
+      }
+    } catch (e: any) {
+      setSyncError(e.message);
     }
-  }, [att, cid, responses, toast]);
+  }
 
   const scheduleSave = useCallback(
     (delay = 1200) => {
@@ -228,17 +297,18 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
   };
 
   const setAnswer = (qid: number, v: any) => {
-    if (!att) return;
+    if (!att || submitInFlight.current || pendingSubmit.current || finished.current) return;
     trackTime();
     const next = { ...respRef.current, [qid]: v };
     respRef.current = next;
     setResponses(next);
     version.current += 1;
-    writeLocal(att.id, { responses: next, times: times.current, version: version.current, flags });
+    writeLocal(att.id, { ...readLocal(att.id), responses: next, times: times.current, version: version.current, baseVersion: serverVersion.current, flags });
     scheduleSave();
   };
 
   const toggleFlag = (qid: number) => {
+    if (submitInFlight.current || pendingSubmit.current || finished.current) return;
     const f = { ...flags, [qid]: !flags[qid] };
     setFlags(f);
     if (att) writeLocal(att.id, { ...(readLocal(att.id) ?? { responses, version: version.current }), flags: f });
@@ -256,16 +326,36 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
 
   const submit = useCallback(
     async (auto = false) => {
-      if (!att || finished.current) return;
-      trackTime();
+      if (!att || finished.current || submitInFlight.current || syncBlocked.current) return;
+      submitInFlight.current = true;
       setSubmitting(true);
+      pendingSubmit.current = true;
+      writeLocal(att.id, { ...readLocal(att.id), responses: respRef.current, times: times.current,
+        version: version.current, baseVersion: serverVersion.current, flags: flagsRef.current, pendingSubmit: true });
+      await saveInFlight.current;
+      if (finished.current || syncBlocked.current) {
+        submitInFlight.current = false;
+        setSubmitting(false);
+        return;
+      }
+      trackTime();
       const flagged = Object.keys(flagsRef.current).filter((k) => flagsRef.current[k]).map(Number);
-      const body = { responses: respRef.current, times: times.current, version: Math.max(version.current, serverVersion.current + 1), events: events.current.splice(0), clientId: cid, flagged };
+      version.current = Math.max(version.current, serverVersion.current + 1);
+      const body = { responses: respRef.current, times: times.current, version: version.current, baseVersion: serverVersion.current, events: events.current.splice(0), clientId: cid, flagged };
+      writeLocal(att.id, { ...readLocal(att.id), ...body, pendingSubmit: true, flags: flagsRef.current });
       const url = att.kind === 'practice' ? `/api/practice/${att.id}/finish` : `/api/attempts/${att.id}/submit`;
       for (let i = 0; i < 6; i++) {
         try {
-          await post(url, body);
+          const result = await api('POST', url, body, { timeoutMs: 15000 });
+          if (att.kind === 'assignment' && !result.late && (body.version > result.version || JSON.stringify(body.responses) !== JSON.stringify(result.responses))) {
+            syncBlocked.current = true;
+            setSyncError('Bản làm trên máy chưa được máy chủ nhận. Bản này vẫn được giữ trên thiết bị.');
+            break;
+          }
+          if (result.late) toast('Đã gửi bản đồng bộ muộn để giáo viên xem xét.');
           finished.current = true;
+          pendingSubmit.current = false;
+          submitInFlight.current = false;
           try {
             localStorage.removeItem(LS(att.id));
           } catch {
@@ -279,13 +369,15 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
           return;
         } catch (e: any) {
           if (e.status && e.status !== 0 && e.status < 500) {
-            setError(e.message);
+            syncBlocked.current = true;
+            setSyncError(e.message);
             break;
           }
           toast(auto ? 'Hết giờ — đang nộp bài, chờ có mạng…' : 'Mất mạng — đang thử nộp lại. Bài làm vẫn lưu trên máy.');
           await new Promise((r) => setTimeout(r, 3000 + i * 2000));
         }
       }
+      submitInFlight.current = false;
       setSubmitting(false);
     },
     [att, cid, responses, toast, trackTime],
@@ -293,7 +385,8 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
 
   const remaining = att?.deadlineAt ? att.deadlineAt - (now + offset.current) : null;
   useEffect(() => {
-    if (remaining !== null && remaining <= 0 && (att?.kind === 'assignment' || att?.mode === 'mock' || att?.mode === 'timed') && !finished.current && !submitting) submit(true);
+    const expired = remaining !== null && remaining <= 0 && (att?.kind === 'assignment' || att?.mode === 'mock' || att?.mode === 'timed');
+    if ((expired || pendingSubmit.current) && !finished.current && !submitting && !syncBlocked.current) submit(true);
   }, [remaining, att, submit, submitting]);
 
   const check = async () => {
@@ -366,6 +459,13 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
     );
   }
   if (error) return <ErrorBox error={error} />;
+  if (syncError) return (
+    <section className="panel" aria-label="Đồng bộ bài làm">
+      <ErrorBox error={syncError} />
+      <button type="button" className="btn" onClick={() => resolveSyncConflict(false)}>Dùng bản trên máy chủ</button>
+      <button type="button" className="btn" onClick={() => resolveSyncConflict(true)}>Gửi bản trên máy này</button>
+    </section>
+  );
   if (!att) return <Loading text="Đang mở bài…" />;
   const it = att.items[cur];
   const answered = att.items.filter((x) => isAnswered(x.type, responses[x.qid])).length;
@@ -471,7 +571,7 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
               <QuestionView
                 item={it}
                 response={responses[it.qid]}
-                onChange={review ? undefined : (v) => setAnswer(it.qid, v)}
+                onChange={review || submitting ? undefined : (v) => setAnswer(it.qid, v)}
                 review={review}
                 compact
                 eliminatedOptions={eliminations[it.qid]}

@@ -73,9 +73,6 @@ test('Chủ web nhập chương trình → bản nháp; công bố rồi giáo v
   assert.equal((await gv('GET', '/api/curricula')).status, 403);
   assert.equal((await gv('POST', `/api/curricula/${id}/publish`)).status, 403);
 
-  const prompt = (await gv('GET', '/api/import/ai-prompt')).data.text;
-  assert.match(prompt, /12\.DS\.3\.1 YCCĐ thử C/);
-  assert.match((await admin('GET', '/api/curricula/ai-prompt')).data.text, /NGUYÊN VĂN/);
 });
 
 test('Câu hỏi gắn YCCĐ: qua gói (bỏ mã lạ), sửa câu, lọc ngân hàng, độ phủ', async () => {
@@ -88,9 +85,9 @@ test('Câu hỏi gắn YCCĐ: qua gói (bỏ mã lạ), sửa câu, lọc ngân 
       { id: 'c2', type: 'short', topic: 'T10.MENHDE', level: 1, stem: 'Câu YCCĐ: số tập con của tập 2 phần tử?', answer: '4', outcomes: '10.DS.1.2' },
     ],
   };
-  const dry = await upload(gv, pkg, 'dryRun=1');
+  const dry = await upload(admin, pkg, 'dryRun=1');
   assert.ok(dry.data.warnings.some((w) => /1 câu ghi mã YCCĐ không có trong chương trình, đã bỏ các mã: KHONG\.CO/.test(w)), JSON.stringify(dry.data.warnings));
-  const done = await upload(gv, pkg);
+  const done = await upload(admin, pkg, 'approve=1');
   assert.equal(done.status, 200, JSON.stringify(done.data));
 
   const bank = (await gv('GET', '/api/questions?q=Câu YCCĐ')).data.questions;
@@ -101,16 +98,16 @@ test('Câu hỏi gắn YCCĐ: qua gói (bỏ mã lạ), sửa câu, lọc ngân 
   const filtered = (await gv('GET', '/api/questions?outcome=12.DS.3.1')).data.questions.map((q) => q.id);
   assert.ok(filtered.includes(q1.id) && !filtered.includes(q2.id));
 
-  // Giáo viên sửa câu của mình: gắn thêm mã; mã lạ bị từ chối, không ghi gì
-  const r = await gv('PUT', `/api/questions/${q2.id}`, { outcomes: ['10.DS.1.1', '10.DS.1.2'] });
+  // Quản trị sửa câu chung: gắn thêm mã; mã lạ bị từ chối, không ghi gì
+  const r = await admin('PUT', `/api/questions/${q2.id}`, { outcomes: ['10.DS.1.1', '10.DS.1.2'] });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.deepEqual(r.data.question.outcomes, ['10.DS.1.1', '10.DS.1.2']);
-  const bad = await gv('PUT', `/api/questions/${q2.id}`, { outcomes: ['XX.1'], stem: 'đổi' });
+  const bad = await admin('PUT', `/api/questions/${q2.id}`, { outcomes: ['XX.1'], stem: 'đổi' });
   assert.equal(bad.status, 400);
   assert.match(bad.data.error, /XX\.1/);
   assert.equal((await gv('GET', `/api/questions/${q2.id}`)).data.question.stem, q2.stem);
   // Tạo câu mới kèm mã
-  const nq = await gv('POST', '/api/questions', { type: 'short', stem: 'Câu mới gắn YCCĐ', answer: '2', topic: 'T10.MENHDE', level: 1, outcomes: ['10.DS.1.1'] });
+  const nq = await admin('POST', '/api/questions', { type: 'short', stem: 'Câu mới gắn YCCĐ', answer: '2', autoApprove: false, topic: 'T10.MENHDE', level: 1, outcomes: ['10.DS.1.1'] });
   assert.deepEqual((await gv('GET', `/api/questions/${nq.data.id}`)).data.question.outcomes, ['10.DS.1.1']);
 
   // Độ phủ: số câu ĐÃ DUYỆT theo từng YCCĐ
@@ -141,10 +138,7 @@ test('Phiên bản mới: so sánh với bản đang dùng, công bố thì bả
   assert.equal((await admin('DELETE', `/api/curricula/${old.id}`)).status, 200);
 
   const t = await upload(gv, { ...curriculumPkg(), questions: [{ id: 'x', type: 'short', topic: 'T10.MENHDE', level: 1, stem: 'Câu kèm chương trình của giáo viên', answer: '1' }] }, 'dryRun=1');
-  assert.equal(t.data.curriculum, null);
-  assert.ok(t.data.warnings.some((w) => /Chương trình chuẩn do chủ web nhập/.test(w)));
-  const only = await upload(gv, curriculumPkg());
-  assert.equal(only.status, 400);
-  assert.match(only.data.error, /^Chương trình chuẩn do chủ web nhập/);
+  assert.equal(t.status, 403);
+  assert.equal((await upload(gv, curriculumPkg())).status, 403);
   assert.equal((await admin('GET', '/api/curricula')).data.versions.length, 1);
 });

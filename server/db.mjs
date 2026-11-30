@@ -60,6 +60,23 @@ CREATE TABLE IF NOT EXISTS evidence (
   topic TEXT, level INTEGER, score REAL NOT NULL, correct INTEGER NOT NULL, error_type TEXT, attempt_id INTEGER, at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ev_student ON evidence(student_id, at);
+CREATE INDEX IF NOT EXISTS ev_attempt_question ON evidence(attempt_id, qid);
+CREATE INDEX IF NOT EXISTS ev_student_question ON evidence(student_id, qid, at);
+CREATE TABLE IF NOT EXISTS exam_answer_revisions (
+  exam_id INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+  revision INTEGER NOT NULL,
+  request_id TEXT,
+  qid INTEGER NOT NULL,
+  old_answer_json TEXT NOT NULL,
+  new_answer_json TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  user_id INTEGER NOT NULL,
+  at INTEGER NOT NULL,
+  regraded INTEGER NOT NULL,
+  changed INTEGER NOT NULL,
+  PRIMARY KEY (exam_id, revision),
+  UNIQUE (exam_id, request_id)
+);
 CREATE TABLE IF NOT EXISTS review_items (
   student_id INTEGER NOT NULL, qid INTEGER NOT NULL, school_id INTEGER NOT NULL,
   box INTEGER NOT NULL, due_at INTEGER NOT NULL, lapses INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (student_id, qid)
@@ -210,6 +227,7 @@ const ADDED_COLUMNS = [
   ['exams', 'official', 'INTEGER NOT NULL DEFAULT 0'],
   // Bài tự luyện chụp lại câu hỏi lúc làm, sửa câu sau đó không đổi bài cũ
   ['attempts', 'snapshot_json', 'TEXT'],
+  ['attempts', 'score_override', 'REAL'],
   // Kho câu: NULL = câu cũ (dùng chung như trước), 'common' = kho chung của chủ web, 'private' = kho riêng của người tạo
   ['questions', 'scope', 'TEXT'],
   ['questions', 'proposed_at', 'INTEGER'],

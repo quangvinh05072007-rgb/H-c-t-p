@@ -169,17 +169,25 @@ test('Sửa đáp án đề đã giao rồi chấm lại: điểm đổi đúng,
   assert.ok(submittedBefore.every((a) => a.score10 === 5), 'mỗi em đúng 1/2 câu trước khi sửa');
   clock += 3600000;
   assert.equal((await minh.post(`/api/exams/${exam}/fix-answer`, { qid: wrongKey, answer: 1, reason: 'Thử sửa đáp án đề người khác' })).status, 403);
-  assert.equal((await khac.post(`/api/exams/${exam}/fix-answer`, { qid: wrongKey, answer: 1, reason: 'Thử sửa đáp án đề người khác' })).status, 403);
-  assert.equal(audits('exam_answer_fix').filter((a) => a.outcome === 'denied').length, 2);
+  assert.equal((await khac.post(`/api/exams/${exam}/fix-answer`, { qid: wrongKey, answer: 1, reason: 'Thử sửa đáp án đề người khác' })).status, 404);
+  assert.equal(audits('exam_answer_fix').filter((a) => a.outcome === 'denied').length, 1);
   await lan.relogin('gv.lan');
   assert.equal((await lan.post(`/api/exams/${exam}/fix-answer`, { qid: wrongKey, answer: 1 })).status, 400, 'thiếu lý do');
   assert.equal((await lan.post(`/api/exams/${exam}/fix-answer`, { qid: wrongKey, answer: 0, reason: 'Giống đáp án cũ' })).status, 400);
   assert.equal((await lan.post(`/api/exams/${exam}/fix-answer`, { qid: wrongKey, answer: 7, reason: 'Đáp án ngoài khoảng' })).status, 400);
   assert.equal((await lan.post(`/api/exams/${exam}/fix-answer`, { qid: 987654, answer: 1, reason: 'Câu không có trong đề' })).status, 400);
-  const r = await lan.post(`/api/exams/${exam}/fix-answer`, { qid: wrongKey, answer: 1, reason: 'Phát hiện khóa nhập nhầm qua phân tích câu' });
+  const originalEvidence = app.db.all('SELECT id, at FROM evidence WHERE attempt_id IN (SELECT id FROM attempts WHERE assignment_id = ?) ORDER BY id', a1);
+  const correction = { qid: wrongKey, answer: 1, reason: 'Phát hiện khóa nhập nhầm qua phân tích câu', requestId: 'correction-1' };
+  const r = await lan.post(`/api/exams/${exam}/fix-answer`, correction);
   assert.equal(r.status, 200);
   assert.equal(r.data.regraded, students.length);
   assert.equal(r.data.changed, students.length);
+  assert.equal(r.data.revision, 1);
+  assert.equal((await lan.post(`/api/exams/${exam}/fix-answer`, {
+    ...correction, requestId: 'correction-stale', expectedAnswer: 0, answer: 2,
+  })).status, 409);
+  assert.deepEqual((await lan.post(`/api/exams/${exam}/fix-answer`, correction)).data, r.data);
+  assert.deepEqual(app.db.all('SELECT id, at FROM evidence WHERE attempt_id IN (SELECT id FROM attempts WHERE assignment_id = ?) ORDER BY id', a1), originalEvidence);
   const after = app.db.all('SELECT id, submitted_at, score10 FROM attempts WHERE assignment_id = ? ORDER BY id', a1);
   assert.ok(after.every((a) => a.score10 === 10), 'ai cũng đúng cả hai câu sau khi sửa khóa');
   assert.deepEqual(after.map((a) => a.submitted_at), submittedBefore.map((a) => a.submitted_at), 'giờ nộp không đổi');
@@ -268,6 +276,17 @@ test('Khiếu nại: từ chối giữ nguyên điểm; cho điểm cả câu t�
   assert.equal(fixed.score10, 10);
   assert.equal(fixed.points, t.points);
   assert.equal(app.db.get('SELECT result_json FROM attempts WHERE id = ?', other.att.id).result.items.find((x) => x.qid === qids[2]).appealCredit, true);
+
+  const correction = await lan.post(`/api/exams/${ctx.exam}/fix-answer`, {
+    qid: qids[2], answer: 3, expectedAnswer: 2, requestId: 'appeal-preservation',
+    reason: 'Kiểm tra sửa đáp án sau khi đã xử lý phúc khảo',
+  });
+  assert.equal(correction.status, 200, JSON.stringify(correction.data));
+  const regraded = app.db.get('SELECT score10, result_json FROM attempts WHERE id = ?', other.att.id);
+  assert.equal(regraded.result.items.find((x) => x.qid === qids[2]).appealCredit, true);
+  assert.equal(regraded.score10, 10);
+  assert.equal(app.db.get('SELECT correct FROM evidence WHERE attempt_id = ? AND qid = ?', other.att.id, qids[2]).correct, 1);
+  assert.equal(app.db.get('SELECT score10 FROM attempts WHERE id = ?', ctx.sessions[0].att.id).score10, 9.5);
 
   // quá 14 ngày kể từ khi có kết quả
   clock += 50 * 86400000; // bài đóng sau 30 ngày + hạn khiếu nại 14 ngày

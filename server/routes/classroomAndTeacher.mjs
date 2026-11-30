@@ -14,6 +14,7 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     now,
     fail,
     audit,
+    saveFlaggedToNotebook,
     deny,
     needReason,
     STAFF,
@@ -1167,7 +1168,7 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     const deadline = now() + minutes * 60000;
     db.tx(() => {
       db.run('DELETE FROM evidence WHERE attempt_id = ?', att.id);
-      db.run("UPDATE attempts SET status = 'in_progress', submitted_at = NULL, score10 = NULL, points = NULL, max_points = NULL, result_json = NULL, diagnosis_json = NULL, late_json = NULL, deadline_at = ? WHERE id = ?", deadline, att.id);
+      db.run("UPDATE attempts SET status = 'in_progress', submitted_at = NULL, score10 = NULL, points = NULL, max_points = NULL, score_override = NULL, result_json = NULL, diagnosis_json = NULL, late_json = NULL, deadline_at = ? WHERE id = ?", deadline, att.id);
     });
     audit(user, 'attempt_reopen', `bài làm #${att.id}`, ip, { target: `attempt:${att.id}`, old: { status: att.status, score10: att.score10, deadline_at: att.deadline_at }, new: { status: 'in_progress', deadline_at: deadline }, reason });
     return { ok: true, deadlineAt: deadline };
@@ -1181,7 +1182,7 @@ export function registerClassroomAndTeacherRoutes(ctx) {
     if (body.score10 === undefined || body.score10 === null || body.score10 === '' || !Number.isFinite(score) || score < 0 || score > 10) fail(400, 'Điểm phải từ 0 đến 10.');
     const score10 = Math.round(score * 100) / 100;
     const points = Math.round((score10 / 10) * (att.max_points ?? 0) * 100) / 100;
-    db.run('UPDATE attempts SET score10 = ?, points = ? WHERE id = ?', score10, points, att.id);
+    db.run('UPDATE attempts SET score10 = ?, points = ?, score_override = ? WHERE id = ?', score10, points, score10, att.id);
     audit(user, 'score_edit', `bài làm #${att.id}`, ip, { target: `attempt:${att.id}`, old: { score10: att.score10, points: att.points }, new: { score10, points }, reason });
     return { ok: true, score10 };
   });
@@ -1308,7 +1309,7 @@ export function registerClassroomAndTeacherRoutes(ctx) {
         score10 = Math.round(v * 100) / 100;
         points = Math.round((score10 / 10) * (att.max_points ?? 0) * 100) / 100;
       }
-      db.run('UPDATE attempts SET score10 = ?, points = ? WHERE id = ?', score10, points, att.id);
+      db.run('UPDATE attempts SET score10 = ?, points = ?, score_override = ? WHERE id = ?', score10, points, body.creditQuestion && att.score_override == null ? null : score10, att.id);
       next = { score10, points };
     }
     db.run('UPDATE score_appeals SET status = ?, note = ?, resolution_json = ?, resolved_by = ?, resolved_at = ? WHERE id = ?', body.decision === 'accept' ? 'accepted' : 'rejected', note, JSON.stringify({ old, new: next }), user.id, now(), ap.id);
@@ -1318,15 +1319,16 @@ export function registerClassroomAndTeacherRoutes(ctx) {
 
   route('POST', '/api/attempts/:id/accept-late', STAFF, ({ user, params, ip }) => {
     const att = db.get('SELECT * FROM attempts WHERE id = ? AND school_id = ?', params.id, user.school_id);
-    if (!att || !att.late || att.late.accepted) fail(400, 'Bài này không có bản đồng bộ muộn chờ duyệt.');
+    if (!att || !att.late) fail(400, 'Bài này không có bản đồng bộ muộn chờ duyệt.');
     const asg = db.get('SELECT class_id FROM assignments WHERE id = ?', att.assignment_id);
     if (!teacherClassIds(user).includes(asg.class_id)) fail(403, 'Bạn không phụ trách lớp này.');
+    if (att.late.accepted) return { ok: true };
     db.tx(() => {
-      db.run('DELETE FROM evidence WHERE attempt_id = ?', att.id);
-      finalize({ ...att, checked: {} }, att.late.responses, att.late.times, att.status);
-      db.run('UPDATE attempts SET late_json = ? WHERE id = ?', JSON.stringify({ ...att.late, accepted: true, acceptedBy: user.id }), att.id);
+      const result = finalize({ ...att, checked: {} }, att.late.responses, att.late.times, att.status, { rescore: true });
+      saveFlaggedToNotebook(att, att.late.flagged);
+      db.run('UPDATE attempts SET late_json = ?, version = ? WHERE id = ?', JSON.stringify({ ...att.late, accepted: true, acceptedBy: user.id }), att.late.version, att.id);
+      audit(user, 'late_accept', `bài làm #${att.id}`, ip, { target: `attempt:${att.id}`, old: { score10: att.score10 }, new: { score10: result.score10 } });
     });
-    audit(user, 'late_accept', `bài làm #${att.id}`, ip, { target: `attempt:${att.id}`, old: { score10: att.score10 }, new: { score10: db.get('SELECT score10 FROM attempts WHERE id = ?', att.id).score10 } });
     return { ok: true };
   });
 

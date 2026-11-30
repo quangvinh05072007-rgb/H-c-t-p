@@ -82,11 +82,15 @@ test('300 học sinh cùng bắt đầu, lưu, nộp (kể cả nộp lặp song
   await new Promise((r) => server.listen(0, '127.0.0.1', 1024, r));
   const base = `http://127.0.0.1:${server.address().port}`;
   const lat = [];
+  const writes = { save: [], submit: [] };
   const call = async (cookie, method, p, body) => {
     const t0 = performance.now();
     const res = await fetch(base + p, { method, headers: { cookie, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
     const data = await res.json();
-    lat.push(performance.now() - t0);
+    const elapsed = performance.now() - t0;
+    lat.push(elapsed);
+    const operation = p.split('/').at(-1);
+    if (operation === 'save' || operation === 'submit') writes[operation].push(elapsed);
     return { status: res.status, data };
   };
   try {
@@ -129,14 +133,14 @@ test('300 học sinh cùng bắt đầu, lưu, nộp (kể cả nộp lặp song
       return out;
     };
     const all = tokens.map((_, i) => answersFor(i));
-    const saved = await inWaves(tokens.map((t, i) => [t, i]), ([t, i]) => call(t.cookie, 'PUT', `/api/attempts/${ids[i]}/save`, { responses: all[i], version: 2, clientId: `m-${t.uid}` }));
+    const saved = await inWaves(tokens.map((t, i) => [t, i]), ([t, i]) => call(t.cookie, 'PUT', `/api/attempts/${ids[i]}/save`, { responses: all[i], baseVersion: 0, version: 2, clientId: `m-${t.uid}` }));
     assert.ok(saved.every((r) => r.status === 200 && r.data.ok === true));
 
     // 1/3 số em bấm nộp hai lần song song
     const submits = [];
     tokens.forEach((t, i) => {
-      submits.push(() => call(t.cookie, 'POST', `/api/attempts/${ids[i]}/submit`, { responses: all[i], version: 3 }));
-      if (i % 3 === 0) submits.push(() => call(t.cookie, 'POST', `/api/attempts/${ids[i]}/submit`, { responses: all[i], version: 3 }));
+      submits.push(() => call(t.cookie, 'POST', `/api/attempts/${ids[i]}/submit`, { responses: all[i], baseVersion: 2, version: 3 }));
+      if (i % 3 === 0) submits.push(() => call(t.cookie, 'POST', `/api/attempts/${ids[i]}/submit`, { responses: all[i], baseVersion: 2, version: 3 }));
     });
     const done = await inWaves(submits, (f) => f());
     const total = performance.now() - t0;
@@ -154,6 +158,7 @@ test('300 học sinh cùng bắt đầu, lưu, nộp (kể cả nộp lặp song
     const p95 = Math.round(pct(lat, 0.95));
     console.log(`[tải] ${N} học sinh, ${lat.length} yêu cầu, tổng ${Math.round(total)} ms, p50 ${p50} ms, p95 ${p95} ms, lớn nhất ${Math.round(Math.max(...lat))} ms`);
     assert.ok(p95 < 15000, `p95 ${p95} ms quá chậm`);
+    console.log(`[tải-ghi] p95 Save ${Math.round(pct(writes.save, 0.95))} ms, Submit ${Math.round(pct(writes.submit, 0.95))} ms`);
   } finally {
     server.close();
   }
