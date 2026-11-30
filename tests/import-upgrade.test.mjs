@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
-import { PDFDocument, rgb } from 'pdf-lib';
+import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import JSZip from 'jszip';
@@ -240,4 +240,47 @@ test('Mixed content on one page recovers a raster question when the native ancho
   const result = await runImportFile('same-page.pdf', Buffer.from(await pdf.save()), { pdfImages: true });
   assert.deepEqual(result.questions.map(q => [q.num, q.sourcePage, q.answer]), [[1, 1, null], [2, 1, null]]);
   assert.deepEqual(result.info.scannedPages, [1]);
+});
+
+
+test('PDF question crop renders symbols from a standard font not embedded in the file', async () => {
+  const pdf = await PDFDocument.create();
+  const page = pdf.addPage([600, 800]);
+  const symbol = await pdf.embedFont(StandardFonts.Symbol);
+  page.drawText('Cau 1. Doc ky hieu:', { x: 35, y: 740, size: 18 });
+  page.drawText('αβγ', { font: symbol, x: 270, y: 670, size: 32 });
+  page.drawText('A. 1      B. 2      C. 3      D. 4', { x: 35, y: 605, size: 18 });
+  const result = await runImportFile('standard-symbol.pdf', Buffer.from(await pdf.save()), { pdfImages: true });
+  assert.equal(result.questions.length, 1);
+  const crop = await loadImage(result.images[0].data);
+  const canvas = createCanvas(crop.width, crop.height);
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(crop, 0, 0);
+  const { data } = ctx.getImageData(Math.floor(crop.width * 0.45), 0, Math.floor(crop.width * 0.18), crop.height);
+  let ink = 0;
+  for (let pixel = 0; pixel < data.length; pixel += 4) {
+    if (data[pixel] < 128 && data[pixel + 3] > 128) ink++;
+  }
+  assert.ok(ink > 500, 'The formula region should contain visible math glyphs');
+});
+
+
+test('PDF question crop preserves a formula element just above the next question', async () => {
+  const pdf = await PDFDocument.create();
+  const page = pdf.addPage([600, 800]);
+  page.drawText('Cau 1. Tinh gia tri:', { x: 35, y: 740, size: 18 });
+  page.drawRectangle({ x: 445, y: 587, width: 15, height: 4, color: rgb(0, 0, 1) });
+  page.drawText('Cau 2. Tinh 1 + 1.', { x: 35, y: 565, size: 18 });
+  const result = await runImportFile('close-questions.pdf', Buffer.from(await pdf.save()), { pdfImages: true });
+  assert.equal(result.questions.length, 2);
+  const crop = await loadImage(result.images[0].data);
+  const canvas = createCanvas(crop.width, crop.height);
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(crop, 0, 0);
+  const { data } = ctx.getImageData(Math.floor(crop.width * 0.73), 0, Math.floor(crop.width * 0.05), crop.height);
+  let ink = 0;
+  for (let pixel = 0; pixel < data.length; pixel += 4) {
+    if (data[pixel] < 64 && data[pixel + 2] > 192 && data[pixel + 3] > 128) ink++;
+  }
+  assert.ok(ink > 250, 'The first crop should retain the formula element');
 });

@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { dirname, join, sep } from 'node:path';
 import { parseAnswerLine, resolveAnswers } from '../shared/parse.mjs';
 const require = createRequire(import.meta.url);
 
@@ -84,7 +85,7 @@ export function locateScanQuestions(pages) {
       }
       const question = text.match(questionLabel);
       if (question) {
-        close(index, line.bbox.y0 - 10);
+        close(index, line.bbox.y0 - 2);
         const num = /^[IL]$/.test(question[1]) ? 1 : Number(question[1]);
         if (passage && (num < passage.first || num > passage.last)) passage = null;
         if (passage && !passage.end) passage.end = { page: index, y: line.bbox.y0 - 10 };
@@ -149,7 +150,8 @@ function imageQuestion(segment, refs) {
 export async function importPdfQuestionImages(bytes, layouts, scannedPages, options = {}) {
   const { createCanvas } = await import('@napi-rs/canvas');
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
-  const pdf = await pdfjs.getDocument({ data: new Uint8Array(bytes), isEvalSupported: false, verbosity: 0 }).promise;
+  const standardFontDataUrl = join(dirname(require.resolve('pdfjs-dist/package.json')), 'standard_fonts') + sep;
+  const pdf = await pdfjs.getDocument({ data: new Uint8Array(bytes), isEvalSupported: false, standardFontDataUrl, verbosity: 0 }).promise;
   let worker;
   let renderedPage = -1;
   let canvas;
