@@ -29,7 +29,8 @@ export function runImportFile(name, bytes, options = {}) {
       else if (message.result) finish(null, message.result);
     });
     child.on('error', () => finish(Object.assign(new Error('Không đọc được file đề. Hãy kiểm tra hoặc chia nhỏ file.'), { status: 400 })));
-    child.on('exit', () => { if (!settled) finish(Object.assign(new Error('Tiến trình đọc đề đã dừng. Hãy thử file nhỏ hơn hoặc bản Word.'), { status: 400 })); });
+    // The process may exit before the IPC channel has delivered its last message.
+    child.on('close', () => { if (!settled) finish(Object.assign(new Error('Tiến trình đọc đề đã dừng. Hãy thử file nhỏ hơn hoặc bản Word.'), { status: 400 })); });
     child.send({ name, bytes, scanOcr: Boolean(options.scanOcr), pdfImages: Boolean(options.pdfImages) }, error => { if (error) finish(Object.assign(error, { status: 400 })); });
   });
 }

@@ -34,6 +34,12 @@ jobs:
       - name: Run project tests
         run: npm test
 
+      - name: Concurrent exams, OCR and SQLite recovery
+        env:
+          SMARTEXAM_LOAD_DISK: "1"
+          SMARTEXAM_LOAD_STUDENTS: "500"
+        run: node --test --test-name-pattern 'không mất bài, không trùng bài|Sao lưu rồi khôi phục' tests/reliability.test.mjs
+
       - name: Production Vite build
         run: npm run build
 

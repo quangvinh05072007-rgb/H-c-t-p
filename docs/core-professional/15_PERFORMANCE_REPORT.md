@@ -16,6 +16,14 @@ Không có bài thiếu, trùng hoặc bằng chứng ghi lặp trong fixture. B
 
 ## Diễn tập trên đĩa cục bộ có OCR
 
-Chạy lại mức 300 học sinh trên một tệp SQLite, tối đa 100 yêu cầu đang chờ, đồng thời nhập một PDF scan bằng tiến trình OCR. Một lượt ghi nhận 1.000 yêu cầu, 0 lỗi, p95 toàn luồng 313 ms, p95 lưu 236 ms và nộp 313 ms. Nhập đủ 2 câu. Sao lưu mất 41 ms. Phục hồi sang tệp riêng và đối chiếu mất 57 ms, khớp 300 bài cùng điểm và trạng thái, đủ 6.600 dòng bằng chứng chấm.
+SQLite chạy trên tệp, tối đa 100 yêu cầu đang chờ. Mỗi lần chạy nhập một PDF scan song song với lưu và nộp; cả ba lần nhập đủ hai câu. Sao lưu toàn bộ SQLite, phục hồi vào tệp khác và đối chiếu từng bài về điểm, trạng thái và số dòng bằng chứng chấm.
 
-Chạy lại bằng cách đặt `SMARTEXAM_LOAD_DISK=1` cùng `SMARTEXAM_LOAD_STUDENTS=300` rồi chạy lệnh kiểm thử ở trên. Các số liệu là của một lần chạy tại localhost. Staging vẫn cần xác nhận ổ đĩa sau thay tiến trình, đo RPO/RTO và lặp các mức tải 500 và 1.000 trên hạ tầng triển khai.
+| Học sinh | Yêu cầu | p95 tổng (ms) | p95 lưu/nộp (ms) | Lỗi | Sao lưu (ms) | Khôi phục và đối chiếu (ms) | Dòng bằng chứng |
+|---:|---:|---:|---|---:|---:|---:|---:|
+| 300 | 1.000 | 259 | 160/258 | 0 | 27 | 48 | 6.600 |
+| 500 | 1.667 | 280 | 134/279 | 0 | 37 | 57 | 11.000 |
+| 1.000 | 3.334 | 347 | 133/355 | 0 | 77 | 95 | 22.000 |
+
+Lỗi nhận kết quả OCR dưới tải được xử lý ở ranh giới IPC. Tiến trình OCR gửi kết quả trước khi đóng kênh, tiến trình chính chờ kênh đóng trước khi kết luận worker dừng mà chưa có kết quả. CI chạy thêm kịch bản mức 500.
+
+Chạy lại bằng cách đặt `SMARTEXAM_LOAD_DISK=1` và `SMARTEXAM_LOAD_STUDENTS` rồi chạy lệnh kiểm thử ở trên. Các số liệu là của localhost. Staging vẫn cần xác nhận ổ đĩa sau khi thay tiến trình, đo RPO/RTO và lặp các mức tải trên hạ tầng triển khai.
