@@ -6,7 +6,7 @@ process.on('message', async message => {
   if (!message?.name) return;
   try {
     const result = await importFile(message.name, Buffer.from(message.bytes), {
-      scanOcr: message.scanOcr, signal: controller.signal,
+      scanOcr: message.scanOcr, pdfImages: message.pdfImages, signal: controller.signal,
       onProgress: progress => send({ progress }),
     });
     process.send({ result }, () => process.exit(0));

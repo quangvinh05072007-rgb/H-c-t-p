@@ -6,25 +6,27 @@ const plain = value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u0
 /** OCR is used only to locate boundaries. The question itself remains a source image. */
 export function locateScanQuestions(pages) {
   const questions = [];
-  let part = null, current = null, stopped = false;
+  let part = null, sectionType = 'mcq', essay = false, current = null, stopped = false;
   const close = (page, y) => { if (current) { current.end = { page, y }; questions.push(current); current = null; } };
   pages.forEach((page, index) => {
     if (stopped) return;
     for (const line of [...page.lines].sort((a, b) => a.bbox.y0 - b.bbox.y0)) {
       const text = plain(line.text).trim();
-      if (/^(?:[-–\s]*HET\b|(?:BANG\s+)?DAP\s*AN\b)/.test(text)) { close(index, line.bbox.y0 - 8); stopped = true; break; }
+      if (/^(?:[-–\s]*HET(?:\s*[-–.]+)?$|(?:BANG\s+)?DAP\s*AN(?:\s+THAM KHAO)?\s*[:.]?$|BANG\s+DAP\s*AN\b)/.test(text)) { close(index, line.bbox.y0 - 8); stopped = true; break; }
       const section = text.match(/^PHAN\s+(III|II|I|[123])\b/);
       if (section) {
         close(index, line.bbox.y0 - 8);
         const detected = ({ 1: 'I', 2: 'II', 3: 'III' })[section[1]] ?? section[1];
         // In THPT 2025 papers OCR often merges the final two strokes of III.
         part = detected === 'II' && part === 'II' && /DEN\s+C[AU][UN]\s+6\b/.test(text) ? 'III' : detected;
+        essay = /\bTU\s+LUAN\b/.test(text);
+        sectionType = essay || part === 'III' ? 'short' : part === 'II' ? 'tf' : 'mcq';
         continue;
       }
-      const question = text.match(/^(?:CAU|GAU|CAN|BAI)\s*(\d{1,3}|I|L)\s*[.:),]/);
+      const question = text.match(/^(?:CAU|GAU|CAN|BAI|QUESTION)\s*(\d{1,3}|I|L)\s*(?:[.:),]|\(\d[\d.,]*\s*(?:D|DIEM)\))/);
       if (question) {
         close(index, line.bbox.y0 - 10);
-        current = { num: /^[IL]$/.test(question[1]) ? 1 : Number(question[1]), part, type: part === 'II' ? 'tf' : part === 'III' ? 'short' : 'mcq',
+        current = { num: /^[IL]$/.test(question[1]) ? 1 : Number(question[1]), part, type: sectionType, essay,
           start: { page: index, y: Math.max(0, line.bbox.y0 - 8) }, text: [] };
       }
       if (current) current.text.push(line.text);
@@ -55,6 +57,71 @@ export function scanNumberingProblems(pages, questions) {
   const keys = questions.map(q => `${q.part ?? '?'}-${q.num}`);
   if (new Set(keys).size !== keys.length) problems.push('trùng số câu');
   return problems;
+}
+
+function imageQuestion(segment, refs) {
+  const stem = refs.join('\n');
+  return { num: segment.num, part: segment.part, type: segment.type, stem, sourceStem: stem,
+    sourcePage: segment.start.page + 1, sourceReviewed: false, visualMath: true,
+    options: segment.type === 'short' ? [] : segment.type === 'tf' ? ['Ý a trong ảnh gốc', 'Ý b trong ảnh gốc', 'Ý c trong ảnh gốc', 'Ý d trong ảnh gốc'] : ['A', 'B', 'C', 'D'],
+    answer: null, explanation: '', warnings: [segment.essay
+      ? 'Câu tự luận được giữ dưới dạng ảnh. Kiểm tra loại câu trước khi cài đáp án chấm tự động.'
+      : 'Kiểm tra ảnh cắt, loại câu và nhập đáp án trước khi lưu.'] };
+}
+
+export async function importPdfQuestionImages(bytes, layouts, options = {}) {
+  const segments = locateScanQuestions(layouts);
+  if (!segments.length || segments.length > 100 || scanNumberingProblems(layouts, segments).length) {
+    throw Object.assign(new Error('Chưa xác định đủ ranh giới câu. Kiểm tra số câu và nhãn “Câu 1.” trong PDF.'), { status: 400 });
+  }
+  const { createCanvas } = await import('@napi-rs/canvas');
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const pdf = await pdfjs.getDocument({ data: new Uint8Array(bytes), isEvalSupported: false, verbosity: 0 }).promise;
+  const questions = [];
+  const images = [];
+  let totalBytes = 0;
+  let renderedPage = -1;
+  let canvas;
+  try {
+    for (const segment of segments) {
+      const refs = [];
+      for (let index = segment.start.page; index <= segment.end.page; index++) {
+        options.signal?.throwIfAborted();
+        if (renderedPage !== index) {
+          const page = await pdf.getPage(index + 1);
+          const base = page.getViewport({ scale: 1 });
+          const viewport = page.getViewport({ scale: Math.min(1700 / base.width, 2400 / base.height) });
+          canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
+          await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+          page.cleanup();
+          renderedPage = index;
+          options.onProgress?.({ phase: 'crop', page: index + 1, pages: pdf.numPages });
+        }
+        const scale = canvas.height / layouts[index].height;
+        const top = index === segment.start.page ? Math.floor(segment.start.y * scale) : 0;
+        const bottom = index === segment.end.page ? Math.ceil(segment.end.y * scale) : canvas.height;
+        const height = Math.min(canvas.height, bottom) - top;
+        if (height < 2) continue;
+        const crop = createCanvas(canvas.width, height);
+        crop.getContext('2d').drawImage(canvas, 0, top, canvas.width, height, 0, 0, canvas.width, height);
+        const data = crop.toBuffer('image/png');
+        totalBytes += data.length;
+        if (data.length > 5 * 1024 * 1024 || totalBytes > 25 * 1024 * 1024) {
+          throw Object.assign(new Error('Ảnh câu hỏi vượt giới hạn dung lượng. Hãy chia nhỏ PDF.'), { status: 400 });
+        }
+        const key = `scan${questions.length + 1}p${index + 1}`;
+        images.push({ key, mime: 'image/png', data, cx: 6000000, cy: Math.round(height / canvas.width * 6000000) });
+        refs.push(`[[img:${key}]]`);
+      }
+      if (!refs.length) throw Object.assign(new Error(`Không cắt được ảnh câu ${segment.num}.`), { status: 400 });
+      questions.push(imageQuestion(segment, refs));
+    }
+    const warnings = ['Mỗi câu được giữ dưới dạng ảnh. Kiểm tra vùng cắt và nhập bảng đáp án trước khi lưu.'];
+    if (segments.some(segment => segment.essay)) warnings.push('Đề có phần tự luận. Ảnh vẫn giữ nội dung gốc, nhưng hệ thống hiện chỉ chấm tự động trắc nghiệm, đúng/sai và trả lời ngắn.');
+    return { questions, images, info: { kind: 'pdf-scan', engine: 'Ảnh cắt từ PDF', pages: pdf.numPages }, warnings };
+  } finally {
+    await pdf.destroy();
+  }
 }
 
 export async function importScannedPdf(bytes, options = {}) {
@@ -103,11 +170,7 @@ export async function importScannedPdf(bytes, options = {}) {
         images.push({ key, mime: 'image/png', data: crop.toBuffer('image/png'), cx: 6000000, cy: Math.round(height / page.width * 6000000) });
         refs.push(`[[img:${key}]]`);
       }
-      const stem = refs.join('\n');
-      return { num: segment.num, part: segment.part, type: segment.type, stem, sourceStem: stem, sourcePage: segment.start.page + 1,
-        ocrText: segment.text.join('\n'), sourceReviewed: false,
-        options: segment.type === 'short' ? [] : segment.type === 'tf' ? ['Ý a trong ảnh gốc', 'Ý b trong ảnh gốc', 'Ý c trong ảnh gốc', 'Ý d trong ảnh gốc'] : ['A', 'B', 'C', 'D'],
-        answer: null, explanation: '', warnings: ['Câu từ PDF scan: kiểm tra ảnh cắt, loại câu và nhập đáp án trước khi lưu.'] };
+      return { ...imageQuestion(segment, refs), ocrText: segment.text.join('\n') };
     });
     if (images.reduce((n, image) => n + image.data.length, 0) > 25 * 1024 * 1024) throw Object.assign(new Error('Ảnh câu hỏi vượt quá 25 MB; hãy chia nhỏ PDF scan.'), { status: 400 });
     return { questions, images, warnings: ['Bản scan được xử lý cục bộ. Công thức và hình giữ trong ảnh gốc; chữ OCR chỉ giúp tìm ranh giới câu, không dùng làm đáp án. Đối chiếu từng câu trước khi lưu.'],

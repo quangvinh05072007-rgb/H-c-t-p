@@ -30,6 +30,6 @@ export function runImportFile(name, bytes, options = {}) {
     });
     child.on('error', () => finish(Object.assign(new Error('Không đọc được file đề. Hãy kiểm tra hoặc chia nhỏ file.'), { status: 400 })));
     child.on('exit', () => { if (!settled) finish(Object.assign(new Error('Tiến trình đọc đề đã dừng. Hãy thử file nhỏ hơn hoặc bản Word.'), { status: 400 })); });
-    child.send({ name, bytes, scanOcr: Boolean(options.scanOcr) }, error => { if (error) finish(Object.assign(error, { status: 400 })); });
+    child.send({ name, bytes, scanOcr: Boolean(options.scanOcr), pdfImages: Boolean(options.pdfImages) }, error => { if (error) finish(Object.assign(error, { status: 400 })); });
   });
 }

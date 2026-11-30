@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import JSZip from 'jszip';
@@ -13,6 +14,20 @@ import { createApp } from '../server/app.mjs';
 import { seedSample, SAMPLE_PASSWORD } from '../server/seed.mjs';
 
 const question = { type: 'mcq', stem: 'Đạo hàm của x bình phương là gì?', options: ['2x','x','2','1'], answer: 0, topic: 'T11.DAOHAM', level: 1 };
+
+test('PDF image mode sends cropped question images and source pages through the worker', async () => {
+  const bytes = readFileSync(new URL('./fixtures/de-xuat-tu-word.pdf', import.meta.url));
+  const result = await runImportFile('de.pdf', bytes, { pdfImages: true });
+  assert.equal(result.info.engine, 'Ảnh cắt từ PDF');
+  assert.deepEqual(result.questions.map(q => [q.type, q.sourcePage, q.answer]), [['mcq', 1, null], ['short', 1, null]]);
+  for (const q of result.questions) {
+    assert.match(q.stem, /^\[\[img:\w+\]\]$/);
+    assert.equal(q.stem, q.sourceStem);
+    assert.ok(importProblems(q).includes('Cần đối chiếu ảnh gốc'));
+  }
+  assert.equal(result.images.length, 2);
+  assert.ok(result.images.every(image => image.data.subarray(0, 4).equals(Buffer.from([137, 80, 78, 71]))));
+});
 
 test('key files preserve decimal dots, decimal commas, fractions and compact TF', () => {
   const entries = parseAnswerFileText('PHẦN III\n1. -0.25\n2. 1/2\n3. 2,75\nPHẦN II\n1. TFTF');

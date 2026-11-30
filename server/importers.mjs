@@ -19,15 +19,17 @@ function joinRow(items) {
   return out.normalize('NFKC').replace(/\s+/g, ' ').trim();
 }
 
-export async function pdfToText(buf) {
+export async function pdfToText(buf, { includeLayout = false, signal } = {}) {
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const doc = await pdfjs.getDocument({ data: new Uint8Array(buf), isEvalSupported: false, useSystemFonts: true, disableFontFace: true, verbosity: 0 }).promise;
   if (doc.numPages > 80) { await doc.destroy(); throw Object.assign(new Error('Mỗi file PDF tối đa 80 trang. Hãy chia nhỏ file.'), { status: 400 }); }
   const lines = [];
   const scannedPages = [];
   const pageTexts = [];
+  const layouts = [];
   try {
     for (let p = 1; p <= doc.numPages; p++) {
+      signal?.throwIfAborted();
       const page = await doc.getPage(p);
       const content = await page.getTextContent();
       if (content.items.filter((it) => 'str' in it).map((it) => it.str).join('').replace(/\s/g, '').length < 20) {
@@ -43,13 +45,21 @@ export async function pdfToText(buf) {
         if (!rows.has(y)) rows.set(y, []);
         rows.get(y).push({ x: it.transform[4], w: it.width ?? 0, h: Math.abs(it.transform[3]) || 10, s: it.str });
       }
-      [...rows.entries()]
-        .sort((a, b) => b[0] - a[0])
-        .forEach(([, items]) => pageLines.push(joinRow(items.sort((a, b) => a.x - b.x))));
+      const layout = includeLayout ? page.getViewport({ scale: 1 }) : null;
+      const linesWithBounds = [];
+      for (const [y, items] of [...rows.entries()].sort((a, b) => b[0] - a[0])) {
+        const text = joinRow(items.sort((a, b) => a.x - b.x));
+        pageLines.push(text);
+        if (layout) {
+          const top = layout.convertToViewportPoint(items[0].x, y)[1] - Math.max(...items.map(item => item.h));
+          linesWithBounds.push({ text, bbox: { y0: Math.max(0, top) } });
+        }
+      }
+      if (layout) layouts.push({ height: layout.height, lines: linesWithBounds });
       lines.push(...pageLines);
       pageTexts.push(pageLines.join('\n'));
     }
-    return { text: lines.join('\n'), pages: doc.numPages, scannedPages, pageTexts };
+    return { text: lines.join('\n'), pages: doc.numPages, scannedPages, pageTexts, layouts };
   } finally {
     await doc.destroy();
   }
@@ -134,10 +144,10 @@ async function parseImportFile(name, buf, options = {}) {
   } else if (ext === 'doc') {
     throw Object.assign(new Error('File .doc (Word 97–2003) chưa hỗ trợ. Mở bằng Word và lưu thành .docx rồi nhập lại.'), { status: 400 });
   } else if (ext === 'pdf') {
-    const { text, pages, scannedPages, pageTexts } = await pdfToText(buf);
+    const { text, pages, scannedPages, layouts } = await pdfToText(buf, { includeLayout: options.pdfImages, signal: options.signal });
     info.pages = pages;
     if (scannedPages.length || text.replace(/\s/g, '').length < 20) {
-      if (options.scanOcr) {
+      if (options.scanOcr || options.pdfImages) {
         const { importScannedPdf } = await import('./scan-import.mjs');
         const scan = await importScannedPdf(buf, options);
         return { ...scan, questions: tagDrafts(scan.questions, 'pdf-scan') };
@@ -147,6 +157,11 @@ async function parseImportFile(name, buf, options = {}) {
         new Error(`PDF là bản scan${pagesLabel}, không có lớp chữ. App không tự đọc ảnh: hãy chuyển đề sang Word (.docx) hoặc gói nhập chuẩn (.json/.zip) rồi nhập lại.`),
         { status: 400, extra: { code: 'PDF_SCAN_REQUIRES_OCR' } },
       );
+    }
+    if (options.pdfImages) {
+      const { importPdfQuestionImages } = await import('./scan-import.mjs');
+      const result = await importPdfQuestionImages(buf, layouts, options);
+      return { ...result, questions: tagDrafts(result.questions, 'pdf-scan') };
     }
     parsed = parseExamText(text);
     info.engine = 'PDF Text';
