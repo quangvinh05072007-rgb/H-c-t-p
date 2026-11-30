@@ -261,3 +261,66 @@ test('Assignment link is revocable, expires by policy and never grants membershi
   assert.equal((await viaLink(member, expiring.data.distributionToken)).status, 404);
   assert.equal((await member.post('/api/attempts/start', { assignmentId: id })).data.id, a.data.id);
 });
+
+test('Assignment lifecycle and explicit retries preserve one-attempt defaults', async () => {
+  const teacher = await login('gv.lan');
+  const otherTeacher = await login('gv.minh');
+  const student = await login('hs.an.nm');
+  const cid = classId('12A1');
+  const examId = app.db.get('SELECT exam_id FROM assignments WHERE class_id = ? ORDER BY id LIMIT 1', cid).exam_id;
+  const create = body => teacher.post('/api/assignments', { examId, classId: cid, ...body });
+  const createDraft = await create({ lifecycle: 'draft', maxAttempts: 2, showResult: 'after_submit' });
+  assert.equal(createDraft.status, 200, JSON.stringify(createDraft.data));
+  const id = createDraft.data.ids[0];
+  const state = '/api/assignments/' + id + '/lifecycle';
+  const start = (body = {}) => student.post('/api/attempts/start', { assignmentId: id, ...body });
+  assert.equal((await start()).status, 404);
+  const hidden = await student.get('/api/student/class?classId=' + cid);
+  assert.ok(hidden.data.assignments.every(a => a.id !== id));
+  assert.equal((await teacher.post('/api/assignments/' + id + '/distribution-link')).status, 409);
+  assert.equal((await otherTeacher.post(state, { action: 'publish' })).status, 404);
+  assert.equal((await teacher.post(state, { action: 'publish' })).status, 200);
+  const first = (await start()).data;
+  assert.equal(first.attemptNumber, 1);
+  assert.equal((await start()).data.id, first.id);
+  assert.equal((await teacher.post(state, { action: 'cancel' })).status, 409);
+  assert.equal((await teacher.post('/api/assignments/' + id + '/release-results')).status, 409);
+  const submit = attempt => student.post('/api/attempts/' + attempt.id + '/submit', { version: 1, responses: {} });
+  const result = await submit(first);
+  assert.equal(result.data.answersVisible, false);
+  assert.equal((await start()).data.id, first.id);
+  const retries = await Promise.all([start({ retryAfterAttemptId: first.id }), start({ retryAfterAttemptId: first.id })]);
+  assert.ok(retries.every(r => r.status === 200));
+  const second = retries[0].data;
+  assert.equal(second.attemptNumber, 2);
+  assert.notEqual(second.id, first.id);
+  assert.equal(retries[1].data.id, second.id);
+  const { layout } = app.db.get('SELECT layout_json FROM attempts WHERE id = ?', second.id);
+  const { snapshot } = app.db.get('SELECT snapshot_json FROM exams WHERE id = ?', examId);
+  const responses = Object.fromEntries(layout.map(item => [item.qid,
+    item.perm ? item.perm.indexOf(snapshot[item.qid].answer) : snapshot[item.qid].answer]));
+  assert.equal((await student.post('/api/attempts/' + second.id + '/submit', { version: 1, responses })).status, 200);
+  assert.equal((await start({ retryAfterAttemptId: second.id })).status, 409);
+  const report = await teacher.get('/api/assignments/' + id + '/report');
+  assert.equal(report.data.summary.submitted, 1);
+  assert.equal(report.data.rows.find(row => row.attemptId === second.id).score10, 10);
+  assert.ok(report.data.rows.every(row => row.attemptId !== first.id));
+
+  const singleId = (await create({})).data.ids[0];
+  const single = (await student.post('/api/attempts/start', { assignmentId: singleId })).data;
+  assert.equal(single.attemptNumber, 1);
+  await submit(single);
+  assert.equal((await student.post('/api/attempts/start', { assignmentId: singleId })).data.id, single.id);
+  assert.equal((await student.post('/api/attempts/start', { assignmentId: singleId, retryAfterAttemptId: single.id })).status, 409);
+
+  const cancelled = (await create({ lifecycle: 'draft' })).data.ids[0];
+  assert.equal((await teacher.post('/api/assignments/' + cancelled + '/lifecycle', { action: 'cancel' })).status, 200);
+  assert.equal((await teacher.post('/api/assignments/' + cancelled + '/lifecycle', { action: 'publish' })).status, 409);
+  const unstarted = (await create({})).data.ids[0];
+  const linkPath = '/api/assignments/' + unstarted + '/distribution-link';
+  const issued = await teacher.post(linkPath);
+  assert.ok(issued.data.distributionToken);
+  assert.equal((await teacher.post('/api/assignments/' + unstarted + '/lifecycle', { action: 'cancel' })).status, 200);
+  assert.equal((await teacher.get(linkPath)).data.active, false);
+  assert.equal((await student.post('/api/attempts/start', { distributionToken: issued.data.distributionToken })).status, 404);
+});

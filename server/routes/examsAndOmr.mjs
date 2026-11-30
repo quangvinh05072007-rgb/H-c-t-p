@@ -900,7 +900,7 @@ export function registerExamAndOmrRoutes(ctx) {
 
   route('POST', '/api/omr/record', STAFF, ({ user, body, ip }) => {
     const asg = db.get('SELECT * FROM assignments WHERE id = ? AND school_id = ?', posInt(body.assignmentId), user.school_id);
-    if (!asg || !ctx.teacherClassIds(user).includes(asg.class_id)) fail(404, 'Không tìm thấy bài đã giao trong lớp bạn phụ trách.');
+    if (!asg || asg.lifecycle !== 'published' || !ctx.teacherClassIds(user).includes(asg.class_id)) fail(404, 'Không tìm thấy bài đã giao trong lớp bạn phụ trách.');
     const sid = posInt(body.studentId);
     const st = db.get(
       `SELECT id, display_name FROM users

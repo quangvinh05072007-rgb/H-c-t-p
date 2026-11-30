@@ -6,8 +6,8 @@
 | 1 Platform | Hợp đồng đối tượng bài giao, lọc lớp/trường và link | Vòng đời phát hành, API thống nhất cho các domain còn lại, đường ghi snapshot |
 | 2 Teacher Workspace | Dashboard một API, giao đích danh trong drawer | Thành viên, nhân bản lớp, bộ lọc kho, vòng đời tài sản |
 | 3 Content | Nhập Word/Excel/PDF, crop, fixture PDF hỗn hợp | Corpus độc lập, PDF vùng hỗn hợp phức tạp, ma trận 1.000 ca, đánh giá bản in |
-| 4 Distribution | Lớp/nhóm/cá nhân, link đăng nhập và QR | Kỳ thi, nháp phát hành, cấu hình nhiều lượt |
-| 5 Runtime | Giữ baseline có xung đột thiết bị, offline và restart | Soak và hạ tầng thật, resume theo chính sách nhiều lượt |
+| 4 Distribution | Lớp/nhóm/cá nhân, link/QR, nháp/phát hành/hủy và 1–10 lượt | Kỳ thi chung nhiều lớp và chính sách điểm cao nhất/trung bình |
+| 5 Runtime | Giữ baseline có xung đột thiết bị, offline và restart | Soak và hạ tầng thật, nhiều lượt có tệp tự luận riêng |
 | 6 Grading | Giữ baseline biên nhận và quyền phúc khảo | Rubric tự luận, preview chấm lại, OMR dữ liệu thật, đối soát báo cáo |
 | 7 Student | Vào bài qua login redirect, giữ luyện tập hiện có | Gom lịch sử/tự học và nghiệm thu điều hướng |
 | 8 Admin/Design | Giữ vai trò, thêm chế độ mã mời giáo viên và smoke Admin | Workspace vận hành và accessibility ba vai trò |

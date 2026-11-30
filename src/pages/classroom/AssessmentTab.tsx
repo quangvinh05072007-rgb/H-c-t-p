@@ -26,7 +26,7 @@ interface AssessmentTabProps {
   totalStudents: number;
   assignments: ClassAssignment[];
   modules: ClassModule[];
-  onStartExam?: (assignmentId: number) => void;
+  onStartExam?: (assignmentId: number, retryAfterAttemptId?: number) => void;
   busy?: boolean;
 }
 
@@ -150,8 +150,10 @@ export function AssessmentTab({
             const mod = a.module_id ? modMap.get(a.module_id) : undefined;
             const modLocked = Boolean(mod?.locked);
             const st = getAssignmentStatusMeta(a, nowMs);
+            const lifecycleLabel = a.lifecycle === 'draft' ? 'Bản nháp' : a.lifecycle === 'cancelled' ? 'Đã hủy' : null;
             const dl = formatDeadlineShort(a.close_at, nowMs);
             const teacherState =
+              lifecycleLabel ? { label: lifecycleLabel, tone: 'muted' as const } :
               nowMs < a.open_at
                 ? { label: 'Sắp mở', tone: 'muted' as const }
                 : nowMs > a.close_at
@@ -239,9 +241,13 @@ export function AssessmentTab({
                           Vào làm bài <ArrowRight size={15} />
                         </button>
                       ) : a.state === 'done' && a.attempt_id ? (
-                        <a className="cls-btn cls-btn-ghost" href={`#/ket-qua/${a.attempt_id}`}>
-                          Xem chi tiết <ArrowRight size={15} />
-                        </a>
+                        <>
+                          <a className="cls-btn cls-btn-ghost" href={`#/ket-qua/${a.attempt_id}`}>Xem chi tiết <ArrowRight size={15} /></a>
+                          {a.canRetry && <button type="button" className="cls-btn cls-btn-primary" disabled={busy}
+                            onClick={() => onStartExam?.(a.id, a.attempt_id ?? undefined)}>
+                            Làm lượt {(a.attempt_no ?? 1) + 1}/{a.max_attempts}
+                          </button>}
+                        </>
                       ) : a.state === 'upcoming' ? (
                         <span className="cls-muted-text">Mở lúc {fmtDateTime(a.open_at)}</span>
                       ) : (

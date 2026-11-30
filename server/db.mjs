@@ -59,7 +59,6 @@ CREATE TABLE IF NOT EXISTS attempts (
   score10 REAL, points REAL, max_points REAL, result_json TEXT, diagnosis_json TEXT,
   events_json TEXT NOT NULL DEFAULT '[]', client_id TEXT, checked_json TEXT NOT NULL DEFAULT '{}'
 );
-CREATE UNIQUE INDEX IF NOT EXISTS att_one ON attempts(assignment_id, student_id) WHERE assignment_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS evidence (
   id INTEGER PRIMARY KEY, school_id INTEGER NOT NULL, student_id INTEGER NOT NULL, qid INTEGER NOT NULL,
   topic TEXT, level INTEGER, score REAL NOT NULL, correct INTEGER NOT NULL, error_type TEXT, attempt_id INTEGER, at INTEGER NOT NULL
@@ -233,6 +232,9 @@ const ADDED_COLUMNS = [
   // Bài tự luyện chụp lại câu hỏi lúc làm, sửa câu sau đó không đổi bài cũ
   ['attempts', 'snapshot_json', 'TEXT'],
   ['attempts', 'score_override', 'REAL'],
+  ['attempts', 'attempt_no', 'INTEGER NOT NULL DEFAULT 1 CHECK (attempt_no >= 1)'],
+  ['assignments', 'max_attempts', 'INTEGER NOT NULL DEFAULT 1 CHECK (max_attempts BETWEEN 1 AND 10)'],
+  ['assignments', 'lifecycle', "TEXT NOT NULL DEFAULT 'published' CHECK (lifecycle IN ('draft','published','cancelled'))"],
   // Kho câu: NULL = câu cũ (dùng chung như trước), 'common' = kho chung của chủ web, 'private' = kho riêng của người tạo
   ['questions', 'scope', 'TEXT'],
   ['questions', 'proposed_at', 'INTEGER'],
@@ -268,6 +270,15 @@ export function migrate(db) {
       added.add(`${table}.${col}`);
     }
   }
+  db.exec(`BEGIN;
+    DROP INDEX IF EXISTS att_one;
+    CREATE UNIQUE INDEX IF NOT EXISTS att_sequence ON attempts(assignment_id, student_id, attempt_no) WHERE assignment_id IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS att_active ON attempts(assignment_id, student_id) WHERE assignment_id IS NOT NULL AND status = 'in_progress';
+    CREATE VIEW IF NOT EXISTS assignment_latest_attempts AS
+      SELECT t.* FROM attempts t WHERE t.assignment_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM attempts newer WHERE newer.assignment_id = t.assignment_id AND newer.student_id = t.student_id AND newer.attempt_no > t.attempt_no
+      );
+    COMMIT;`);
   // Lưu trữ đề kiểu "ngân hàng là lõi":
   //  - question_contents: mỗi nội dung câu (đúng như lúc ra đề) lưu MỘT lần, nhận diện bằng mã băm;
   //  - exam_items: đề gồm những câu nào, thứ tự, phần, trỏ tới đúng nội dung câu lúc ra đề;

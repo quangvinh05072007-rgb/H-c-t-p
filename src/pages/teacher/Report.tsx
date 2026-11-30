@@ -74,6 +74,19 @@ export function Report({ id, classId }: { id: number; classId?: number }) {
   const [studentFilter, setStudentFilter] = useState<StudentFilter>('all');
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [releasing, setReleasing] = useState<boolean>(false);
+  const [changingLifecycle, setChangingLifecycle] = useState(false);
+  async function changeLifecycle(action: 'publish' | 'cancel') {
+    if (action === 'cancel' && !window.confirm('Hủy bài giao này? Hành động này không thể hoàn tác.')) return;
+    setChangingLifecycle(true);
+    try {
+      await post(`/api/assignments/${id}/lifecycle`, { action });
+      reload();
+    } catch (error) {
+      toast(error instanceof Error ? error.message : 'Không đổi được trạng thái.');
+    } finally {
+      setChangingLifecycle(false);
+    }
+  }
 
   const assignmentOpenAt = data?.assignment?.openAt ?? 0;
   const assignmentCloseAt = data?.assignment?.closeAt ?? 0;
@@ -222,10 +235,17 @@ export function Report({ id, classId }: { id: number; classId?: number }) {
           </div>
         </div>
 
-        <AssignmentDistributionLink key={id} assignmentId={id} />
+        {data.assignment.lifecycle === 'published' && <AssignmentDistributionLink key={id} assignmentId={id} />}
+        {data.assignment.lifecycle === 'draft' && <p className="small muted">Bản nháp. Học sinh sẽ thấy bài sau khi phát hành.</p>}
+        {data.assignment.lifecycle === 'cancelled' && <p className="small muted">Bài giao đã hủy.</p>}
+        <div className="row wrap mt">
+          {data.assignment.lifecycle === 'draft' && <button type="button" className="btn sm primary" disabled={changingLifecycle} onClick={() => changeLifecycle('publish')}>Phát hành bài</button>}
+          {data.assignment.lifecycle !== 'cancelled' && <button type="button" className="btn sm" disabled={changingLifecycle} onClick={() => changeLifecycle('cancel')}>Hủy bài giao</button>}
+          <span className="small muted">Tối đa {data.assignment.maxAttempts ?? 1} lượt</span>
+        </div>
         <div className="row mt" style={{ flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
           <AssignmentExtension id={id} onDone={silentRefresh} />
-          {answersLocked && (
+          {answersLocked && data.assignment.lifecycle === 'published' && (data.assignment.maxAttempts ?? 1) === 1 && (
             <button
               type="button"
               className="btn sm primary"

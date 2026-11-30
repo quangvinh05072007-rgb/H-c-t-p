@@ -38,6 +38,8 @@ export function AssignExamDrawer({
   const [classIds, setClassIds] = useState<number[]>(defaultClassId ? [defaultClassId] : []);
   const [mode, setMode] = useState<'exam' | 'homework'>('exam');
   const [writtenWork, setWrittenWork] = useState(false);
+  const [maxAttempts, setMaxAttempts] = useState(1);
+  const [lifecycle, setLifecycle] = useState<'published' | 'draft'>('published');
   const [openAt, setOpenAt] = useState(() => toLocal(Date.now()));
   const [closeAt, setCloseAt] = useState(() => toLocal(Date.now() + 7 * 86400000));
   const [duration, setDuration] = useState<number>(durationMin);
@@ -64,6 +66,8 @@ export function AssignExamDrawer({
 
   useEffect(() => {
     setTargeted(false);
+    setMaxAttempts(1);
+    setLifecycle('published');
     setStudentIds([]);
     setVariantList({});
   }, [isOpen, examId]);
@@ -91,6 +95,7 @@ export function AssignExamDrawer({
 
   const classes = (data?.classes ?? []).filter(c => !c.archived_at);
   const validSelected = classIds.filter((cid) => classes.some((c: any) => c.id === cid));
+  const attemptLimit = mode === 'homework' && writtenWork ? 1 : maxAttempts;
 
   const toggleClass = (cid: number) => {
     setClassIds((prev) => (prev.includes(cid) ? prev.filter((x) => x !== cid) : [...prev, cid]));
@@ -111,11 +116,13 @@ export function AssignExamDrawer({
     if (!openAt || !closeAt || !(new Date(closeAt).getTime() > new Date(openAt).getTime())) { toast('Giờ đóng phải sau giờ mở.'); return; }
     setBusy(true);
     try {
-      await post('/api/assignments', {
+      const created = await post<{ ids: number[] }>('/api/assignments', {
         examId,
         classIds: validSelected,
         studentIds: targeted ? selected : undefined,
         mode,
+        lifecycle,
+        maxAttempts: attemptLimit,
         writtenWork: mode === 'homework' && writtenWork,
         variantMode,
         variantList: variantMode === 'list' ? Object.fromEntries((roster.data ?? []).filter(s => variantList[s.id] && (!targeted || selected.includes(s.id))).map(s => [s.id, variantList[s.id]])) : undefined,
@@ -124,10 +131,13 @@ export function AssignExamDrawer({
         durationMin: mode === 'exam' ? Math.max(5, Number(duration) || durationMin) : durationMin,
         showResult,
       });
-      toast(`Đã giao đề "${examTitle}" cho ${targeted ? `${selected.length} học sinh` : `${validSelected.length} lớp`}.`);
+      if (lifecycle === 'draft') toast('Đã lưu bản nháp.');
+      else toast(`Đã giao đề "${examTitle}" cho ${targeted ? `${selected.length} học sinh` : `${validSelected.length} lớp`}.`);
       onAssigned?.(validSelected);
       onClose();
-      if (!stayHere) {
+      if (lifecycle === 'draft' && created.ids.length === 1) {
+        go(`/lop/${validSelected[0]}/ket-qua/${created.ids[0]}`);
+      } else if (!stayHere) {
         go(validSelected.length === 1 ? `/lop/${validSelected[0]}/bai-giao` : '/lop-hoc');
       }
     } catch (e: any) {
@@ -310,7 +320,8 @@ export function AssignExamDrawer({
                   <select
                     id="drawer-results"
                     className="input"
-                    value={showResult}
+                    value={attemptLimit > 1 ? 'after_close' : showResult}
+                    disabled={attemptLimit > 1}
                     onChange={(e) => {
                       setResultCustom(true);
                       setShowResult(e.target.value as any);
@@ -321,6 +332,24 @@ export function AssignExamDrawer({
                     <option value="after_submit">Mở điểm & đáp án ngay sau khi nộp</option>
                   </select>
                 </div>
+              </section>
+
+              <section className="grid-2">
+                <div className="field">
+                  <label htmlFor="drawer-lifecycle">Trạng thái tạo bài</label>
+                  <select id="drawer-lifecycle" className="input" value={lifecycle} onChange={event => setLifecycle(event.target.value as typeof lifecycle)}>
+                    <option value="published">Phát hành khi lưu</option>
+                    <option value="draft">Lưu bản nháp</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="drawer-attempts">Số lượt làm</label>
+                  <select id="drawer-attempts" className="input" value={attemptLimit}
+                    disabled={mode === 'homework' && writtenWork} onChange={event => setMaxAttempts(Number(event.target.value))}>
+                    {Array.from({ length: 10 }, (_, index) => <option key={index + 1}>{index + 1}</option>)}
+                  </select>
+                </div>
+                {attemptLimit > 1 && <p className="small muted">Bài nhiều lượt công bố điểm và đáp án sau khi đóng.</p>}
               </section>
 
               {variantMode === 'list' && <section className="stack">
@@ -349,7 +378,7 @@ export function AssignExamDrawer({
             disabled={busy || !validSelected.length || (variantMode === 'list' && (roster.loading || !!roster.error || variants.loading || !!variants.error))}
             onClick={() => handleSubmit(true)}
           >
-            Giao &amp; Ở lại
+            {lifecycle === 'draft' ? 'Lưu nháp & ở lại' : 'Giao & Ở lại'}
           </button>
           <button
             type="button"
@@ -357,7 +386,7 @@ export function AssignExamDrawer({
             disabled={busy || !validSelected.length || (variantMode === 'list' && (roster.loading || !!roster.error || variants.loading || !!variants.error))}
             onClick={() => handleSubmit(false)}
           >
-            <Send size={14} /> {busy ? 'Đang giao…' : `Giao cho ${targeted ? `${studentIds.length} học sinh` : `${validSelected.length || '…'} lớp`}`}
+            <Send size={14} /> {busy ? 'Đang lưu…' : lifecycle === 'draft' ? 'Lưu bản nháp' : `Giao cho ${targeted ? `${studentIds.length} học sinh` : `${validSelected.length || '…'} lớp`}`}
           </button>
         </footer>
       </aside>

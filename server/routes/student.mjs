@@ -74,8 +74,8 @@ export function registerStudentRoutes(ctx) {
           `SELECT a.id, a.class_id, c.name class_name, a.title, a.mode, a.open_at, a.close_at, a.duration_min, a.show_result, t.id attempt_id, t.status, t.score10, t.deadline_at
            FROM assignments a
            JOIN classes c ON c.id = a.class_id
-           LEFT JOIN attempts t ON t.assignment_id = a.id AND t.student_id = ?
-           WHERE a.class_id IN (${enrolledIds.map(() => '?').join(',')})
+           LEFT JOIN assignment_latest_attempts t ON t.assignment_id = a.id AND t.student_id = ?
+           WHERE a.lifecycle = 'published' AND a.class_id IN (${enrolledIds.map(() => '?').join(',')})
              AND (a.target_json IS NULL OR EXISTS (SELECT 1 FROM json_each(a.target_json) j WHERE j.value = ?))
            ORDER BY a.close_at ASC`,
           user.id,
@@ -92,6 +92,7 @@ export function registerStudentRoutes(ctx) {
         scoreVisible,
         answersVisible,
         score10: scoreVisible ? a.score10 : null,
+        canRetry: done && a.attempt_no < a.max_attempts && t >= a.open_at && t <= a.close_at,
         state: done ? 'done' : a.status === 'in_progress' ? 'doing' : t < a.open_at ? 'upcoming' : t > a.close_at ? 'missed' : 'open',
       };
     });
@@ -141,14 +142,14 @@ export function registerStudentRoutes(ctx) {
           `SELECT c.id, c.name, c.grade, c.academic_year, c.archived_at, u.display_name teacher,
                   (SELECT COUNT(DISTINCT s.id) FROM users s WHERE s.role = 'student' AND s.active = 1 AND (s.id IN (SELECT student_id FROM class_members WHERE class_id = c.id) OR s.class_id = c.id)) students,
                   (SELECT COUNT(*) FROM class_modules cm WHERE cm.class_id = c.id) module_count,
-                  (SELECT COUNT(*) FROM assignments a WHERE a.class_id = c.id AND (a.target_json IS NULL OR EXISTS (SELECT 1 FROM json_each(a.target_json) j WHERE j.value = ?))) assignment_count,
-                  (SELECT COUNT(*) FROM assignments a JOIN attempts t2 ON t2.assignment_id = a.id AND t2.student_id = ? AND t2.status != 'in_progress' WHERE a.class_id = c.id AND (a.target_json IS NULL OR EXISTS (SELECT 1 FROM json_each(a.target_json) j WHERE j.value = ?))) done_count,
-                  (SELECT COUNT(*) FROM assignments a LEFT JOIN attempts t2 ON t2.assignment_id = a.id AND t2.student_id = ? WHERE a.class_id = c.id AND a.open_at <= ? AND a.close_at >= ? AND (a.target_json IS NULL OR EXISTS (SELECT 1 FROM json_each(a.target_json) j WHERE j.value = ?)) AND (t2.id IS NULL OR t2.status = 'in_progress')) pending_count,
+                  (SELECT COUNT(*) FROM assignments a WHERE a.class_id = c.id AND a.lifecycle = 'published' AND (a.target_json IS NULL OR EXISTS (SELECT 1 FROM json_each(a.target_json) j WHERE j.value = ?))) assignment_count,
+                  (SELECT COUNT(*) FROM assignments a JOIN assignment_latest_attempts t2 ON t2.assignment_id = a.id AND t2.student_id = ? AND t2.status != 'in_progress' WHERE a.class_id = c.id AND a.lifecycle = 'published' AND (a.target_json IS NULL OR EXISTS (SELECT 1 FROM json_each(a.target_json) j WHERE j.value = ?))) done_count,
+                  (SELECT COUNT(*) FROM assignments a LEFT JOIN assignment_latest_attempts t2 ON t2.assignment_id = a.id AND t2.student_id = ? WHERE a.class_id = c.id AND a.lifecycle = 'published' AND a.open_at <= ? AND a.close_at >= ? AND (a.target_json IS NULL OR EXISTS (SELECT 1 FROM json_each(a.target_json) j WHERE j.value = ?)) AND (t2.id IS NULL OR t2.status = 'in_progress')) pending_count,
                   (SELECT COUNT(*) FROM class_materials mat WHERE mat.class_id = c.id) material_count,
                   (SELECT COUNT(*) FROM student_material_views smv JOIN class_materials mat ON mat.id = smv.material_id WHERE mat.class_id = c.id AND smv.student_id = ?) viewed_count,
-                  (SELECT MIN(a.close_at) FROM assignments a LEFT JOIN attempts t2 ON t2.assignment_id = a.id AND t2.student_id = ? WHERE a.class_id = c.id AND a.close_at >= ? AND (a.target_json IS NULL OR EXISTS (SELECT 1 FROM json_each(a.target_json) j WHERE j.value = ?)) AND (t2.id IS NULL OR t2.status = 'in_progress')) next_deadline,
-                  (SELECT COUNT(*) FROM assignments a WHERE a.class_id = c.id AND a.open_at <= ? AND a.close_at >= ?) active_assignments,
-                  (SELECT COUNT(*) FROM assignments a WHERE a.class_id = c.id AND a.open_at > ?) upcoming_assignments
+                  (SELECT MIN(a.close_at) FROM assignments a LEFT JOIN assignment_latest_attempts t2 ON t2.assignment_id = a.id AND t2.student_id = ? WHERE a.class_id = c.id AND a.lifecycle = 'published' AND a.close_at >= ? AND (a.target_json IS NULL OR EXISTS (SELECT 1 FROM json_each(a.target_json) j WHERE j.value = ?)) AND (t2.id IS NULL OR t2.status = 'in_progress')) next_deadline,
+                  (SELECT COUNT(*) FROM assignments a WHERE a.class_id = c.id AND a.lifecycle = 'published' AND a.open_at <= ? AND a.close_at >= ?) active_assignments,
+                  (SELECT COUNT(*) FROM assignments a WHERE a.class_id = c.id AND a.lifecycle = 'published' AND a.open_at > ?) upcoming_assignments
            FROM classes c
            LEFT JOIN users u ON u.id = c.teacher_id
            WHERE c.id IN (${enrolledIds.map(() => '?').join(',')})
@@ -214,13 +215,13 @@ export function registerStudentRoutes(ctx) {
     }
 
     const asg = db.all(
-      `SELECT a.id, a.title, a.mode, a.open_at, a.close_at, a.duration_min, a.show_result, a.module_id, a.exam_id, a.written_work,
+      `SELECT a.id, a.title, a.mode, a.open_at, a.close_at, a.duration_min, a.show_result, a.module_id, a.exam_id, a.written_work, a.max_attempts, t.attempt_no,
               (SELECT json_array_length(e.items_json) FROM exams e WHERE e.id = a.exam_id) question_count,
               t.id attempt_id, t.status, t.score10, t.deadline_at, t.started_at, t.submitted_at,
               t.teacher_feedback, t.teacher_stamp, t.feedback_at
        FROM assignments a
-       LEFT JOIN attempts t ON t.assignment_id = a.id AND t.student_id = ?
-       WHERE a.class_id = ? AND (a.target_json IS NULL OR EXISTS (SELECT 1 FROM json_each(a.target_json) j WHERE j.value = ?))
+       LEFT JOIN assignment_latest_attempts t ON t.assignment_id = a.id AND t.student_id = ?
+       WHERE a.class_id = ? AND a.lifecycle = 'published' AND (a.target_json IS NULL OR EXISTS (SELECT 1 FROM json_each(a.target_json) j WHERE j.value = ?))
        ORDER BY a.open_at DESC`,
       user.id,
       classId,
@@ -236,6 +237,7 @@ export function registerStudentRoutes(ctx) {
         scoreVisible,
         answersVisible,
         score10: scoreVisible ? a.score10 : null,
+        canRetry: done && a.attempt_no < a.max_attempts && t >= a.open_at && t <= a.close_at,
         state: done ? 'done' : a.status === 'in_progress' ? 'doing' : t < a.open_at ? 'upcoming' : t > a.close_at ? 'missed' : 'open',
       };
     });
@@ -349,8 +351,8 @@ export function registerStudentRoutes(ctx) {
        FROM assignments a
        JOIN classes c ON c.id = a.class_id
        LEFT JOIN users u ON u.id = a.created_by
-       LEFT JOIN attempts t ON t.assignment_id = a.id AND t.student_id = ?
-       WHERE a.class_id IN (${enrolledIds.map(() => '?').join(',')})
+       LEFT JOIN assignment_latest_attempts t ON t.assignment_id = a.id AND t.student_id = ?
+       WHERE a.lifecycle = 'published' AND a.class_id IN (${enrolledIds.map(() => '?').join(',')})
          AND (a.target_json IS NULL OR EXISTS (SELECT 1 FROM json_each(a.target_json) j WHERE j.value = ?))
        ORDER BY a.open_at DESC LIMIT 15`,
       user.id,
@@ -466,7 +468,7 @@ export function registerStudentRoutes(ctx) {
       const tNow = now();
       const openRows = db.all(
         `SELECT id, exam_id, target_json FROM assignments
-         WHERE school_id = ? AND class_id IN (${classes.map(() => '?').join(',')}) AND open_at <= ? AND close_at >= ?
+         WHERE lifecycle = 'published' AND school_id = ? AND class_id IN (${classes.map(() => '?').join(',')}) AND open_at <= ? AND close_at >= ?
          ORDER BY open_at DESC`,
         user.school_id, ...classes, tNow, tNow,
       );
@@ -562,7 +564,7 @@ export function registerStudentRoutes(ctx) {
   // ---- làm bài ----
   function ownWrittenAssignment(user, id) {
     const a = db.get('SELECT * FROM assignments WHERE id=? AND school_id=? AND written_work=1 AND mode=?', id, user.school_id, 'homework');
-    if (!a || !studentClassIds(user.id).includes(a.class_id) || (Array.isArray(a.target) && !a.target.includes(user.id))) fail(404, 'Không tìm thấy bài tự luận.');
+    if (!a || a.lifecycle !== 'published' || !studentClassIds(user.id).includes(a.class_id) || (Array.isArray(a.target) && !a.target.includes(user.id))) fail(404, 'Không tìm thấy bài tự luận.');
     return a;
   }
   route('GET', '/api/student/written-work/:id', ['student'], ({ user, params }) => {
@@ -600,32 +602,48 @@ export function registerStudentRoutes(ctx) {
       if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(token)) fail(404, 'Không tìm thấy bài được giao.');
       const hash = createHash('sha256').update(token).digest('hex');
       const active = db.get(`SELECT a.id FROM assignment_links l JOIN assignments a ON a.id = l.assignment_id JOIN classes c ON c.id = a.class_id
-        WHERE l.token_hash = ? AND a.school_id = ? AND c.school_id = a.school_id AND c.archived_at IS NULL AND l.expires_at >= ? AND a.close_at >= ?`,
+        WHERE l.token_hash = ? AND a.school_id = ? AND c.school_id = a.school_id AND c.archived_at IS NULL AND l.expires_at >= ? AND a.close_at >= ? AND a.lifecycle = 'published'`,
         hash, user.school_id, now(), now());
       if (!active) fail(404, 'Liên kết đã hết hạn hoặc không tìm thấy bài được giao.');
       assignmentId = active.id;
     }
     if (!assignmentId) fail(400, 'Thiếu mã bài được giao.');
     const a = db.get('SELECT * FROM assignments WHERE id = ? AND school_id = ?', assignmentId, user.school_id);
-    if (!a || !studentClassIds(user.id).includes(a.class_id) || (Array.isArray(a.target) && !a.target.includes(user.id))) fail(404, 'Không tìm thấy bài được giao.');
-    const existing = db.get('SELECT * FROM attempts WHERE assignment_id = ? AND student_id = ?', a.id, user.id);
-    if (existing) return attemptView(finalizeIfExpired(existing));
+    if (!a || a.lifecycle !== 'published' || !studentClassIds(user.id).includes(a.class_id) || (Array.isArray(a.target) && !a.target.includes(user.id))) fail(404, 'Không tìm thấy bài được giao.');
+    const existing = db.get('SELECT * FROM assignment_latest_attempts WHERE assignment_id = ? AND student_id = ?', a.id, user.id);
+    const retryId = body.retryAfterAttemptId === undefined ? null : posInt(body.retryAfterAttemptId);
+    if (body.retryAfterAttemptId !== undefined && !retryId) fail(400, 'Mã lượt làm trước không hợp lệ.');
+    if (existing && !retryId) return attemptView(finalizeIfExpired(existing));
+    if (retryId) {
+      const prior = db.get('SELECT id, attempt_no FROM attempts WHERE id = ? AND assignment_id = ? AND student_id = ?', retryId, a.id, user.id);
+      if (!prior || !existing) fail(404, 'Không tìm thấy lượt làm trước.');
+      if (prior.id !== existing.id) {
+        const replay = db.get('SELECT * FROM attempts WHERE assignment_id = ? AND student_id = ? AND attempt_no = ?', a.id, user.id, prior.attempt_no + 1);
+        if (replay) return attemptView(finalizeIfExpired(replay));
+        fail(409, 'Lượt làm này đã thay đổi.');
+      }
+      if (finalizeIfExpired(existing).status === 'in_progress') fail(409, 'Bạn đang có một lượt làm chưa nộp.');
+      if (existing.attempt_no >= a.max_attempts) fail(409, 'Bạn đã dùng hết số lượt làm bài.');
+    }
     const t = now();
     if (t < a.open_at) fail(400, 'Bài chưa mở. Quay lại đúng giờ mở bài.');
     if (t > a.close_at) fail(400, 'Bài đã đóng. Hỏi giáo viên nếu cần làm bù.');
+    const attemptNumber = (existing?.attempt_no ?? 0) + 1;
     const exam = db.get('SELECT * FROM exams WHERE id = ?', a.exam_id);
     const codes = exam.variants.map((v) => v.code);
     const perStudent = a.variant_mode === 'per_student';
     let code = perStudent ? null : a.variant_map?.[user.id];
     if (!perStudent && !codes.includes(code)) code = codes[hashSeed(`${a.id}-${user.id}`) % codes.length];
-    const layout = perStudent ? makeVariant(exam.items, `${a.id}-${user.id}-${exam.id}`) : variantLayout(exam.id, exam.items, exam.variants.find((v) => v.code === code));
+    const layout = perStudent ? makeVariant(exam.items, `${a.id}-${user.id}-${exam.id}${attemptNumber > 1 ? '-' + attemptNumber : ''}`) : variantLayout(exam.id, exam.items, exam.variants.find((v) => v.code === code));
     const deadline = a.mode === 'exam' ? Math.min(t + a.duration_min * 60000, a.close_at) : a.close_at;
-    const r = db.run(
-      'INSERT INTO attempts (school_id, assignment_id, student_id, kind, title, layout_json, started_at, deadline_at, client_id, variant_code) VALUES (?,?,?,?,?,?,?,?,?,?)',
-      user.school_id, a.id, user.id, 'assignment', a.title, JSON.stringify(layout), t, deadline, String(body.clientId ?? '').slice(0, 40) || null, code,
-    );
-    audit(user, 'attempt_start', `bài giao #${a.id}`, ip);
-    return attemptView(getAttempt(Number(r.lastInsertRowid)));
+    return db.tx(() => {
+      const r = db.run(
+        'INSERT INTO attempts (school_id, assignment_id, student_id, kind, title, layout_json, started_at, deadline_at, client_id, variant_code, attempt_no) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+        user.school_id, a.id, user.id, 'assignment', a.title, JSON.stringify(layout), t, deadline, String(body.clientId ?? '').slice(0, 40) || null, code, attemptNumber,
+      );
+      audit(user, 'attempt_start', `bài giao #${a.id}, lượt ${attemptNumber}`, ip);
+      return attemptView(getAttempt(Number(r.lastInsertRowid)));
+    });
   });
 
   route('GET', '/api/attempts/:id', ['student'], ({ user, params }) => attemptView(finalizeIfExpired(ownAttempt(user, params.id))));
@@ -851,7 +869,7 @@ export function registerStudentRoutes(ctx) {
     const vis = visibilityFor(att);
     const asg = att.assignment_id
       ? db.get(
-          `SELECT a.id, a.exam_id, a.close_at, a.duration_min, c.name class_name
+          `SELECT a.id, a.exam_id, a.lifecycle, a.open_at, a.close_at, a.duration_min, a.max_attempts, c.name class_name
            FROM assignments a LEFT JOIN classes c ON c.id = a.class_id
            WHERE a.id = ?`,
           att.assignment_id,
@@ -898,6 +916,11 @@ export function registerStudentRoutes(ctx) {
       }
     }
 
+    const retryAssignment = asg?.lifecycle === 'published' && asg.max_attempts > att.attempt_no &&
+      now() >= asg.open_at && now() <= asg.close_at &&
+      db.get('SELECT id FROM assignment_latest_attempts WHERE assignment_id = ? AND student_id = ?', asg.id, user.id)?.id === att.id
+      ? { id: asg.id, nextAttempt: att.attempt_no + 1, maxAttempts: asg.max_attempts }
+      : null;
     const category = classifyAttempt(att);
     const pdfAccess = evaluateAttemptPdfAccess(att, user, vis, { loadQuestions: false });
     const canRetake = !hasLockedPracticeQuestions(user, att.layout) && (att.kind === 'practice' || (att.kind === 'assignment' && vis.answersVisible));
@@ -933,6 +956,7 @@ export function registerStudentRoutes(ctx) {
       variantCode: att.variant_code ?? null,
       attemptNumber,
       totalAttempts,
+      retryAssignment,
       canDownloadPdf: pdfAccess.allowed,
       canRetake,
       canAppeal,

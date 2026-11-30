@@ -31,9 +31,9 @@ try {
   const q = app.db.get("SELECT id FROM questions WHERE type = 'mcq' AND status = 'approved' AND scope IS NOT 'private'");
   const exam = await post(teacher, '/api/exams', { title: 'Kiểm tra đồng bộ', items: [{ qid: q.id }], durationMin: 5, variants: 1 });
 
-  async function assign() {
+  async function assign(settings = {}) {
     const { ids } = await post(teacher, '/api/assignments', {
-      examId: exam.id, classId: classroom, mode: 'exam', openAt: clock - 1, closeAt: clock + 300000,
+      examId: exam.id, classId: classroom, mode: 'exam', openAt: clock - 1, closeAt: clock + 300000, ...settings,
     });
     return ids[0];
   }
@@ -107,6 +107,21 @@ try {
   const linkedAttempt = app.db.get('SELECT id FROM attempts WHERE assignment_id = ?', linkedId);
   assert.ok(signedOut.url().endsWith('/#/thi/' + linkedAttempt.id));
   console.log('Student logged-out assignment link resumes after login: PASS');
+
+  const multiId = await assign({ maxAttempts: 2, lifecycle: 'draft', title: 'Đề thử hai lượt' });
+  await post(teacher, '/api/assignments/' + multiId + '/lifecycle', { action: 'publish' });
+  const initial = await post(student, '/api/attempts/start', { assignmentId: multiId });
+  await post(student, '/api/attempts/' + initial.id + '/submit', { responses: {}, version: 1 });
+  await page.goto(base + '/#/lop/' + classroom + '/bai-giao');
+  await page.getByRole('button', { name: 'Làm lượt 2/2', exact: true }).click();
+  await option.waitFor();
+  const retry = app.db.get('SELECT id FROM attempts WHERE assignment_id = ? AND attempt_no = 2', multiId);
+  assert.ok(page.url().endsWith('/#/thi/' + retry.id));
+  await app.importJobs.close();
+  app.db.close();
+  app = createApp(config);
+  assert.equal(app.db.get('SELECT COUNT(*) n FROM attempts WHERE assignment_id = ?', multiId).n, 2);
+  console.log('Published assignment supports explicit second attempt and database reopen: PASS');
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));

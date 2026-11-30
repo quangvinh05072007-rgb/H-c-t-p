@@ -382,6 +382,7 @@ export function createApp(config = {}) {
       submittedAt: att.submitted_at,
       serverNow: now(),
       version: att.version,
+      attemptNumber: att.attempt_no ?? 1,
       responses: att.responses,
       lateVersion: att.late && !att.late.accepted ? att.late.version : null,
       times: att.times,
@@ -460,7 +461,7 @@ export function createApp(config = {}) {
     const classes = studentClassIds(studentId);
     if (classes.length) {
       const pending = db.all(`SELECT a.* FROM assignments a
-        WHERE a.class_id IN (${classes.map(() => '?').join(',')}) AND a.open_at <= ? AND a.close_at >= ?
+        WHERE a.lifecycle = 'published' AND a.class_id IN (${classes.map(() => '?').join(',')}) AND a.open_at <= ? AND a.close_at >= ?
         AND NOT EXISTS (SELECT 1 FROM attempts t WHERE t.assignment_id = a.id AND t.student_id = ?)`,
         ...classes, tNow, tNow, studentId);
       for (const assignment of pending) {

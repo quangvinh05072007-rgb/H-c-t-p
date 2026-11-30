@@ -25,3 +25,11 @@ QR tạo trong trình duyệt theo yêu cầu với `qrcode-generator@2.0.4` (MI
 ## Chính sách tự đăng ký giáo viên
 
 `SMARTEXAM_TEACHER_REGISTRATION=open` giữ luồng hiện tại. Với môi trường nội bộ, cấu hình `invite` và cấp `SMARTEXAM_TEACHER_INVITE_CODE` bằng một giá trị ngẫu nhiên từ 12 đến 256 ký tự qua secret của máy chủ. Khi thiếu secret hợp lệ, tự đăng ký giáo viên bị chặn với 503; đăng ký học sinh và đăng nhập hiện có vẫn hoạt động. Giá trị không hợp lệ của chế độ bị báo khi khởi động. API meta chỉ công bố một cờ để hiện trường nhập mã. Mã được đối chiếu hằng thời gian trên digest cố định, không được ghi vào nhật ký hoặc gửi qua URL. Mã dùng chung là chính sách ghi danh, không phải một tài khoản riêng hoặc cấp quyền quản trị.
+
+## Vòng đời và nhiều lượt làm
+
+`POST /api/assignments` nhận thêm `lifecycle` (mặc định `published`) và `maxAttempts` (mặc định 1, từ 1 đến 10). Bài có nộp tự luận dùng một lượt vì tệp tự luận hiện được lưu theo bài giao và học sinh. `POST /api/assignments/:id/lifecycle` cho phép `publish` từ bản nháp hoặc `cancel` trước khi có lượt làm hay bài tự luận. Nháp và bài đã hủy không xuất hiện cho học sinh, không vào được qua ID/link và không tham gia số liệu tổng quan. Giờ mở và đóng vẫn theo máy chủ. Phát hành và hủy gửi lại an toàn. Hủy thu hồi link hiện có và giữ bản ghi bài giao.
+
+`POST /api/attempts/start` vẫn mở hoặc quay lại lượt mới nhất. Để bắt đầu lượt kế tiếp, gửi `retryAfterAttemptId` của lượt đã nộp. Gửi lại cùng yêu cầu trả đúng lượt đã tạo; không tiêu tốn thêm lượt. Một học sinh chỉ có một lượt đang làm cho mỗi bài giao. Với xáo trộn riêng từng học sinh, lượt sau dùng seed riêng; mã đã chỉ định giữ nguyên.
+
+Bài nhiều lượt dùng `after_close`, bao gồm điểm và đáp án. Không công bố sớm hoặc gia hạn lại sau khi đã đóng, vì đáp án có thể đã được mở. Bảng lớp, báo cáo và CSV/XLSX dùng lượt mới nhất theo thứ tự bắt đầu, kể cả khi lượt đó còn đang làm. Các lượt cũ vẫn giữ trong lịch sử và dùng để đối chiếu, phúc khảo, chấm lại. Chính sách điểm cao nhất hoặc trung bình và quản lý kỳ thi chung nhiều lớp chưa triển khai.
