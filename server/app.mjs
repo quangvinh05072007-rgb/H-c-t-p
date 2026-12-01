@@ -1124,8 +1124,11 @@ export function createApp(config = {}) {
       if (result?.__file) {
         const f = result.__file;
         const isHtml = (f.type ?? '').includes('html');
-        const safeName = sanitizeFilename(f.name);
-        res.writeHead(200, f.inline ? { ...headers, 'content-type': f.type, 'content-disposition': 'inline', 'cache-control': 'private, no-store', ...(isHtml ? {} : { 'content-security-policy': "default-src 'none'; sandbox" }) } : { ...headers, 'content-type': f.type, 'content-disposition': `attachment; filename="${safeName}"`, 'cache-control': 'no-store' });
+        const safeName = sanitizeFilename(f.name).toWellFormed();
+        const asciiName = safeName.replace(/[^ -~]/g, '_');
+        const encodedName = encodeURIComponent(safeName).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+        const attachment = `attachment; filename="${asciiName}"; filename*=UTF-8''${encodedName}`;
+        res.writeHead(200, f.inline ? { ...headers, 'content-type': f.type, 'content-disposition': 'inline', 'cache-control': 'private, no-store', ...(isHtml ? {} : { 'content-security-policy': "default-src 'none'; sandbox" }) } : { ...headers, 'content-type': f.type, 'content-disposition': attachment, 'cache-control': 'no-store' });
         res.end(f.data);
         return;
       }

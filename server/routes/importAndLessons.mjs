@@ -12,6 +12,7 @@ import { buildAiPrompt } from '../../shared/aiPrompt.mjs';
 import { repairPackageText } from '../../shared/packageRepair.mjs';
 import { PDFDocument } from 'pdf-lib';
 import { TOPICS, TOPIC_BY_CODE } from '../../shared/topics.mjs';
+import { normalizeViText } from '../../shared/history.mjs';
 import { cleanCategory } from '../../shared/examCategory.mjs';
 import { CSV_TEMPLATE } from '../../shared/sheet.mjs';
 import { parsePackage, bindImages, samplePackage } from '../../shared/package.mjs';
@@ -94,6 +95,68 @@ export function registerImportAndLessonRoutes(ctx) {
     const ids = new Set([...fields.matchAll(/\[\[img:(\d+)\]\]/g)].map((match) => Number(match[1])));
     for (const id of ids) if (!canReadImage(user, id)) fail(403, 'Hình ảnh không thuộc tài nguyên được phép sử dụng.');
   };
+
+  // The workspace lists owned uploads. Content-based access still applies on the file endpoints.
+  const assetCatalog = `
+    SELECT 'document' kind, id, name, mime, size, sha, uploaded_by ownerId, created_at createdAt
+      FROM documents WHERE school_id = ? AND (? = 1 OR uploaded_by = ?)
+    UNION ALL
+    SELECT 'image', i.id, 'Ảnh #' || i.id, i.mime, length(i.data), i.sha, i.created_by, i.created_at
+      FROM images i WHERE i.school_id = ? AND (? = 1 OR i.created_by = ?
+        OR EXISTS (SELECT 1 FROM image_owners o WHERE o.image_id = i.id AND o.user_id = ?))
+  `;
+  function catalogParams(user) {
+    const scope = [user.school_id, Number(user.role === 'admin'), user.id];
+    return [...scope, ...scope, user.id];
+  }
+
+  function catalogAsset(user, params) {
+    if (!['document', 'image'].includes(params.kind) || !/^\d+$/.test(params.id)) fail(404, 'Không tìm thấy tài sản.');
+    const item = db.get(`SELECT * FROM (${assetCatalog}) WHERE kind = ? AND id = ?`,
+      ...catalogParams(user), params.kind, Number(params.id));
+    if (!item) fail(404, 'Không tìm thấy tài sản.');
+    return item;
+  }
+
+  route('GET', '/api/assets', STAFF, ({ user, query }) => {
+    const kind = ['image', 'document'].includes(query.kind) ? query.kind : '';
+    const archived = Number(query.state === 'archived');
+    const search = normalizeViText(String(query.q ?? '').slice(0, 100));
+    const offset = Math.min(1000000, Math.max(0, Math.trunc(Number(query.offset) || 0)));
+    const items = db.all(`SELECT a.* FROM (${assetCatalog}) a
+      LEFT JOIN asset_archive r ON r.user_id = ? AND r.kind = a.kind AND r.asset_id = a.id
+      WHERE (? = '' OR a.kind = ?) AND (r.asset_id IS NOT NULL) = ?
+        AND (instr(normalize_vi(a.name), ?) > 0 OR instr(a.sha, ?) > 0 OR instr(lower(a.mime), ?) > 0)
+      ORDER BY a.createdAt DESC, a.kind, a.id DESC LIMIT 26 OFFSET ?`,
+    ...catalogParams(user), user.id, kind, kind, archived, search, search, search, offset);
+    return { items: items.slice(0, 25), nextOffset: items.length > 25 ? offset + 25 : null };
+  });
+
+  route('GET', '/api/assets/:kind/:id', STAFF, ({ user, params }) => {
+    const item = catalogAsset(user, params);
+    const marker = `[[img:${item.id}]]`;
+    const admin = Number(user.role === 'admin');
+    const document = item.kind === 'document';
+    const exams = db.all(`SELECT e.id, e.title FROM exams e
+      WHERE e.school_id = ? AND e.trashed_at IS NULL AND (? = 1 OR e.created_by = ? OR e.visibility = 'school')
+      AND ${document ? 'e.document_id = ?' : `(instr(e.snapshot_json, ?) > 0 OR EXISTS (
+        SELECT 1 FROM exam_items i JOIN question_contents c ON c.id = i.content_id WHERE i.exam_id = e.id AND instr(c.body, ?) > 0))`}
+      ORDER BY e.id DESC LIMIT 51`, user.school_id, admin, user.id, ...(document ? [item.id] : [marker, marker]));
+    const questions = db.all(`SELECT q.id FROM questions q
+      WHERE q.school_id = ? AND (? = 1 OR q.created_by = ? OR (q.status = 'approved' AND (q.scope IS NULL OR q.scope != 'private')))
+      AND ${document ? 'q.document_id = ?' : '(instr(q.stem, ?) > 0 OR instr(q.options_json, ?) > 0 OR instr(q.explanation, ?) > 0)'}
+      ORDER BY q.id DESC LIMIT 51`, user.school_id, admin, user.id, ...(document ? [item.id] : [marker, marker, marker]));
+    return { item, references: { exams: exams.slice(0, 50), questions: questions.slice(0, 50),
+      truncated: exams.length > 50 || questions.length > 50 } };
+  });
+
+  route('PUT', '/api/assets/:kind/:id', STAFF, ({ user, params, body }) => {
+    const item = catalogAsset(user, params);
+    if (typeof body?.archived !== 'boolean') fail(400, 'Chọn lưu trữ hoặc khôi phục tài sản.');
+    db.run(body.archived ? 'INSERT OR IGNORE INTO asset_archive (user_id, kind, asset_id) VALUES (?,?,?)'
+      : 'DELETE FROM asset_archive WHERE user_id = ? AND kind = ? AND asset_id = ?', user.id, item.kind, item.id);
+    return { archived: body.archived };
+  });
 
   function imageResolver(schoolId) {
     return (id) => {

@@ -105,7 +105,11 @@ export async function download(path: string, fallbackName: string) {
   }
   const blob = await res.blob();
   const cd = res.headers.get('content-disposition') ?? '';
-  const name = cd.match(/filename="([^"]+)"/)?.[1] ?? fallbackName;
+  const encodedName = cd.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+  let name = cd.match(/filename="([^"]+)"/)?.[1] ?? fallbackName;
+  if (encodedName) {
+    try { name = decodeURIComponent(encodedName); } catch { /* Keep the ASCII filename. */ }
+  }
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

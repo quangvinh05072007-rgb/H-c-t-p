@@ -55,6 +55,7 @@ export const BankQuality = lazyNamed(() => import('./pages/teacher/BankInsights'
 export const VariantShuffler = lazyNamed(() => import('./pages/teacher/VariantShuffler'), 'VariantShuffler');
 export const Classes = lazyNamed(() => import('./pages/teacher/Classes'), 'Classes');
 export const ClassWorkspace = lazyNamed(() => import('./pages/teacher/ClassWorkspace'), 'ClassWorkspace');
+export const AssetLibrary = lazyNamed(() => import('./pages/teacher/AssetLibrary'), 'AssetLibrary');
 export const SharedExams = lazyNamed(() => import('./pages/teacher/SharedExams'), 'SharedExams');
 export const Report = lazyNamed(() => import('./pages/teacher/Report'), 'Report');
 export const StudentProfilePage = lazyNamed(() => import('./pages/teacher/ClassView'), 'StudentProfilePage');
@@ -132,6 +133,7 @@ export function buildRoutes(role: User['role'], logout: () => void): RouteEntry[
   if (role === 'admin') {
     return [
       ['/ky-thi', () => <SharedExams />],
+      ['/tai-san', () => <AssetLibrary />],
       ['/bai-giao/:id', ([id]) => <Report key={id} id={Number(id)} />],
       ['/', () => <Bank />],
       ['/ngan-hang', () => <Bank />],
@@ -159,6 +161,7 @@ export function buildRoutes(role: User['role'], logout: () => void): RouteEntry[
   return [
     ['/', () => <TeacherHome />],
     ['/ky-thi', () => <SharedExams />],
+    ['/tai-san', () => <AssetLibrary />],
     ['/dao-de', () => <VariantShuffler />],
     ['/tron-de', () => <VariantShuffler />],
     ['/thu-vien', () => <Exams />],

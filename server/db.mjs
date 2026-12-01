@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { vnDay } from '../shared/spaced.mjs';
+import { normalizeViText } from '../shared/history.mjs';
 import { classifyForm } from '../shared/classify.mjs';
 
 const SCHEMA = `
@@ -303,6 +304,11 @@ export function migrate(db) {
     CREATE TABLE IF NOT EXISTS documents (
       id INTEGER PRIMARY KEY, school_id INTEGER NOT NULL, sha TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL,
       data BLOB NOT NULL, uploaded_by INTEGER, created_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS asset_archive (
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL CHECK (kind IN ('document','image')), asset_id INTEGER NOT NULL,
+      PRIMARY KEY (user_id, kind, asset_id)
+    );
     CREATE INDEX IF NOT EXISTS doc_sha ON documents(school_id, sha);
     CREATE TRIGGER IF NOT EXISTS exam_cleanup AFTER DELETE ON exams BEGIN
       DELETE FROM exam_items WHERE exam_id = OLD.id; DELETE FROM exam_variants WHERE exam_id = OLD.id; END;`);
@@ -464,6 +470,7 @@ export function hydrate(row) {
 export function openDb(file) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
+  db.function('normalize_vi', { deterministic: true }, normalizeViText);
   db.exec(SCHEMA);
   migrate(db);
   // Dữ liệu cũ: đề còn chép nguyên nội dung câu → chuyển sang bảng chuẩn ngay khi mở CSDL

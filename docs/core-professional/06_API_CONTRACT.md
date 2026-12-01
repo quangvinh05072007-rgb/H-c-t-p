@@ -40,3 +40,9 @@ Bài nhiều lượt dùng `after_close`, bao gồm điểm và đáp án. Hệ 
 Truyền `sharedExam: true` cùng ít nhất hai lớp cho `POST /api/assignments`. Phản hồi gồm `ids` của từng bài giao và `sharedExamId`. Danh sách người nhận được chốt theo từng lớp lúc tạo. Nếu một học sinh xuất hiện ở nhiều lớp trong danh sách người nhận, API từ chối để mỗi em chỉ có một nơi dự thi. Bài giao hiện có giữ nguyên quy tắc đối tượng.
 
 `GET /api/shared-exams` và `GET /api/shared-exams/:id` chỉ hiển thị kỳ thi khi nhân sự quản lý được tất cả lớp liên quan. Phát hành, hủy và gia hạn có hiệu lực với tất cả các lớp trong cùng một giao dịch. Nếu bất kỳ lớp nào đã có lượt thi hoặc bài tự luận, kỳ thi không thể hủy. Khi hủy thành công, các link vào thi bị thu hồi. Điểm và đáp án được công bố theo chính sách sau giờ đóng chung. Báo cáo chấm vẫn ở cấp lớp.
+
+## Kho tài sản
+
+`GET /api/assets` liệt kê tệp nguồn và ảnh theo phạm vi của nhân sự. Giáo viên thấy tệp mình tải lên và ảnh mình đã tải lên, kể cả ảnh có nội dung trùng do hệ thống lưu một bản. Quản trị thấy các tài sản trong trường. Mỗi trang có tối đa 25 mục và có thể lọc loại, trạng thái hoặc tìm theo tên, MIME, SHA-256. Tìm tên hỗ trợ tiếng Việt không dấu.
+
+`GET /api/assets/:kind/:id` trả metadata cùng đề và câu hỏi tham chiếu mà tài khoản được thấy. `PUT` trên cùng đường dẫn nhận trường boolean `archived`. Thao tác lưu trữ là tùy chọn của tài khoản. Tệp gốc, ảnh, tham chiếu đề và quyền tải qua đường dẫn hiện hành được giữ nguyên. Học sinh tiếp tục đọc hình qua quyền của bài làm.

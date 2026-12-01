@@ -1,3 +1,4 @@
+import { tabTo } from './helpers/keyboard.mjs';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import path from 'node:path';
@@ -52,7 +53,8 @@ try {
     predicate: request => syncPath.test(request.url()),
   });
   await page.route(syncPath, route => route.abort('internetdisconnected'));
-  await option.click();
+  await tabTo(page, option);
+  await page.keyboard.press('Space');
   await firstFailure;
   assert.equal(await option.getAttribute('aria-pressed'), 'true');
   assert.equal(app.db.get('SELECT version FROM attempts WHERE id = ?', attempt.id).version, 0);
@@ -79,9 +81,12 @@ try {
   const failedSubmit = page.waitForEvent('requestfailed', {
     predicate: request => request.url().endsWith(submitPath),
   });
-  await option.click();
-  await page.getByRole('button', { name: 'Nộp bài', exact: true }).first().click();
-  await page.getByRole('button', { name: 'Xác nhận nộp bài', exact: true }).click();
+  await tabTo(page, option);
+  await page.keyboard.press('Space');
+  await tabTo(page, page.getByRole('button', { name: 'Nộp bài', exact: true }).first());
+  await page.keyboard.press('Enter');
+  await tabTo(page, page.getByRole('button', { name: 'Xác nhận nộp bài', exact: true }));
+  await page.keyboard.press('Enter');
   await failedSubmit;
   assert.equal(app.db.get('SELECT status FROM attempts WHERE id = ?', beforeDeadline.id).status, 'in_progress');
   await page.unroute('**' + submitPath);
@@ -99,11 +104,15 @@ try {
   await signedOut.goto(base + '/#/vao-bai/' + distributionToken);
   await signedOut.getByLabel('Tên đăng nhập').fill('hs.an.nm');
   await signedOut.locator('#lg-password').fill(SAMPLE_PASSWORD);
-  await signedOut.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+  await tabTo(signedOut, signedOut.getByRole('button', { name: 'Đăng nhập', exact: true }));
+  await signedOut.keyboard.press('Enter');
   await signedOut.getByRole('heading', { name: 'Vào bài được giao' }).waitFor();
   assert.equal(app.db.get('SELECT COUNT(*) n FROM attempts WHERE assignment_id = ?', linkedId).n, 0);
-  await signedOut.getByRole('button', { name: 'Vào làm bài' }).click();
-  await signedOut.getByRole('group', { name: 'Các phương án trả lời' }).waitFor();
+  await tabTo(signedOut, signedOut.getByRole('button', { name: 'Vào làm bài' }));
+  await signedOut.keyboard.press('Enter');
+  const answers = signedOut.getByRole('group', { name: 'Các phương án trả lời' });
+  await answers.waitFor();
+  assert.match(await answers.ariaSnapshot(), /Các phương án trả lời/);
   const linkedAttempt = app.db.get('SELECT id FROM attempts WHERE assignment_id = ?', linkedId);
   assert.ok(signedOut.url().endsWith('/#/thi/' + linkedAttempt.id));
   console.log('Student logged-out assignment link resumes after login: PASS');

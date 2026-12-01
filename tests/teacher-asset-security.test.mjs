@@ -205,3 +205,37 @@ test('Teacher file and answer import are private; detailed matrix is exact', asy
   assert.deepEqual(stored.blueprint.cells,[one]);
   assert.equal(stored.blueprint.strictFresh,true);
 });
+
+test('Asset catalog lists owned files, links references and archives only the current workspace', async () => {
+  const lan = await login('gv.lan'), minh = await login('gv.minh'), student = await login('hs.an.nm'), admin = await login('admin');
+  const original = fs.readFileSync(new URL('./fixtures/de-co-hinh-bang.docx', import.meta.url));
+  const imported = await lan('POST', '/api/exams/import-word?filename=' + encodeURIComponent('Đề kiểm định kho.docx'), undefined, original);
+  assert.equal(imported.status, 200);
+  const id = imported.data.documentId;
+  const questions = [{ type: 'mcq', stem: 'Câu liên kết tài liệu', options: ['1','2','3','4'], answer: 0, topic: 'T11.DAOHAM', level: 1 }];
+  const saved = await lan('POST', '/api/exams/import-word/save', {
+    documentId: id, questions, createExam: { title: 'Đề nguồn tài sản', durationMin: 15 }
+  });
+  assert.equal(saved.status, 200);
+  const listing = '/api/assets?kind=document&q=de%20kiem%20dinh';
+  const first = await lan('GET', listing);
+  assert.equal(first.status, 200);
+  assert.equal(first.data.items.length, 1);
+  assert.equal(first.data.items[0].id, id);
+  assert.equal(first.data.items[0].size, original.length);
+  assert.match(first.data.items[0].sha, /^[a-f0-9]{64}$/);
+  const detail = '/api/assets/document/' + id;
+  assert.ok((await lan('GET', detail)).data.references.exams.some(exam => exam.id === saved.data.exam.id));
+  assert.equal((await minh('GET', detail)).status, 404);
+  assert.equal((await student('GET', listing)).status, 403);
+  assert.equal((await lan('PUT', detail, { archived: true })).status, 200);
+  assert.equal((await lan('GET', listing)).data.items.length, 0);
+  assert.equal((await lan('GET', listing + '&state=archived')).data.items[0].id, id);
+  assert.equal((await admin('GET', listing)).data.items[0].id, id);
+  const download = await lan('GET', '/api/documents/' + id);
+  assert.equal(download.status, 200);
+  assert.deepEqual(download.data, original);
+  assert.ok(download.headers.get('content-disposition').includes("filename*=UTF-8''" + encodeURIComponent('Đề kiểm định kho.docx')));
+  assert.equal((await lan('PUT', detail, { archived: false })).status, 200);
+  assert.equal((await lan('GET', listing)).data.items[0].id, id);
+});

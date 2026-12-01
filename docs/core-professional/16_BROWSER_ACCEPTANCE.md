@@ -16,3 +16,10 @@ Kiểm tra riêng trên bản build production ở 360, 390, 768, 1024 và 1440 
 
 
 Luồng kỳ thi chung kiểm tra Admin mở danh sách, vào báo cáo một lớp, thấy cả hai lớp và phát hành bằng Enter khi nút có tiêu điểm. Kiểm tra phản hồi thành công cùng trạng thái phát hành của cả hai bài giao. Luồng tài sản từ nhập ảnh tới chọn vùng và xuất Word đã chạy, còn thiếu kiểm thử vòng đời kho tài sản. Cần nghiệm thu thêm thứ tự Tab, tên điều khiển và thông báo động với trình đọc màn hình.
+
+## Kiểm thử bàn phím và ngữ nghĩa trợ năng cho kho tài sản
+
+- Giáo viên dùng Tab, Enter và Space để mở kho từ kho đề, tìm tệp, mở tham chiếu, tải tệp, lưu trữ và khôi phục. Kiểm tra tên tệp tải xuống, tiêu điểm sau thao tác và vùng thông báo.
+- Quản trị mở kho tài sản bằng bàn phím, kiểm tra tên vùng tìm kiếm và bộ lọc, tạo và phát hành kỳ thi nhiều lớp bằng các điều khiển có thể tiếp cận bằng Tab.
+- Học sinh mở bài đã giao, chọn đáp án và xác nhận nộp bằng bàn phím. Bộ kiểm thử giữ ca mất mạng, tải lại và kiểm tra nộp thành công sau khi mạng khôi phục.
+- Playwright kiểm tra tên, vai trò, nhóm phương án và liên kết trong cây trợ năng Chromium.
