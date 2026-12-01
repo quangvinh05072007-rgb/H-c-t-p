@@ -19,22 +19,20 @@ function joinRow(items) {
   return out.normalize('NFKC').replace(/\s+/g, ' ').trim();
 }
 
-export async function pdfToText(buf) {
+export async function pdfToText(buf, { includeLayout = false, signal } = {}) {
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const doc = await pdfjs.getDocument({ data: new Uint8Array(buf), isEvalSupported: false, useSystemFonts: true, disableFontFace: true, verbosity: 0 }).promise;
   if (doc.numPages > 80) { await doc.destroy(); throw Object.assign(new Error('Mỗi file PDF tối đa 80 trang. Hãy chia nhỏ file.'), { status: 400 }); }
   const lines = [];
   const scannedPages = [];
+  const imagePages = [];
   const pageTexts = [];
+  const layouts = [];
   try {
     for (let p = 1; p <= doc.numPages; p++) {
+      signal?.throwIfAborted();
       const page = await doc.getPage(p);
       const content = await page.getTextContent();
-      if (content.items.filter((it) => 'str' in it).map((it) => it.str).join('').replace(/\s/g, '').length < 20) {
-        const ops = await page.getOperatorList();
-        const imageOps = [pdfjs.OPS.paintImageXObject, pdfjs.OPS.paintInlineImageXObject, pdfjs.OPS.paintImageMaskXObject, pdfjs.OPS.paintImageXObjectRepeat];
-        if (ops.fnArray.some((op) => imageOps.includes(op))) scannedPages.push(p);
-      }
       const rows = new Map();
       const pageLines = [];
       for (const it of content.items) {
@@ -43,13 +41,43 @@ export async function pdfToText(buf) {
         if (!rows.has(y)) rows.set(y, []);
         rows.get(y).push({ x: it.transform[4], w: it.width ?? 0, h: Math.abs(it.transform[3]) || 10, s: it.str });
       }
-      [...rows.entries()]
-        .sort((a, b) => b[0] - a[0])
-        .forEach(([, items]) => pageLines.push(joinRow(items.sort((a, b) => a.x - b.x))));
+      const layout = includeLayout ? page.getViewport({ scale: 1 }) : null;
+      const linesWithBounds = [];
+      for (const [y, items] of [...rows.entries()].sort((a, b) => b[0] - a[0])) {
+        const text = joinRow(items.sort((a, b) => a.x - b.x));
+        pageLines.push(text);
+        if (!layout) continue;
+        const runs = [];
+        for (const item of items.filter(item => item.s.trim())) {
+          const run = runs.at(-1);
+          const previous = run?.at(-1);
+          if (previous && item.x - previous.x - previous.w < layout.width * 0.045) run.push(item);
+          else runs.push([item]);
+        }
+        for (const run of runs) {
+          const [x0, baseline] = layout.convertToViewportPoint(run[0].x, y);
+          const [x1] = layout.convertToViewportPoint(run.at(-1).x + run.at(-1).w, y);
+          const y0 = Math.max(0, baseline - Math.max(...run.map(item => item.h)));
+          linesWithBounds.push({ text: joinRow(run), bbox: { x0, x1, y0, y1: baseline } });
+        }
+      }
+      const nativeLength = pageLines.join('').replace(/\s/g, '').length;
+      // Treat short selectable headers or watermarks as incidental when question anchors are raster.
+      const missingAnchors = includeLayout && nativeLength < 120 &&
+        !pageLines.some(line => /^\s*(?:câu|cau|bài|bai|question)\s*\d{1,3}\b/iu.test(line));
+      if (includeLayout || nativeLength < 20) {
+        const ops = await page.getOperatorList();
+        const imageOps = [pdfjs.OPS.paintImageXObject, pdfjs.OPS.paintInlineImageXObject, pdfjs.OPS.paintImageMaskXObject, pdfjs.OPS.paintImageXObjectRepeat];
+        if (ops.fnArray.some(op => imageOps.includes(op))) {
+          imagePages.push(p);
+          if (nativeLength < 20 || missingAnchors) scannedPages.push(p);
+        }
+      }
+      if (layout) layouts.push({ width: layout.width, height: layout.height, lines: linesWithBounds });
       lines.push(...pageLines);
       pageTexts.push(pageLines.join('\n'));
     }
-    return { text: lines.join('\n'), pages: doc.numPages, scannedPages, pageTexts };
+    return { text: lines.join('\n'), pages: doc.numPages, scannedPages, imagePages, pageTexts, layouts };
   } finally {
     await doc.destroy();
   }
@@ -134,8 +162,13 @@ async function parseImportFile(name, buf, options = {}) {
   } else if (ext === 'doc') {
     throw Object.assign(new Error('File .doc (Word 97–2003) chưa hỗ trợ. Mở bằng Word và lưu thành .docx rồi nhập lại.'), { status: 400 });
   } else if (ext === 'pdf') {
-    const { text, pages, scannedPages, pageTexts } = await pdfToText(buf);
+    const { text, pages, scannedPages, imagePages, layouts } = await pdfToText(buf, { includeLayout: options.pdfImages, signal: options.signal });
     info.pages = pages;
+    if (options.pdfImages) {
+      const { importPdfQuestionImages } = await import('./scan-import.mjs');
+      const result = await importPdfQuestionImages(buf, layouts, scannedPages, { ...options, imagePages });
+      return { ...result, questions: tagDrafts(result.questions, 'pdf-scan') };
+    }
     if (scannedPages.length || text.replace(/\s/g, '').length < 20) {
       if (options.scanOcr) {
         const { importScannedPdf } = await import('./scan-import.mjs');

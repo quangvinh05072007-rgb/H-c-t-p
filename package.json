@@ -10,13 +10,14 @@
     "build": "vite build",
     "init-admin": "node --env-file-if-exists=.env server/init-admin.mjs",
     "seed": "node --env-file-if-exists=.env server/seed.mjs",
-    "test": "node --test \"tests/*.test.mjs\" && tsx --test \"src/utils/*.test.ts\"",
+    "test": "node --test \"tests/*.test.mjs\" \"server/*.test.mjs\" && tsx --test \"src/utils/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
     "check": "npm run typecheck && npm test && npm run build",
     "reset": "node server/reset.mjs",
     "restore": "node server/restore.mjs",
-    "bench": "node tests/bench/bench.mjs"
+    "bench": "node tests/bench/bench.mjs",
+    "test:browser": "node tests/teacher-browser-smoke.mjs && node tests/student-offline-browser-smoke.mjs"
   },
   "engines": {
     "node": ">=22.13"
@@ -41,6 +42,7 @@
     "minisearch": "^7.2.0",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^4.10.38",
+    "qrcode-generator": "2.0.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "tesseract.js": "7.0.0"

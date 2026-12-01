@@ -389,6 +389,8 @@ export function ExamLibrary() {
       <header className="nx-header">
         <div className="nx-header-main">
           <h1>{isAdmin ? 'Đề thi có sẵn' : 'Kho đề & Ra bài'}</h1>
+          <a className="btn sm" href="#/tai-san">Kho tài sản</a>
+          <a className="btn sm" href="#/ky-thi">Kỳ thi chung</a>
           <p className="nx-header-sub tabular-nums">
             {isAdmin
               ? `${counts.all} đề trong hệ thống · ${counts.official} đề chính thức mở cho giáo viên & học sinh`

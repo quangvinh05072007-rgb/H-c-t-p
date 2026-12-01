@@ -1,4 +1,7 @@
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
+import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import JSZip from 'jszip';
@@ -13,6 +16,72 @@ import { createApp } from '../server/app.mjs';
 import { seedSample, SAMPLE_PASSWORD } from '../server/seed.mjs';
 
 const question = { type: 'mcq', stem: 'Đạo hàm của x bình phương là gì?', options: ['2x','x','2','1'], answer: 0, topic: 'T11.DAOHAM', level: 1 };
+
+test('PDF image mode sends cropped question images and source pages through the worker', async () => {
+  const bytes = readFileSync(new URL('./fixtures/de-xuat-tu-word.pdf', import.meta.url));
+  const result = await runImportFile('de.pdf', bytes, { pdfImages: true });
+  assert.equal(result.info.engine, 'Ảnh cắt từ PDF');
+  assert.deepEqual(result.questions.map(q => [q.type, q.sourcePage, q.answer]), [['mcq', 1, null], ['short', 1, '1']]);
+  for (const q of result.questions) {
+    assert.match(q.stem, /^\[\[img:\w+\]\]$/);
+    assert.equal(q.stem, q.sourceStem);
+    assert.ok(importProblems(q).includes('Cần đối chiếu ảnh gốc'));
+  }
+  assert.equal(result.images.length, 2);
+  assert.ok(result.images.every(image => image.data.subarray(0, 4).equals(Buffer.from([137, 80, 78, 71]))));
+});
+
+test('mixed PDF uses OCR on scan pages, reads columns in order and reuses the shared passage', async () => {
+  const pdf = await PDFDocument.create();
+  const first = pdf.addPage([600, 800]);
+  const text = (value, x, y) => first.drawText(value, { x, y, size: 12 });
+  text('Read the following passage carefully and answer questions 1 to 3.', 35, 755);
+  text('This shared reading passage stretches across the page above both columns.', 35, 725);
+  text('Question 1: First column.', 35, 680);
+  text('A. Alpha    B. Beta', 35, 652);
+  first.drawText('Answer: A', { x: 35, y: 638, size: 12, color: rgb(0, 0, 1) });
+  text('Question 2: Still in the left column.', 35, 610);
+  text('A. Red    B. Green', 35, 580);
+  text('Question 3: At the top of the right column.', 322, 680);
+  first.drawRectangle({ x: 345, y: 625, width: 90, height: 28, color: rgb(1, 0, 0) });
+  const raster = createCanvas(1200, 1600);
+  const ctx = raster.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, raster.width, raster.height);
+  ctx.fillStyle = '#000'; ctx.font = '40px sans-serif';
+  ['A. This is the continuation of question three.', 'B. Another answer choice.', 'Cau 4. Tinh 1 + 1.', 'A. 1    B. 2    C. 3    D. 4', 'HET']
+    .forEach((line, i) => ctx.fillText(line, 60, 140 + i * 140));
+  const second = pdf.addPage([600, 800]);
+  second.drawImage(await pdf.embedPng(raster.toBuffer('image/png')), { x: 0, y: 0, width: 600, height: 800 });
+  second.drawText('Selectable document header above the scanned questions', { x: 30, y: 785, size: 9 });
+
+  const result = await runImportFile('mixed.pdf', Buffer.from(await pdf.save()), { pdfImages: true });
+  assert.deepEqual(result.info.scannedPages, [2]);
+  assert.equal(result.info.sharedPassages, 1);
+  assert.deepEqual(result.questions.map(q => [q.num, q.sourcePage]), [[1, 1], [2, 1], [3, 1], [4, 2]]);
+  const [q1, q2, q3, q4] = result.questions;
+  assert.ok(q1.sharedStem && q1.sharedStem === q2.sharedStem && q2.sharedStem === q3.sharedStem);
+  assert.equal(q4.sharedStem, undefined);
+  assert.equal(q1.answer, 0);
+  assert.equal(q2.answer, null);
+  assert.equal(q1.ocrText, undefined);
+  assert.match(q3.ocrText, /continuation of question three/i);
+  assert.equal(q3.stem.slice(q3.sharedStem.length).match(/\[\[img:/g).length, 2);
+  const ownImage = async q => {
+    const key = q.stem.slice(q.sharedStem.length).match(/\[\[img:(\w+)\]\]/)[1];
+    return loadImage(result.images.find(image => image.key === key).data);
+  };
+  const left = await ownImage(q1);
+  const right = await ownImage(q3);
+  assert.ok(left.width < 1000 && right.width < 1000);
+  const leftPixels = createCanvas(left.width, left.height).getContext('2d');
+  leftPixels.drawImage(left, 0, 0);
+  const leftRgba = leftPixels.getImageData(0, 0, left.width, left.height).data;
+  assert.equal(leftRgba.some((v, i) => i % 4 === 2 && v > 240 && leftRgba[i - 1] < 10 && leftRgba[i - 2] < 10), false);
+  const pixels = createCanvas(right.width, right.height).getContext('2d');
+  pixels.drawImage(right, 0, 0);
+  const rgba = pixels.getImageData(0, 0, right.width, right.height).data;
+  assert.ok(rgba.some((v, i) => i % 4 === 0 && v > 240 && rgba[i + 1] < 10 && rgba[i + 2] < 10));
+});
 
 test('key files preserve decimal dots, decimal commas, fractions and compact TF', () => {
   const entries = parseAnswerFileText('PHẦN III\n1. -0.25\n2. 1/2\n3. 2,75\nPHẦN II\n1. TFTF');
@@ -30,6 +99,9 @@ test('key matching follows original numbers after reordering and refuses duplica
   assert.equal(matchImportKey(ambiguous, entries)[0].safe, false);
   assert.equal(applyAnswerEntries(ambiguous, entries).applied, 0);
   assert.equal(matchImportKey(questions, [...entries, ...entries]).every(e => !e.safe), true);
+  const unnumberedKey = [{ num: 1, kind: 'mcq', value: 1 }];
+  assert.equal(matchImportKey([{ ...question, num: 5 }], unnumberedKey)[0].safe, false);
+  assert.equal(matchImportKey([question], unnumberedKey)[0].safe, true);
 });
 
 test('unresolved formulas, figures, partial TF and unchecked scans cannot become ready', () => {
@@ -150,4 +222,65 @@ test('PDF scan OCR is local, preserves source crops and never invents answers', 
   assert.equal(result.info.kind,'pdf-scan');
   for(const q of result.questions){assert.equal(q.answer,null);assert.equal(q.sourceReviewed,false);assert.match(q.sourceStem,/\[\[img:/);assert.ok(q.ocrText);}
   assert.ok(result.images.every(im=>im.mime==='image/png'&&im.data.length>100));
+});
+
+test('Mixed content on one page recovers a raster question when the native anchors are incomplete', async () => {
+  const pdf = await PDFDocument.create();
+  const page = pdf.addPage([600, 800]);
+  page.drawText('PHAN I. Tra loi tu cau 1 den cau 2.', { x: 35, y: 748, size: 19 });
+  page.drawText('Cau 1. Tinh 1 + 1.', { x: 35, y: 675, size: 22 });
+  page.drawText('A. 1      B. 2      C. 3      D. 4', { x: 35, y: 625, size: 18 });
+  const canvas = createCanvas(1000, 370);
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = 'white'; ctx.fillRect(0, 0, 1000, 370);
+  ctx.fillStyle = 'black'; ctx.font = '44px sans-serif';
+  ctx.fillText('Cau 2. Tinh 3 - 1.', 35, 92);
+  ctx.fillText('A. 1      B. 2      C. 3      D. 4', 35, 195);
+  page.drawImage(await pdf.embedPng(canvas.toBuffer('image/png')), { x: 20, y: 370, width: 540, height: 200 });
+  const result = await runImportFile('same-page.pdf', Buffer.from(await pdf.save()), { pdfImages: true });
+  assert.deepEqual(result.questions.map(q => [q.num, q.sourcePage, q.answer]), [[1, 1, null], [2, 1, null]]);
+  assert.deepEqual(result.info.scannedPages, [1]);
+});
+
+
+test('PDF question crop renders symbols from a standard font not embedded in the file', async () => {
+  const pdf = await PDFDocument.create();
+  const page = pdf.addPage([600, 800]);
+  const symbol = await pdf.embedFont(StandardFonts.Symbol);
+  page.drawText('Cau 1. Doc ky hieu:', { x: 35, y: 740, size: 18 });
+  page.drawText('αβγ', { font: symbol, x: 270, y: 670, size: 32 });
+  page.drawText('A. 1      B. 2      C. 3      D. 4', { x: 35, y: 605, size: 18 });
+  const result = await runImportFile('standard-symbol.pdf', Buffer.from(await pdf.save()), { pdfImages: true });
+  assert.equal(result.questions.length, 1);
+  const crop = await loadImage(result.images[0].data);
+  const canvas = createCanvas(crop.width, crop.height);
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(crop, 0, 0);
+  const { data } = ctx.getImageData(Math.floor(crop.width * 0.45), 0, Math.floor(crop.width * 0.18), crop.height);
+  let ink = 0;
+  for (let pixel = 0; pixel < data.length; pixel += 4) {
+    if (data[pixel] < 128 && data[pixel + 3] > 128) ink++;
+  }
+  assert.ok(ink > 500, 'The formula region should contain visible math glyphs');
+});
+
+
+test('PDF question crop preserves a formula element just above the next question', async () => {
+  const pdf = await PDFDocument.create();
+  const page = pdf.addPage([600, 800]);
+  page.drawText('Cau 1. Tinh gia tri:', { x: 35, y: 740, size: 18 });
+  page.drawRectangle({ x: 445, y: 587, width: 15, height: 4, color: rgb(0, 0, 1) });
+  page.drawText('Cau 2. Tinh 1 + 1.', { x: 35, y: 565, size: 18 });
+  const result = await runImportFile('close-questions.pdf', Buffer.from(await pdf.save()), { pdfImages: true });
+  assert.equal(result.questions.length, 2);
+  const crop = await loadImage(result.images[0].data);
+  const canvas = createCanvas(crop.width, crop.height);
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(crop, 0, 0);
+  const { data } = ctx.getImageData(Math.floor(crop.width * 0.73), 0, Math.floor(crop.width * 0.05), crop.height);
+  let ink = 0;
+  for (let pixel = 0; pixel < data.length; pixel += 4) {
+    if (data[pixel] < 64 && data[pixel + 2] > 192 && data[pixel + 3] > 128) ink++;
+  }
+  assert.ok(ink > 250, 'The first crop should retain the formula element');
 });

@@ -87,6 +87,10 @@ export interface ClassAssignment {
   title: string;
   mode: 'exam' | 'homework';
   written_work?: number | boolean;
+  lifecycle?: 'draft' | 'published' | 'cancelled';
+  max_attempts?: number;
+  attempt_no?: number | null;
+  canRetry?: boolean;
   open_at: number;
   close_at: number;
   duration_min: number;

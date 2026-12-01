@@ -104,7 +104,7 @@ test('Bài tự luyện giữ câu hỏi lúc làm dù giáo viên sửa đáp �
   app.db.run('UPDATE questions SET stem = ? WHERE id = ?', before, qid);
 });
 
-test('Kho riêng của giáo viên, đề xuất vào kho chung, chủ web nhận hoặc trả lại', async () => {
+test('Kho riêng của giáo viên và quyền sử dụng', async () => {
   const lan = await login('gv.lan');
   const minh = await login('gv.minh');
   const admin = await login('admin');
@@ -122,28 +122,6 @@ test('Kho riêng của giáo viên, đề xuất vào kho chung, chủ web nhậ
   assert.equal((await lan('POST', '/api/exams', { title: 'Bài tập lớp cô Lan', items: [{ qid: q }] })).status, 200);
   assert.ok((await lan('GET', '/api/questions?scope=mine&status=all')).data.questions.some((x) => x.id === q));
 
-  // Đề xuất → chủ web thấy trong hàng chờ → nhận vào kho chung
-  assert.equal((await lan('POST', '/api/questions/propose', { ids: [q] })).data.proposed, 1);
-  assert.ok((await admin('GET', '/api/questions?scope=proposed&status=all')).data.questions.some((x) => x.id === q));
-  assert.equal((await lan('POST', '/api/questions/adopt', { ids: [q] })).status, 403);
-  assert.deepEqual((await admin('POST', '/api/questions/adopt', { ids: [q] })).data.adopted, [q]);
-  const row = app.db.get('SELECT scope, status, proposed_at FROM questions WHERE id = ?', q);
-  assert.deepEqual([row.scope, row.status, row.proposed_at], ['common', 'approved', null]);
-  // Vào kho chung: mọi giáo viên thấy, nhưng chỉ chủ web sửa
-  assert.ok((await minh('GET', '/api/questions?status=all')).data.questions.some((x) => x.id === q));
-  assert.equal((await lan('PUT', `/api/questions/${q}`, { level: 2 })).status, 403);
-  assert.equal((await admin('PUT', `/api/questions/${q}`, { level: 2 })).status, 200);
-
-  // Trả lại kèm ghi chú
-  const q2 = (await mk(lan, 'Câu riêng thứ hai của cô Lan')).data.id;
-  await lan('POST', '/api/questions/propose', { ids: [q2] });
-  assert.equal((await admin('POST', '/api/questions/return', { ids: [q2], note: 'Thiếu lời giải' })).data.returned, 1);
-  const r2 = app.db.get('SELECT scope, proposed_at, review_note FROM questions WHERE id = ?', q2);
-  assert.deepEqual([r2.scope, r2.proposed_at, r2.review_note], ['private', null, 'Thiếu lời giải']);
-
-  // Câu chủ web tạo vào thẳng kho chung
-  const q3 = (await mk(admin, 'Câu của chủ web')).data.id;
-  assert.equal(app.db.get('SELECT scope FROM questions WHERE id = ?', q3).scope, 'common');
 });
 
 test('Học sinh chỉ thấy đề chính thức; chỉ chủ web đặt đề chính thức', async () => {

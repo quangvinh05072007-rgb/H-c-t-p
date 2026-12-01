@@ -20,6 +20,10 @@ import { registerStudentAccountRoutes } from './routes/studentAccounts.mjs';
 import { registerStudentRoutes } from './routes/student.mjs';
 
 export const SAVE_GRACE_MS = 30 * 1000; // ân hạn mạng sau giờ nộp
+
+function assignmentReleaseAt(assignment) {
+  return assignment.close_at + (assignment.max_attempts > 1 || assignment.shared_exam_id ? SAVE_GRACE_MS : 0);
+}
 export const LATE_WINDOW_MS = 15 * 60 * 1000; // nhận bản đồng bộ muộn (mất mạng) để giáo viên quyết định
 const SESSION_MS = 12 * 3600 * 1000;
 const DAY_GOAL = 10;
@@ -242,11 +246,11 @@ export function createApp(config = {}) {
   function classStudents(classId) {
     return db.all(
       `SELECT DISTINCT u.id, u.username, u.display_name, u.xp, u.streak, u.last_active_day, u.target_score, u.class_id
-       FROM users u
+       FROM users u JOIN classes c ON c.id = ? AND c.school_id = u.school_id
        WHERE u.role = 'student' AND u.active = 1
-         AND (u.id IN (SELECT student_id FROM class_members WHERE class_id = ?) OR u.class_id = ?)
+         AND (EXISTS (SELECT 1 FROM class_members m WHERE m.student_id = u.id AND m.class_id = c.id)
+           OR (u.class_id = c.id AND NOT EXISTS (SELECT 1 FROM class_members m WHERE m.student_id = u.id)))
        ORDER BY u.display_name`,
-      classId,
       classId,
     );
   }
@@ -285,7 +289,7 @@ export function createApp(config = {}) {
 
   function teacherClassIds(user) {
     if (user.role === 'admin') return db.all('SELECT id FROM classes WHERE school_id = ?', user.school_id).map((c) => c.id);
-    return db.all('SELECT id FROM classes WHERE teacher_id = ?', user.id).map((c) => c.id);
+    return db.all('SELECT id FROM classes WHERE teacher_id = ? AND school_id = ?', user.id, user.school_id).map((c) => c.id);
   }
 
   function selectedClassIds(user, value) {
@@ -346,13 +350,14 @@ export function createApp(config = {}) {
     if (att.status === 'in_progress') {
       return { scoreVisible: false, answersVisible: false, policy: 'after_close', releaseAt: null };
     }
-    const asg = db.get('SELECT show_result, close_at FROM assignments WHERE id = ?', att.assignment_id);
+    const asg = db.get('SELECT show_result, close_at, max_attempts, shared_exam_id FROM assignments WHERE id = ?', att.assignment_id);
     if (!asg) return { scoreVisible: false, answersVisible: false, policy: 'after_close', releaseAt: null };
-    const closed = now() > asg.close_at;
+    const releaseAt = assignmentReleaseAt(asg);
+    const closed = now() > releaseAt;
     const policy = asg.show_result || 'score_only_until_close';
     const scoreVisible = policy === 'after_submit' || policy === 'score_only_until_close' || closed;
     const answersVisible = policy === 'after_submit' || closed;
-    return { scoreVisible, answersVisible, policy, releaseAt: asg.close_at };
+    return { scoreVisible, answersVisible, policy, releaseAt };
   }
 
   function resultVisible(att) {
@@ -382,7 +387,9 @@ export function createApp(config = {}) {
       submittedAt: att.submitted_at,
       serverNow: now(),
       version: att.version,
+      attemptNumber: att.attempt_no ?? 1,
       responses: att.responses,
+      lateVersion: att.late && !att.late.accepted ? att.late.version : null,
       times: att.times,
       checked: att.kind === 'practice'
         ? Object.fromEntries(Object.entries(att.checked ?? {}).filter(([qid]) => !locked.has(Number(qid))))
@@ -429,7 +436,7 @@ export function createApp(config = {}) {
   function lockedAnswerData(studentId) {
     const tNow = now();
     const rows = db.all(
-      `SELECT a.id, a.layout_json, a.status, s.show_result, s.close_at
+      `SELECT a.id, a.layout_json, a.status, s.show_result, s.close_at, s.max_attempts, s.shared_exam_id
        FROM attempts a
        JOIN assignments s ON s.id = a.assignment_id
        WHERE a.student_id = ? AND a.kind = 'assignment'`,
@@ -439,7 +446,7 @@ export function createApp(config = {}) {
     const questionIds = new Set();
     for (const r of rows) {
       const policy = r.show_result || 'score_only_until_close';
-      const closed = !r.close_at || tNow > r.close_at;
+      const closed = !r.close_at || tNow > assignmentReleaseAt(r);
       const answersVisible = r.status !== 'in_progress' && (policy === 'after_submit' || closed);
       if (!answersVisible) {
         attemptIds.add(r.id);
@@ -459,9 +466,9 @@ export function createApp(config = {}) {
     const classes = studentClassIds(studentId);
     if (classes.length) {
       const pending = db.all(`SELECT a.* FROM assignments a
-        WHERE a.class_id IN (${classes.map(() => '?').join(',')}) AND a.open_at <= ? AND a.close_at >= ?
+        WHERE a.lifecycle = 'published' AND a.class_id IN (${classes.map(() => '?').join(',')}) AND a.open_at <= ? AND a.close_at + CASE WHEN a.max_attempts > 1 OR a.shared_exam_id IS NOT NULL THEN ? ELSE 0 END >= ?
         AND NOT EXISTS (SELECT 1 FROM attempts t WHERE t.assignment_id = a.id AND t.student_id = ?)`,
-        ...classes, tNow, tNow, studentId);
+        ...classes, tNow, SAVE_GRACE_MS, tNow, studentId);
       for (const assignment of pending) {
         if (Array.isArray(assignment.target) && !assignment.target.includes(studentId)) continue;
         const exam = db.get('SELECT items_json FROM exams WHERE id = ?', assignment.exam_id);
@@ -498,11 +505,15 @@ export function createApp(config = {}) {
     db.run('UPDATE users SET xp = xp + ?, streak = ?, last_active_day = ? WHERE id = ?', xp, streak, day, studentId);
   }
 
-  function recordEvidence(att, q, response, seconds) {
-    const g = gradeQuestion(q, response);
-    const d = diagnoseItem(q, response, seconds);
-    const t = now();
-    db.run(
+  function recordEvidence(att, q, response, seconds, { at = now(), rescore = false, credited = false } = {}) {
+    const originalGrade = gradeQuestion(q, response);
+    const g = credited ? { ...originalGrade, points: originalGrade.max, correct: true } : originalGrade;
+    const d = credited ? null : diagnoseItem(q, response, seconds);
+    const previous = rescore && db.get('SELECT id FROM evidence WHERE attempt_id = ? AND qid = ?', att.id, q.id);
+    if (previous) {
+      db.run('UPDATE evidence SET score = ?, correct = ?, error_type = ? WHERE id = ?',
+        g.points / g.max, g.correct ? 1 : 0, d?.errors?.[0]?.type ?? (d?.kind === 'blank' ? 'blank' : null), previous.id);
+    } else db.run(
       'INSERT INTO evidence (school_id, student_id, qid, topic, form, level, score, correct, error_type, attempt_id, at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
       att.school_id,
       att.student_id,
@@ -514,27 +525,49 @@ export function createApp(config = {}) {
       g.correct ? 1 : 0,
       d?.errors?.[0]?.type ?? (d?.kind === 'blank' ? 'blank' : null),
       att.id,
-      t,
+      at,
     );
-    const cur = db.get('SELECT * FROM review_items WHERE student_id = ? AND qid = ?', att.student_id, q.id);
-    const prev = cur ? { box: cur.box, due_day: cur.due_day ?? vnDay(cur.due_at), last_day: cur.last_day, lapses: cur.lapses } : null;
-    const { state: next, action } = scheduleReview(prev, g.correct, t);
-    if (action === 'skip' || action === 'early' || action === 'none') {
-      // giữ nguyên lịch
-    } else if (next) {
+    if (!rescore) {
+      const cur = db.get('SELECT * FROM review_items WHERE student_id = ? AND qid = ?', att.student_id, q.id);
+      const prev = cur ? { box: cur.box, due_day: cur.due_day ?? vnDay(cur.due_at), last_day: cur.last_day, lapses: cur.lapses } : null;
+      const { state, action } = scheduleReview(prev, g.correct, at);
+      if (!['skip', 'early', 'none'].includes(action)) storeReview(att, q.id, state);
+    }
+    return { g, d };
+  }
+
+  function rebuildReview(att, qid) {
+    const history = db.all('SELECT correct, at FROM evidence WHERE student_id = ? AND qid = ? AND school_id = ? ORDER BY at, id', att.student_id, qid, att.school_id);
+    let state = null;
+    for (const event of history) state = scheduleReview(state, Boolean(event.correct), event.at).state;
+    storeReview(att, qid, state);
+  }
+
+  function storeReview(att, qid, next) {
+    if (next) {
       db.run(
         'INSERT INTO review_items (student_id, qid, school_id, box, due_at, due_day, last_day, lapses) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(student_id, qid) DO UPDATE SET box = excluded.box, due_at = excluded.due_at, due_day = excluded.due_day, last_day = excluded.last_day, lapses = excluded.lapses',
-        att.student_id,
-        q.id,
-        att.school_id,
-        next.box,
-        startOfDayMs(next.due_day),
-        next.due_day,
-        next.last_day,
-        next.lapses,
+        att.student_id, qid, att.school_id, next.box, startOfDayMs(next.due_day), next.due_day, next.last_day, next.lapses,
       );
-    } else if (cur) db.run('DELETE FROM review_items WHERE student_id = ? AND qid = ?', att.student_id, q.id);
-    return { g, d };
+    } else {
+      db.run('DELETE FROM review_items WHERE student_id = ? AND qid = ?', att.student_id, qid);
+    }
+  }
+
+  function saveFlaggedToNotebook(att, flagged) {
+    if (!Array.isArray(flagged) || !flagged.length) return;
+    const inAttempt = new Set((att.layout ?? []).map((it) => Number(it.qid)));
+    const qids = [...new Set(flagged.map(Number))].filter((q) => Number.isInteger(q) && inAttempt.has(q)).slice(0, 60);
+    const t = now();
+    db.run('UPDATE attempts SET flagged_json = ? WHERE id = ?', JSON.stringify(qids), att.id);
+    for (const qid of qids) {
+      db.run(
+        `INSERT INTO student_notes (student_id, qid, school_id, note, tag, updated_at)
+         VALUES (?, ?, ?, ?, 'important', ?)
+         ON CONFLICT(student_id, qid) DO NOTHING`,
+        att.student_id, qid, att.school_id, 'Đánh dấu xem lại khi làm bài', t,
+      );
+    }
   }
 
   /** Chốt bài: chấm, chẩn đoán, ghi bằng chứng. Gọi trong giao dịch. Bỏ qua câu đã "kiểm tra" khi luyện tập. */
@@ -542,20 +575,27 @@ export function createApp(config = {}) {
     const qmap = attemptQuestions(att);
     const qs = att.layout.map((it) => qmap[it.qid]);
     const orig = originalResponses(att, responses);
-    const grade = gradeAttempt(qs, orig);
+    const previousItems = opts.rescore ? att.result?.items ?? [] : [];
+    const creditedQuestions = new Set(previousItems.filter(item => item.appealCredit).map(item => item.qid));
+    const grade = gradeAttempt(qs, orig, creditedQuestions);
+    // Older records may have adjusted totals before score_override was stored.
+    const itemPoints = previousItems.reduce((sum, item) => sum + item.points, 0) / 1000;
+    const hasLegacyOverride = previousItems.length > 0 && att.points != null && Math.abs(itemPoints - att.points) > 0.000001;
+    const override = opts.rescore ? att.score_override ?? (hasLegacyOverride ? att.score10 : null) : null;
     const diag = diagnoseAttempt(qs, orig, times);
     const t = opts.rescore ? att.submitted_at ?? now() : status === 'auto_submitted' ? Math.min(att.deadline_at ?? now(), now()) : now();
     db.run(
-      `UPDATE attempts SET status = ?, submitted_at = ?, responses_json = ?, times_json = ?, score10 = ?, points = ?, max_points = ?, result_json = ?, diagnosis_json = ? WHERE id = ?`,
+      `UPDATE attempts SET status = ?, submitted_at = ?, responses_json = ?, times_json = ?, score10 = ?, points = ?, max_points = ?, result_json = ?, diagnosis_json = ?, score_override = ? WHERE id = ?`,
       status,
       t,
       JSON.stringify(responses ?? {}),
       JSON.stringify(times ?? {}),
-      grade.score10,
-      grade.points,
+      override ?? grade.score10,
+      override == null ? grade.points : Math.round(override * grade.max * 10) / 100,
       grade.max,
       JSON.stringify(grade),
       JSON.stringify(diag),
+      override,
       att.id,
     );
     let n = 0;
@@ -564,7 +604,8 @@ export function createApp(config = {}) {
       if (att.checked?.[q.id]) continue;
       const answered = gradeQuestion(q, orig[q.id]).answered;
       if (!answered && att.kind === 'practice') continue;
-      const { g } = recordEvidence(att, q, orig[q.id], times?.[q.id]);
+      const { g } = recordEvidence(att, q, orig[q.id], times?.[q.id], opts.rescore ? { at: t, rescore: true, credited: creditedQuestions.has(q.id) } : undefined);
+      if (opts.rescore) rebuildReview(att, q.id);
       n++;
       if (g.correct) nc++;
     }
@@ -850,6 +891,7 @@ export function createApp(config = {}) {
     SESSION_MS,
     DAY_GOAL,
     SAVE_GRACE_MS,
+    assignmentReleaseAt,
     LATE_WINDOW_MS,
     DUMMY_HASH,
     dayKey,
@@ -894,6 +936,7 @@ export function createApp(config = {}) {
     resultDetail,
     bumpActivity,
     recordEvidence,
+    saveFlaggedToNotebook,
     finalize,
     getAttempt,
     finalizeIfExpired,
@@ -1081,8 +1124,11 @@ export function createApp(config = {}) {
       if (result?.__file) {
         const f = result.__file;
         const isHtml = (f.type ?? '').includes('html');
-        const safeName = sanitizeFilename(f.name);
-        res.writeHead(200, f.inline ? { ...headers, 'content-type': f.type, 'content-disposition': 'inline', 'cache-control': 'private, no-store', ...(isHtml ? {} : { 'content-security-policy': "default-src 'none'; sandbox" }) } : { ...headers, 'content-type': f.type, 'content-disposition': `attachment; filename="${safeName}"`, 'cache-control': 'no-store' });
+        const safeName = sanitizeFilename(f.name).toWellFormed();
+        const asciiName = safeName.replace(/[^ -~]/g, '_');
+        const encodedName = encodeURIComponent(safeName).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+        const attachment = `attachment; filename="${asciiName}"; filename*=UTF-8''${encodedName}`;
+        res.writeHead(200, f.inline ? { ...headers, 'content-type': f.type, 'content-disposition': 'inline', 'cache-control': 'private, no-store', ...(isHtml ? {} : { 'content-security-policy': "default-src 'none'; sandbox" }) } : { ...headers, 'content-type': f.type, 'content-disposition': attachment, 'cache-control': 'no-store' });
         res.end(f.data);
         return;
       }

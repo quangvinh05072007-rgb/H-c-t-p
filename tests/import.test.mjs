@@ -1,7 +1,25 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseExamText } from '../shared/parse.mjs';
+import { shortMatches } from '../shared/grading.mjs';
 import { rowsToQuestions, parseCsv, CSV_TEMPLATE } from '../shared/sheet.mjs';
+
+test('Excel/CSV leave blank and multi-letter MCQ answers unresolved', () => {
+  const { questions } = rowsToQuestions(parseCsv('Loại,Nội dung,A,B,C,D,Đáp án\nTN,Câu 1,1,2,3,4,\nTN,Câu 2,1,2,3,4,AB\nTN,Câu 3,1,2,3,4,d'));
+  assert.deepEqual(questions.map(q => q.answer), [null, null, 3]);
+  assert.match(questions[0].warnings.join(' '), /Dòng 2: thiếu hoặc sai đáp án/);
+});
+
+test('Đề dán nhận nhãn Question và đáp án ngắn phân tách bằng dấu |', () => {
+  const { questions } = parseExamText('PHẦN III\nQuestion 1: Cho một giá trị phù hợp.\nĐáp án: 2 | 3\ncâu 2. Viết biểu thức.\nĐáp án: $|x|$ | $\\lvert x\\rvert$');
+  assert.equal(questions.length, 2);
+  assert.equal(questions[0].type, 'short');
+  assert.equal(shortMatches(questions[0].answer, '2'), true);
+  assert.equal(shortMatches(questions[0].answer, '3'), true);
+  assert.equal(shortMatches(questions[0].answer, '4'), false);
+  assert.equal(questions[1].answer, '$|x|$ ; $\\lvert x\\rvert$');
+  assert.equal(parseExamText('Câu 1. Biểu thức\nĐáp án: |x|').questions[0].answer, '|x|');
+});
 
 const EXAM = `SỞ GIÁO DỤC VÀ ĐÀO TẠO
 ĐỀ KIỂM TRA

@@ -36,6 +36,7 @@ export const StudentHome = lazyNamed(() => import('./pages/student/StudentHome')
 export const StudentClass = lazyNamed(() => import('./pages/student/StudentClass'), 'StudentClass');
 export const SelfStudy = lazyNamed(() => import('./pages/student/SelfStudy'), 'SelfStudy');
 export const PracticeHub = lazyNamed(() => import('./pages/student/Practice'), 'PracticeHub');
+export const AssignmentEntry = lazyNamed(() => import('./pages/student/AssignmentEntry'), 'AssignmentEntry');
 export const ExamRoom = lazyNamed(() => import('./pages/student/ExamRoom'), 'ExamRoom');
 export const ResultPage = lazyNamed(() => import('./pages/student/Result'), 'ResultPage');
 export const AnswerReviewRoom = lazyNamed(() => import('./pages/student/AnswerReviewRoom'), 'AnswerReviewRoom');
@@ -54,6 +55,8 @@ export const BankQuality = lazyNamed(() => import('./pages/teacher/BankInsights'
 export const VariantShuffler = lazyNamed(() => import('./pages/teacher/VariantShuffler'), 'VariantShuffler');
 export const Classes = lazyNamed(() => import('./pages/teacher/Classes'), 'Classes');
 export const ClassWorkspace = lazyNamed(() => import('./pages/teacher/ClassWorkspace'), 'ClassWorkspace');
+export const AssetLibrary = lazyNamed(() => import('./pages/teacher/AssetLibrary'), 'AssetLibrary');
+export const SharedExams = lazyNamed(() => import('./pages/teacher/SharedExams'), 'SharedExams');
 export const Report = lazyNamed(() => import('./pages/teacher/Report'), 'Report');
 export const StudentProfilePage = lazyNamed(() => import('./pages/teacher/ClassView'), 'StudentProfilePage');
 export const TeacherAttemptView = lazyNamed(() => import('./pages/teacher/ClassView'), 'TeacherAttemptView');
@@ -114,6 +117,7 @@ export function buildRoutes(role: User['role'], logout: () => void): RouteEntry[
       ['/thu-vien', () => <PracticeHub />],
       ['/phong-thi', () => <PracticeHub />],
       ['/ngan-hang', () => <SelfStudy />],
+      ['/vao-bai/:token', ([token]) => <AssignmentEntry key={token} token={token} />],
       ['/thi/:id', ([id]) => <ExamRoom key={id} attemptId={Number(id)} />],
       ['/ket-qua/:id/dap-an', ([id]) => <AnswerReviewRoom key={id} attemptId={Number(id)} />],
       ['/ket-qua/:id', ([id]) => <ResultPage key={id} attemptId={Number(id)} />],
@@ -128,6 +132,9 @@ export function buildRoutes(role: User['role'], logout: () => void): RouteEntry[
 
   if (role === 'admin') {
     return [
+      ['/ky-thi', () => <SharedExams />],
+      ['/tai-san', () => <AssetLibrary />],
+      ['/bai-giao/:id', ([id]) => <Report key={id} id={Number(id)} />],
       ['/', () => <Bank />],
       ['/ngan-hang', () => <Bank />],
       ['/nhap-de', () => <ImportPage />],
@@ -153,6 +160,8 @@ export function buildRoutes(role: User['role'], logout: () => void): RouteEntry[
 
   return [
     ['/', () => <TeacherHome />],
+    ['/ky-thi', () => <SharedExams />],
+    ['/tai-san', () => <AssetLibrary />],
     ['/dao-de', () => <VariantShuffler />],
     ['/tron-de', () => <VariantShuffler />],
     ['/thu-vien', () => <Exams />],
@@ -218,7 +227,7 @@ export function getSearchItems(role: User['role']) {
     { title: 'Tổng quan giảng dạy', desc: 'Lớp học đang mở, bài giao & việc cần xử lý', path: '/', icon: Home },
     { title: 'Lớp học của tôi', desc: 'Danh sách học sinh, bài giao và bảng điểm', path: '/lop-hoc', icon: GraduationCap },
     { title: 'Kho đề', desc: 'Tham khảo đề có sẵn, giao lớp & quản lý đề của tôi', path: '/thu-vien', icon: FolderOpen },
-    { title: 'Tạo đề từ file Word', desc: 'Nhập Word, PDF có chữ hoặc Excel, kiểm tra đáp án', path: '/tai-de', icon: Upload },
+    { title: 'Nhập đề có sẵn', desc: 'Tải file, dán nội dung hoặc nhập từ ảnh chụp', path: '/tai-de', icon: Upload },
     { title: 'Tạo đề từ ngân hàng chung', desc: 'Chọn câu hoặc sinh đề theo ma trận từ SmartExam', path: '/tao-de', icon: Database },
     { title: 'Đảo đề & In A4', desc: 'Trộn mã đề, xuất Word/PDF & bảng đáp án chéo', path: '/dao-de', icon: Shuffle },
     { title: 'Báo cáo định kỳ', desc: 'Thống kê tiến độ & kết quả các lớp phụ trách', path: '/bao-cao', icon: LineChart },

@@ -12,6 +12,7 @@ import { seedSample, SAMPLE_PASSWORD } from '../server/seed.mjs';
 let lan;
 let minh;
 let khac;
+let admin;
 let clock = Date.parse('2026-10-19T08:00:00+07:00');
 let server;
 let url;
@@ -23,6 +24,8 @@ before(async () => {
   server = http.createServer(app.handle);
   await new Promise((r) => server.listen(0, r));
   url = `http://127.0.0.1:${server.address().port}`;
+  admin = client();
+  await admin.login('admin');
   lan = client();
   minh = client();
   khac = client();
@@ -59,7 +62,7 @@ const audits = (action) => app.db.all('SELECT * FROM audit_log WHERE action = ? 
 
 
 const mkQuestion = async (stem, answer = 0, extra = {}) => {
-  const r = await lan.post('/api/questions', { type: 'mcq', stem, options: ['$1$', '$2$', '$3$', '$4$'], answer, topic: 'T11.DAOHAM', level: 1, explanation: 'Lời giải.', ...extra });
+  const r = await admin.post('/api/questions', { type: 'mcq', stem, options: ['$1$', '$2$', '$3$', '$4$'], answer, topic: 'T11.DAOHAM', level: 1, explanation: 'Lời giải.', ...extra });
   assert.equal(r.status, 200);
   return r.data.id;
 };
@@ -102,10 +105,10 @@ test('Xuất Excel bảng điểm: đúng cột, tiếng Việt, chỉ giáo vi�
 
 test('Xuất ngân hàng ra Excel đúng mẫu nhập: xuất rồi nhập lại ra đúng câu, đáp án, chuyên đề', async () => {
   const id1 = await mkQuestion('Xuất $x^2$ rồi nhập lại', 2);
-  const tf = await lan.post('/api/questions', { type: 'tf', stem: 'Cho hàm số $y=x$.', options: ['Đồng biến', 'Nghịch biến', 'Qua gốc', 'Cắt $Oy$'], answer: [true, false, true, true], topic: 'T10.HAMBAC2', level: 2, explanation: '' });
-  const sh = await lan.post('/api/questions', { type: 'short', stem: 'Tính $1{,}5\\cdot2$', answer: '3', topic: 'T10.HAMBAC2', level: 1, explanation: '' });
+  const tf = await admin.post('/api/questions', { type: 'tf', stem: 'Cho hàm số $y=x$.', options: ['Đồng biến', 'Nghịch biến', 'Qua gốc', 'Cắt $Oy$'], answer: [true, false, true, true], topic: 'T10.HAMBAC2', level: 2, explanation: '' });
+  const sh = await admin.post('/api/questions', { type: 'short', stem: 'Tính $1{,}5\\cdot2$', answer: '3', topic: 'T10.HAMBAC2', level: 1, explanation: '' });
   assert.ok(id1 && tf.status === 200 && sh.status === 200);
-  const res = await lan.get('/api/questions/export.xlsx?status=draft');
+  const res = await admin.get('/api/questions/export.xlsx?status=all');
   assert.equal(res.status, 200);
   const back = await importFile('bank.xlsx', res.data, null);
   const q = back.questions.find((x) => x.stem === 'Xuất $x^2$ rồi nhập lại');
@@ -119,31 +122,31 @@ test('Xuất ngân hàng ra Excel đúng mẫu nhập: xuất rồi nhập lại
 
 test('Lịch sử phiên bản: mỗi lần sửa lưu bản cũ; khôi phục được; đổi đáp án câu đã dùng cần lý do và đúng người', async () => {
   const id = await mkQuestion('Bản một', 0);
-  await lan.put(`/api/questions/${id}`, { stem: 'Bản hai' });
-  await lan.put(`/api/questions/${id}`, { stem: 'Bản ba', explanation: 'Mới' });
-  const list = (await lan.get(`/api/questions/${id}/versions`)).data.versions;
+  await admin.put(`/api/questions/${id}`, { stem: 'Bản hai' });
+  await admin.put(`/api/questions/${id}`, { stem: 'Bản ba', explanation: 'Mới' });
+  const list = (await admin.get(`/api/questions/${id}/versions`)).data.versions;
   assert.deepEqual(list.map((v) => v.version), [2, 1]);
   assert.equal(list[1].snapshot.stem, 'Bản một');
   assert.equal(list[0].snapshot.stem, 'Bản hai');
-  assert.equal(list[0].by, 'Cô Nguyễn Thị Lan');
-  const r = await lan.post(`/api/questions/${id}/restore`, { version: 1 });
+  assert.equal(list[0].by, (await admin.get('/api/me')).data.user.displayName);
+  const r = await admin.post(`/api/questions/${id}/restore`, { version: 1 });
   assert.equal(r.status, 200);
   assert.equal(app.db.get('SELECT stem FROM questions WHERE id = ?', id).stem, 'Bản một');
-  assert.equal((await lan.get(`/api/questions/${id}/versions`)).data.versions.length, 3, 'khôi phục cũng lưu lại bản trước đó');
-  assert.equal((await lan.post(`/api/questions/${id}/restore`, { version: 99 })).status, 404);
-  assert.equal((await khac.get(`/api/questions/${id}/versions`)).status, 404);
+  assert.equal((await admin.get(`/api/questions/${id}/versions`)).data.versions.length, 3, 'khôi phục cũng lưu lại bản trước đó');
+  assert.equal((await admin.post(`/api/questions/${id}/restore`, { version: 99 })).status, 404);
+  assert.equal((await khac.get(`/api/questions/${id}/versions`)).status, 403);
   assert.equal((await khac.post(`/api/questions/${id}/restore`, { version: 1 })).status, 403);
   assert.ok(audits('question_restore').length >= 1);
 
   // câu đã dùng trong đề: khôi phục lại đáp án cũ phải có lý do
-  await lan.post('/api/questions/approve', { ids: [id] });
-  const exam = (await lan.post('/api/exams', { title: 'Dùng câu', items: [{ qid: id }], durationMin: 10, variants: 1 })).data.id;
+  await admin.post('/api/questions/approve', { ids: [id] });
+  const exam = (await admin.post('/api/exams', { title: 'Dùng câu', items: [{ qid: id }], durationMin: 10, variants: 1 })).data.id;
   assert.ok(exam);
-  await lan.put(`/api/questions/${id}`, { answer: 3, reason: 'Sửa đáp án vì nhập nhầm' });
-  const vs = (await lan.get(`/api/questions/${id}/versions`)).data.versions;
+  await admin.put(`/api/questions/${id}`, { answer: 3, reason: 'Sửa đáp án vì nhập nhầm' });
+  const vs = (await admin.get(`/api/questions/${id}/versions`)).data.versions;
   const oldAnswerVersion = vs.find((v) => v.snapshot.answer === 0).version;
-  assert.equal((await lan.post(`/api/questions/${id}/restore`, { version: oldAnswerVersion })).status, 400, 'đổi đáp án câu đã dùng thiếu lý do');
-  assert.equal((await lan.post(`/api/questions/${id}/restore`, { version: oldAnswerVersion, reason: 'Đáp án cũ mới đúng' })).status, 200);
+  assert.equal((await admin.post(`/api/questions/${id}/restore`, { version: oldAnswerVersion })).status, 400, 'đổi đáp án câu đã dùng thiếu lý do');
+  assert.equal((await admin.post(`/api/questions/${id}/restore`, { version: oldAnswerVersion, reason: 'Đáp án cũ mới đúng' })).status, 200);
   assert.equal(app.db.get('SELECT answer_json FROM questions WHERE id = ?', id).answer, 0);
   assert.ok(audits('question_answer_change').some((a) => a.reason === 'Đáp án cũ mới đúng'));
 });
@@ -151,48 +154,48 @@ test('Lịch sử phiên bản: mỗi lần sửa lưu bản cũ; khôi phục �
 test('Thao tác hàng loạt: đổi chuyên đề/mức độ/lưu trữ, mỗi câu có phiên bản, hoàn tác đúng, không ghi đè câu đã sửa tiếp', async () => {
   const ids = [];
   for (let i = 0; i < 5; i++) ids.push(await mkQuestion(`Hàng loạt ${i}`, 1));
-  assert.equal((await lan.post('/api/questions/bulk', { ids, action: 'set_topic', value: 'KHONG-CO' })).status, 400);
-  assert.equal((await lan.post('/api/questions/bulk', { ids, action: 'set_level', value: 9 })).status, 400);
-  assert.equal((await lan.post('/api/questions/bulk', { ids: [], action: 'archive' })).status, 400);
-  assert.equal((await lan.post('/api/questions/bulk', { ids, action: 'xoa_het' })).status, 400);
+  assert.equal((await admin.post('/api/questions/bulk', { ids, action: 'set_topic', value: 'KHONG-CO' })).status, 400);
+  assert.equal((await admin.post('/api/questions/bulk', { ids, action: 'set_level', value: 9 })).status, 400);
+  assert.equal((await admin.post('/api/questions/bulk', { ids: [], action: 'archive' })).status, 400);
+  assert.equal((await admin.post('/api/questions/bulk', { ids, action: 'xoa_het' })).status, 400);
 
-  const r = await lan.post('/api/questions/bulk', { ids, action: 'set_topic', value: 'T12.NGUYENHAM' });
+  const r = await admin.post('/api/questions/bulk', { ids, action: 'set_topic', value: 'T12.NGUYENHAM' });
   assert.equal(r.status, 200);
   assert.equal(r.data.changed, 5);
   assert.ok(ids.every((id) => app.db.get('SELECT topic FROM questions WHERE id = ?', id).topic === 'T12.NGUYENHAM'));
   assert.ok(ids.every((id) => app.db.get('SELECT COUNT(*) n FROM question_versions WHERE qid = ?', id).n === 1));
   assert.equal(audits('bulk_set_topic').length, 1, 'một dòng nhật ký cho cả đợt');
   assert.deepEqual(audits('bulk_set_topic')[0].new.ids, ids);
-  const again = await lan.post('/api/questions/bulk', { ids, action: 'set_topic', value: 'T12.NGUYENHAM' });
+  const again = await admin.post('/api/questions/bulk', { ids, action: 'set_topic', value: 'T12.NGUYENHAM' });
   assert.equal(again.data.changed, 0, 'không đổi gì thì không tạo phiên bản');
 
   // một câu được sửa tiếp trước khi hoàn tác
-  await lan.put(`/api/questions/${ids[0]}`, { stem: 'Đã sửa sau đợt hàng loạt' });
-  const undo = await lan.post(`/api/questions/bulk/${r.data.batchId}/undo`);
+  await admin.put(`/api/questions/${ids[0]}`, { stem: 'Đã sửa sau đợt hàng loạt' });
+  const undo = await admin.post(`/api/questions/bulk/${r.data.batchId}/undo`);
   assert.equal(undo.status, 200);
   assert.equal(undo.data.restored, 4);
   assert.deepEqual(undo.data.skipped, [ids[0]]);
   assert.ok(ids.slice(1).every((id) => app.db.get('SELECT topic FROM questions WHERE id = ?', id).topic === 'T11.DAOHAM'));
   assert.equal(app.db.get('SELECT stem FROM questions WHERE id = ?', ids[0]).stem, 'Đã sửa sau đợt hàng loạt');
-  assert.equal((await lan.post(`/api/questions/bulk/${r.data.batchId}/undo`)).status, 400, 'chỉ hoàn tác một lần');
+  assert.equal((await admin.post(`/api/questions/bulk/${r.data.batchId}/undo`)).status, 400, 'chỉ hoàn tác một lần');
 
   // lưu trữ rồi khôi phục: câu quay về nháp, phải duyệt lại
-  await lan.post('/api/questions/approve', { ids: ids.slice(1) });
-  const arch = await lan.post('/api/questions/bulk', { ids: ids.slice(1), action: 'archive' });
+  await admin.post('/api/questions/approve', { ids: ids.slice(1) });
+  const arch = await admin.post('/api/questions/bulk', { ids: ids.slice(1), action: 'archive' });
   assert.ok(ids.slice(1).every((id) => app.db.get('SELECT status FROM questions WHERE id = ?', id).status === 'archived'));
-  await lan.post('/api/questions/bulk', { ids: ids.slice(1), action: 'unarchive' });
+  await admin.post('/api/questions/bulk', { ids: ids.slice(1), action: 'unarchive' });
   assert.ok(ids.slice(1).every((id) => app.db.get('SELECT status FROM questions WHERE id = ?', id).status === 'draft'));
-  assert.equal((await lan.post(`/api/questions/bulk/${arch.data.batchId}/undo`)).data.restored, 0, 'câu đã đổi tiếp sau đó thì không hoàn tác chồng lên');
+  assert.equal((await admin.post(`/api/questions/bulk/${arch.data.batchId}/undo`)).data.restored, 0, 'câu đã đổi tiếp sau đó thì không hoàn tác chồng lên');
 });
 
 test('Hàng loạt: không sửa được câu của người khác; trường khác bị chặn; người khác không hoàn tác thay', async () => {
   const id = await mkQuestion('Của cô Lan', 0);
   const denied = audits('bulk_set_level').length;
   assert.equal((await minh.post('/api/questions/bulk', { ids: [id], action: 'set_level', value: 3 })).status, 403);
-  assert.equal((await khac.post('/api/questions/bulk', { ids: [id], action: 'set_level', value: 3 })).status, 404);
-  assert.equal(audits('bulk_set_level').length, denied + 1, 'lần thử bị từ chối vẫn được ghi');
+  assert.equal((await khac.post('/api/questions/bulk', { ids: [id], action: 'set_level', value: 3 })).status, 403);
+  assert.equal(audits('bulk_set_level').length, denied, 'yêu cầu thiếu vai trò bị chặn trước khi tới thao tác hàng loạt');
   assert.equal(app.db.get('SELECT level FROM questions WHERE id = ?', id).level, 1);
-  const r = await lan.post('/api/questions/bulk', { ids: [id], action: 'set_level', value: 3 });
+  const r = await admin.post('/api/questions/bulk', { ids: [id], action: 'set_level', value: 3 });
   assert.equal((await minh.post(`/api/questions/bulk/${r.data.batchId}/undo`)).status, 403);
   assert.equal((await khac.post(`/api/questions/bulk/${r.data.batchId}/undo`)).status, 403);
   assert.equal(app.db.get('SELECT level FROM questions WHERE id = ?', id).level, 3);
@@ -212,7 +215,7 @@ test('Mẫu ma trận đề: lưu, dùng chung trong trường, kiểm tra hợp
   assert.deepEqual(listMinh.map((b) => b.name), ['Chuẩn tổ Toán'], 'chỉ thấy mẫu dùng chung');
   assert.deepEqual((await khac.get('/api/blueprints')).data.blueprints, []);
   assert.equal((await minh.del(`/api/blueprints/${shared}`)).status, 403);
-  assert.equal((await khac.del(`/api/blueprints/${shared}`)).status, 403);
+  assert.equal((await khac.del(`/api/blueprints/${shared}`)).status, 404);
   assert.equal((await lan.del(`/api/blueprints/${mine}`)).status, 200);
   assert.equal((await lan.get('/api/blueprints')).data.blueprints.length, 1);
   // dùng mẫu để sinh đề
@@ -224,10 +227,10 @@ test('Mẫu ma trận đề: lưu, dùng chung trong trường, kiểm tra hợp
 test('Nhân bản đề: cùng câu, mã đề mới, câu đã lưu trữ giữ bản đã chụp; giao hẹn giờ cho nhiều lớp một lúc', async () => {
   const a = await mkQuestion('Câu nhân bản A', 0);
   const b = await mkQuestion('Câu nhân bản B', 1);
-  await lan.post('/api/questions/approve', { ids: [a, b] });
+  await admin.post('/api/questions/approve', { ids: [a, b] });
   const orig = (await lan.post('/api/exams', { title: 'Đề gốc', items: [{ qid: a }, { qid: b }], durationMin: 20, variants: 3, seed: 'orig' })).data.id;
-  await lan.post('/api/questions/archive', { ids: [b] });
-  await lan.put(`/api/questions/${a}`, { stem: 'Câu nhân bản A (đã sửa)' });
+  assert.equal((await admin.post('/api/questions/archive', { ids: [b] })).status, 200);
+  assert.equal((await admin.put(`/api/questions/${a}`, { stem: 'Câu nhân bản A (đã sửa)' })).status, 200);
   const c = await lan.post(`/api/exams/${orig}/clone`, { title: 'Đề sao' });
   assert.equal(c.status, 200);
   const o = app.db.get('SELECT * FROM exams WHERE id = ?', orig);

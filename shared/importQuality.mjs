@@ -23,7 +23,7 @@ export function matchImportKey(questions, entries) {
   const matches = entries.map(entry => {
     const compatible = questions.map((q, index) => ({ q, index })).filter(({ q }) => q.type === entry.kind);
     const original = compatible.filter(({ q }) => q.num === entry.num && (!entry.part || q.part === entry.part));
-    const candidates = original.length ? original : entry.part ? [] : compatible.filter(({ index }) => index + 1 === entry.num);
+    const candidates = original.length ? original : entry.part ? [] : compatible.filter(({ q, index }) => q.num == null && index + 1 === entry.num);
     return { entry, index: candidates.length === 1 ? candidates[0].index : -1 };
   });
   const counts = new Map();

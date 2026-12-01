@@ -200,7 +200,9 @@ export function ResultPage({
   const handleRetake = async () => {
     setRetaking(true);
     try {
-      const next = await post<{ id: number }>(`/api/attempts/${attemptId}/retake`);
+      const next = data?.retryAssignment
+        ? await post<{ id: number }>('/api/attempts/start', { assignmentId: data.retryAssignment.id, retryAfterAttemptId: attemptId })
+        : await post<{ id: number }>(`/api/attempts/${attemptId}/retake`);
       go(`/thi/${next.id}`);
     } catch (e: any) {
       toast(e?.message || 'Không thể bắt đầu làm lại đề này.');
@@ -279,7 +281,10 @@ export function ResultPage({
             {durationLabel && <span className="su-stat">Thời gian <b className="tabular-nums">{durationLabel}</b></span>}
           </div>
           <div className="su-actions" style={{ justifyContent: 'center', maxWidth: 360, margin: '16px auto 0' }}>
-            <button type="button" className="btn primary" onClick={reload}>Kiểm tra lại</button>
+            {data.retryAssignment && <button type="button" className="btn primary" disabled={retaking} onClick={handleRetake}>
+              Làm lượt {data.retryAssignment.nextAttempt}/{data.retryAssignment.maxAttempts}
+            </button>}
+            <button type="button" className="btn" onClick={reload}>Kiểm tra lại</button>
             <button type="button" className="btn" onClick={handleBack}>{embedded ? resolvedBackLabel : 'Về Lịch sử'}</button>
           </div>
         </section>

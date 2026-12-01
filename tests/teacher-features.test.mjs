@@ -86,7 +86,9 @@ test('Phân tích câu: có thời gian trung vị và số em đánh dấu phâ
 
 test('Độ phủ ngân hàng: bảng đủ 23 chuyên đề × 3 mức × 3 loại, số đề thi thử ghép được khớp số câu', async () => {
   const lan = await login('gv.lan');
-  const r = await lan.get('/api/bank/coverage');
+  const admin = await login('admin');
+  assert.equal((await lan.get('/api/bank/coverage')).status, 403);
+  const r = await admin.get('/api/bank/coverage');
   assert.equal(r.status, 200);
   assert.equal(r.data.topics.length, 23);
   const sum = r.data.topics.reduce((s, t) => s + t.total, 0);
@@ -99,9 +101,11 @@ test('Độ phủ ngân hàng: bảng đủ 23 chuyên đề × 3 mức × 3 lo�
 test('Câu cần sửa: gắn nhãn từ bài làm, phát hiện câu trùng; mở câu theo id', async () => {
   const lan = await login('gv.lan');
   const q = app.db.get("SELECT * FROM questions WHERE status = 'approved' AND type = 'mcq' LIMIT 1");
-  // Tạo bản trùng hệt để kiểm tra nhãn trùng
-  await lan.post('/api/questions', { type: 'mcq', stem: q.stem, options: q.options, answer: q.answer, topic: q.topic, level: q.level });
-  const r = await lan.get('/api/bank/quality');
+  const admin = await login('admin');
+  // Tạo bản trùng hệt trong kho chung.
+  await admin.post('/api/questions', { type: 'mcq', stem: q.stem, options: q.options, answer: q.answer, topic: q.topic, level: q.level });
+  assert.equal((await lan.get('/api/bank/quality')).status, 403);
+  const r = await admin.get('/api/bank/quality');
   assert.equal(r.status, 200);
   assert.ok(r.data.analysedAttempts > 0);
   const dup = r.data.questions.find((x) => x.id === q.id);
@@ -133,7 +137,9 @@ test('Ghi điểm phiếu tô vào bảng điểm: đúng mã đề, không ghi 
 
 test('Đề cấu trúc Bộ bằng 1 nút: đúng 12/4/6, 90 phút; đề tương đương cùng ma trận khác câu', async () => {
   const lan = await login('gv.lan');
-  const off = await lan.post('/api/exams/official', {});
+  const admin = await login('admin');
+  assert.equal((await lan.post('/api/exams/official', {})).status, 403);
+  const off = await admin.post('/api/exams/official', {});
   assert.equal(off.status, 200, JSON.stringify(off.data));
   const e = app.db.get('SELECT items_json, duration_min FROM exams WHERE id = ?', off.data.id);
   const c = { mcq: 0, tf: 0, short: 0 };
@@ -141,7 +147,7 @@ test('Đề cấu trúc Bộ bằng 1 nút: đúng 12/4/6, 90 phút; đề tươ
   assert.deepEqual(c, { mcq: 12, tf: 4, short: 6 });
   assert.equal(e.duration_min, 90);
 
-  const eq = await lan.post(`/api/exams/${off.data.id}/equivalent`, {});
+  const eq = await admin.post(`/api/exams/${off.data.id}/equivalent`, {});
   assert.equal(eq.status, 200, JSON.stringify(eq.data));
   const e2 = app.db.get('SELECT items_json, parent_id FROM exams WHERE id = ?', eq.data.id);
   assert.equal(e2.parent_id, off.data.id);
@@ -182,4 +188,230 @@ test('Ma trận & bản đặc tả: đếm đúng câu theo phần × mức; g�
   assert.match(xml, /MA TRẬN ĐỀ KIỂM TRA/);
   assert.match(xml, /BẢN ĐẶC TẢ/);
   assert.equal((await lan.get(`/api/exams/${exam.id}`)).status, 200);
+});
+
+test('Assignment audience uses selected active members in each class and rejects an invalid batch atomically', async () => {
+  const teacher = await login('gv.lan');
+  const cid = classId('12A1');
+  const exam = app.db.get("SELECT exam_id AS id FROM assignments WHERE class_id = ? ORDER BY id LIMIT 1", cid);
+  const selected = app.db.get("SELECT id FROM users WHERE username = 'hs.an.nm'").id;
+  const outsider = app.db.get("SELECT id FROM users WHERE username = 'hs.dang.nh'").id;
+  const before = app.db.get('SELECT COUNT(*) n FROM assignments').n;
+  const invalid = await teacher.post('/api/assignments', { examId: exam.id, classId: cid, studentIds: [selected, outsider] });
+  assert.equal(invalid.status, 400);
+  assert.equal(app.db.get('SELECT COUNT(*) n FROM assignments').n, before);
+  assert.equal((await teacher.post('/api/assignments', { examId: exam.id, classId: cid, studentIds: [] })).status, 400);
+
+  const valid = await teacher.post('/api/assignments', { examId: exam.id, classId: cid, studentIds: [selected, selected] });
+  assert.equal(valid.status, 200, JSON.stringify(valid.data));
+  const id = valid.data.ids[0];
+  assert.deepEqual(app.db.get('SELECT target_json FROM assignments WHERE id = ?', id).target, [selected]);
+  const listing = await teacher.get('/api/assignments?classId=' + cid);
+  assert.equal(listing.data.assignments.find(a => a.id === id).students, 1);
+  const member = await login('hs.an.nm');
+  assert.equal((await member.post('/api/attempts/start', { assignmentId: id })).status, 200);
+  const other = app.db.get("SELECT username FROM users WHERE role = 'student' AND class_id = ? AND id != ?", cid, selected);
+  assert.equal((await (await login(other.username)).post('/api/attempts/start', { assignmentId: id })).status, 404);
+});
+
+test('Teacher overview scopes statistics and previews to classes the teacher manages', async () => {
+  const lan = await login('gv.lan');
+  const result = await lan.get('/api/teacher/overview');
+  assert.equal(result.status, 200);
+  const active = classId('12A1');
+  assert.deepEqual(result.data.classes.map(room => room.id), [active]);
+  assert.equal(result.data.metrics.classCount, 1);
+  assert.equal(result.data.metrics.studentCount, app.db.get("SELECT COUNT(*) n FROM users WHERE role = 'student' AND class_id = ? AND active = 1", active).n);
+  assert.ok(result.data.assignments.every(item => item.class_id === active));
+  assert.equal((await (await login('hs.an.nm')).get('/api/teacher/overview')).status, 403);
+});
+
+test('Assignment link is revocable, expires by policy and never grants membership or an additional attempt', async () => {
+  const teacher = await login('gv.lan');
+  const otherTeacher = await login('gv.minh');
+  const cid = classId('12A1');
+  const exam = app.db.get("SELECT exam_id AS id FROM assignments WHERE class_id = ? ORDER BY id LIMIT 1", cid);
+  const selected = app.db.get("SELECT id FROM users WHERE username = 'hs.an.nm'").id;
+  const { data } = await teacher.post('/api/assignments', { examId: exam.id, classId: cid, studentIds: [selected] });
+  const id = data.ids[0];
+  const path = '/api/assignments/' + id + '/distribution-link';
+  const issued = await teacher.post(path);
+  assert.equal(issued.status, 200);
+  assert.match(issued.data.distributionToken, /^[A-Za-z0-9_-]{43}$/);
+  assert.equal((await otherTeacher.get(path)).status, 404);
+  assert.equal((await otherTeacher.post(path)).status, 404);
+  const member = await login('hs.an.nm');
+  const otherMember = app.db.get("SELECT username FROM users WHERE role = 'student' AND class_id = ? AND id != ?", cid, selected);
+  const notInvited = await login(otherMember.username);
+  const viaLink = (c, token) => c.post('/api/attempts/start', { distributionToken: token });
+  assert.equal((await notInvited.post('/api/attempts/start', { distributionToken: issued.data.distributionToken })).status, 404);
+  const a = await viaLink(member, issued.data.distributionToken);
+  assert.equal(a.status, 200, JSON.stringify(a.data));
+  assert.equal((await viaLink(member, issued.data.distributionToken)).data.id, a.data.id);
+  const status = await teacher.get(path);
+  assert.equal(status.data.active, true);
+  assert.equal(status.data.distributionToken, undefined);
+  const rotated = await teacher.post(path);
+  assert.notEqual(rotated.data.distributionToken, issued.data.distributionToken);
+  assert.equal((await viaLink(member, issued.data.distributionToken)).status, 404);
+  assert.equal((await teacher.put(path, { revoke: true })).status, 200);
+  assert.equal((await viaLink(member, rotated.data.distributionToken)).status, 404);
+  const expiring = await teacher.post(path);
+  app.db.run('UPDATE assignment_links SET expires_at = 1 WHERE assignment_id = ?', id);
+  assert.equal((await viaLink(member, expiring.data.distributionToken)).status, 404);
+  assert.equal((await member.post('/api/attempts/start', { assignmentId: id })).data.id, a.data.id);
+});
+
+test('Assignment lifecycle and explicit retries preserve one-attempt defaults', async () => {
+  const teacher = await login('gv.lan');
+  const otherTeacher = await login('gv.minh');
+  const student = await login('hs.an.nm');
+  const cid = classId('12A1');
+  const examId = app.db.get('SELECT exam_id FROM assignments WHERE class_id = ? ORDER BY id LIMIT 1', cid).exam_id;
+  const create = body => teacher.post('/api/assignments', { examId, classId: cid, ...body });
+  const createDraft = await create({ lifecycle: 'draft', maxAttempts: 2, showResult: 'after_submit' });
+  assert.equal(createDraft.status, 200, JSON.stringify(createDraft.data));
+  const id = createDraft.data.ids[0];
+  const state = '/api/assignments/' + id + '/lifecycle';
+  const start = (body = {}) => student.post('/api/attempts/start', { assignmentId: id, ...body });
+  assert.equal((await start()).status, 404);
+  const hidden = await student.get('/api/student/class?classId=' + cid);
+  assert.ok(hidden.data.assignments.every(a => a.id !== id));
+  assert.equal((await teacher.post('/api/assignments/' + id + '/distribution-link')).status, 409);
+  assert.equal((await otherTeacher.post(state, { action: 'publish' })).status, 404);
+  assert.equal((await teacher.post(state, { action: 'publish' })).status, 200);
+  const first = (await start()).data;
+  assert.equal(first.attemptNumber, 1);
+  assert.equal((await start()).data.id, first.id);
+  assert.equal((await teacher.post(state, { action: 'cancel' })).status, 409);
+  assert.equal((await teacher.post('/api/assignments/' + id + '/release-results')).status, 409);
+  const submit = attempt => student.post('/api/attempts/' + attempt.id + '/submit', { version: 1, responses: {} });
+  const result = await submit(first);
+  assert.equal(result.data.answersVisible, false);
+  assert.equal((await start()).data.id, first.id);
+  const retries = await Promise.all([start({ retryAfterAttemptId: first.id }), start({ retryAfterAttemptId: first.id })]);
+  assert.ok(retries.every(r => r.status === 200));
+  const second = retries[0].data;
+  assert.equal(second.attemptNumber, 2);
+  assert.notEqual(second.id, first.id);
+  assert.equal(retries[1].data.id, second.id);
+  const { layout } = app.db.get('SELECT layout_json FROM attempts WHERE id = ?', second.id);
+  const { snapshot } = app.db.get('SELECT snapshot_json FROM exams WHERE id = ?', examId);
+  const responses = Object.fromEntries(layout.map(item => [item.qid,
+    item.perm ? item.perm.indexOf(snapshot[item.qid].answer) : snapshot[item.qid].answer]));
+  assert.equal((await student.post('/api/attempts/' + second.id + '/submit', { version: 1, responses })).status, 200);
+  assert.equal((await start({ retryAfterAttemptId: second.id })).status, 409);
+  const report = await teacher.get('/api/assignments/' + id + '/report');
+  assert.equal(report.data.summary.submitted, 1);
+  assert.equal(report.data.rows.find(row => row.attemptId === second.id).score10, 10);
+  assert.ok(report.data.rows.every(row => row.attemptId !== first.id));
+  app.db.run('UPDATE assignments SET close_at = ? WHERE id = ?', Date.now() - 1000, id);
+  assert.equal((await student.get('/api/attempts/' + first.id + '/result')).data.answersVisible, false);
+  assert.equal((await teacher.post('/api/assignments/' + id + '/release-results')).status, 409);
+  app.db.run('UPDATE assignments SET close_at = ? WHERE id = ?', Date.now() - 60000, id);
+  assert.equal((await student.get('/api/attempts/' + first.id + '/result')).data.answersVisible, true);
+
+  const singleId = (await create({})).data.ids[0];
+  const single = (await student.post('/api/attempts/start', { assignmentId: singleId })).data;
+  assert.equal(single.attemptNumber, 1);
+  await submit(single);
+  assert.equal((await student.post('/api/attempts/start', { assignmentId: singleId })).data.id, single.id);
+  assert.equal((await student.post('/api/attempts/start', { assignmentId: singleId, retryAfterAttemptId: single.id })).status, 409);
+
+  const cancelled = (await create({ lifecycle: 'draft' })).data.ids[0];
+  assert.equal((await teacher.post('/api/assignments/' + cancelled + '/lifecycle', { action: 'cancel' })).status, 200);
+  assert.equal((await teacher.post('/api/assignments/' + cancelled + '/lifecycle', { action: 'publish' })).status, 409);
+  const unstarted = (await create({})).data.ids[0];
+  const linkPath = '/api/assignments/' + unstarted + '/distribution-link';
+  const issued = await teacher.post(linkPath);
+  assert.ok(issued.data.distributionToken);
+  assert.equal((await teacher.post('/api/assignments/' + unstarted + '/lifecycle', { action: 'cancel' })).status, 200);
+  assert.equal((await teacher.get(linkPath)).data.active, false);
+  assert.equal((await student.post('/api/attempts/start', { distributionToken: issued.data.distributionToken })).status, 404);
+});
+
+test('Shared exam publishes all classes together and cannot be partly cancelled', async () => {
+  const admin = await login('admin');
+  const lan = await login('gv.lan');
+  const student = await login('hs.an.nm');
+  const classes = [classId('12A1'), classId('12A2')];
+  const examId = app.db.get('SELECT exam_id FROM assignments WHERE class_id = ? LIMIT 1', classes[0]).exam_id;
+  const created = await admin.post('/api/assignments', { examId, classIds: classes, sharedExam: true, lifecycle: 'draft', maxAttempts: 2 });
+  assert.equal(created.status, 200, JSON.stringify(created.data));
+  const [a, b] = created.data.ids;
+  assert.ok(created.data.sharedExamId > 0);
+  const lifecycle = id => '/api/assignments/' + id + '/lifecycle';
+  assert.equal((await lan.post(lifecycle(a), { action: 'publish' })).status, 404);
+  assert.equal((await admin.post(lifecycle(a), { action: 'publish' })).status, 200);
+  assert.equal(app.db.get('SELECT lifecycle FROM assignments WHERE id = ?', b).lifecycle, 'published');
+  assert.equal((await lan.post('/api/assignments/' + a + '/extend', { minutes: 10 })).status, 404);
+  const extension = await admin.post('/api/assignments/' + a + '/extend', { minutes: 10 });
+  assert.equal(extension.status, 200);
+  assert.equal(app.db.get('SELECT close_at FROM assignments WHERE id = ?', b).close_at, extension.data.closeAt);
+  const started = await student.post('/api/attempts/start', { assignmentId: a });
+  assert.equal(started.status, 200);
+  const attemptId = started.data.id;
+  assert.equal((await student.post('/api/attempts/' + attemptId + '/submit', { version: 1, responses: {} })).status, 200);
+  assert.equal((await admin.post(lifecycle(b), { action: 'cancel' })).status, 409);
+  assert.equal(app.db.get('SELECT lifecycle FROM assignments WHERE id = ?', a).lifecycle, 'published');
+  const overview = await admin.get('/api/shared-exams/' + created.data.sharedExamId);
+  assert.deepEqual(overview.data.classes.map(row => row.id), [a, b]);
+  assert.equal((await lan.get('/api/shared-exams/' + created.data.sharedExamId)).status, 404);
+
+  const list = await admin.get('/api/shared-exams');
+  assert.ok(list.data.exams.some(row => row.id === created.data.sharedExamId && row.classCount === 2));
+  assert.ok((await lan.get('/api/shared-exams')).data.exams.every(row => row.id !== created.data.sharedExamId));
+  assert.equal(app.db.get('SELECT show_result FROM assignments WHERE id = ?', a).show_result, 'after_close');
+
+  const checkRelease = async (visible) => {
+    const home = await student.get('/api/student/home');
+    const classroom = await student.get('/api/student/class?classId=' + classes[0]);
+    const history = await student.get('/api/student/history');
+    const result = await student.get('/api/attempts/' + attemptId + '/result');
+    for (const item of [home.data.assignments.find(row => row.id === a),
+      classroom.data.assignments.find(row => row.id === a), result.data]) {
+      assert.equal(item.answersVisible, visible);
+    }
+    assert.equal(history.data.items.find(row => row.id === attemptId).canRetake, visible);
+  };
+  app.db.run('UPDATE assignments SET close_at = ? WHERE shared_exam_id = ?', Date.now() - 1000, created.data.sharedExamId);
+  await checkRelease(false);
+  app.db.run('UPDATE assignments SET close_at = ? WHERE shared_exam_id = ?', Date.now() - 60000, created.data.sharedExamId);
+  await checkRelease(true);
+
+  const cancellable = await admin.post('/api/assignments', { examId, classIds: classes, sharedExam: true });
+  const otherIds = cancellable.data.ids;
+  for (const id of otherIds) {
+    assert.ok((await admin.post('/api/assignments/' + id + '/distribution-link')).data.distributionToken);
+  }
+  assert.equal((await admin.post(lifecycle(otherIds[1]), { action: 'cancel' })).status, 200);
+  for (const id of otherIds) {
+    assert.equal(app.db.get('SELECT lifecycle FROM assignments WHERE id = ?', id).lifecycle, 'cancelled');
+    assert.equal(app.db.get('SELECT COUNT(*) n FROM assignment_links WHERE assignment_id = ?', id).n, 0);
+  }
+
+});
+
+test('Strict blueprint preserves exact counts or rejects shortage in 1000 seeded cases', async () => {
+  const teacher = await login('gv.lan');
+  const available = app.db.all(`SELECT type, topic, level, COUNT(*) n FROM questions
+    WHERE status = 'approved' AND (scope IS NULL OR scope != 'private')
+      AND school_id = (SELECT school_id FROM users WHERE username = 'gv.lan')
+    GROUP BY type, topic, level HAVING COUNT(*) BETWEEN 1 AND 10 ORDER BY topic, type, level`);
+  assert.ok(available.length >= 2);
+  for (let seed = 0; seed < 1000; seed++) {
+    const enough = seed % 2 === 0;
+    const { type, topic, level, n } = available[seed % available.length];
+    const neighbor = available[(seed + 1) % available.length];
+    const second = { type: neighbor.type, topic: neighbor.topic, level: neighbor.level, count: 1 };
+    const response = await teacher.post('/api/exams/generate', { seed, cells: [{ type, topic, level, count: enough ? n : n + 1 }, second] });
+    assert.equal(response.status, enough ? 200 : 409, `seed=${seed}`);
+    if (enough) {
+      assert.equal(response.data.items.length, n + 1);
+      assert.equal(new Set(response.data.items.map(item => item.qid)).size, n + 1);
+      const count = cell => response.data.items.filter(item => item.type === cell.type && item.topic === cell.topic && item.level === cell.level).length;
+      assert.equal(count({ type, topic, level }), n);
+      assert.equal(count(second), 1);
+    }
+  }
 });

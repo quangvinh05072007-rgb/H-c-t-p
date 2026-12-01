@@ -235,7 +235,11 @@ export function App() {
           meta={meta}
           theme={theme}
           onToggleTheme={toggleTheme}
-          onLogin={(u: User) => { authRevision.current++; setUser(u); go('/'); }}
+          onLogin={(u: User) => {
+            authRevision.current++;
+            setUser(u);
+            if (u.role !== 'student' || !/^\/vao-bai\/[A-Za-z0-9_-]{43}$/.test(path)) go('/');
+          }}
         />
         <InstallApp />
       </Suspense>

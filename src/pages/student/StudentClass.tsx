@@ -144,10 +144,10 @@ export function StudentClass({
     }
   };
 
-  const startExam = async (assignmentId: number) => {
+  const startExam = async (assignmentId: number, retryAfterAttemptId?: number) => {
     setBusyExam(true);
     try {
-      const att = await post<{ id: number }>('/api/attempts/start', { assignmentId });
+      const att = await post<{ id: number }>('/api/attempts/start', { assignmentId, retryAfterAttemptId });
       go(`/thi/${att.id}`);
     } catch (err: any) {
       toast(err.message || 'Không thể bắt đầu bài làm.');

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { vnDay } from '../shared/spaced.mjs';
+import { normalizeViText } from '../shared/history.mjs';
 import { classifyForm } from '../shared/classify.mjs';
 
 const SCHEMA = `
@@ -45,6 +46,14 @@ CREATE TABLE IF NOT EXISTS assignments (
   title TEXT NOT NULL, open_at INTEGER NOT NULL, close_at INTEGER NOT NULL, duration_min INTEGER NOT NULL,
   show_result TEXT NOT NULL DEFAULT 'after_submit', created_by INTEGER NOT NULL, created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS shared_exams (
+  id INTEGER PRIMARY KEY, school_id INTEGER NOT NULL REFERENCES schools(id)
+);
+CREATE TABLE IF NOT EXISTS assignment_links (
+  assignment_id INTEGER PRIMARY KEY REFERENCES assignments(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,
+  expires_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS attempts (
   id INTEGER PRIMARY KEY, school_id INTEGER NOT NULL, assignment_id INTEGER, student_id INTEGER NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('assignment','practice')), title TEXT,
@@ -54,12 +63,28 @@ CREATE TABLE IF NOT EXISTS attempts (
   score10 REAL, points REAL, max_points REAL, result_json TEXT, diagnosis_json TEXT,
   events_json TEXT NOT NULL DEFAULT '[]', client_id TEXT, checked_json TEXT NOT NULL DEFAULT '{}'
 );
-CREATE UNIQUE INDEX IF NOT EXISTS att_one ON attempts(assignment_id, student_id) WHERE assignment_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS evidence (
   id INTEGER PRIMARY KEY, school_id INTEGER NOT NULL, student_id INTEGER NOT NULL, qid INTEGER NOT NULL,
   topic TEXT, level INTEGER, score REAL NOT NULL, correct INTEGER NOT NULL, error_type TEXT, attempt_id INTEGER, at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ev_student ON evidence(student_id, at);
+CREATE INDEX IF NOT EXISTS ev_attempt_question ON evidence(attempt_id, qid);
+CREATE INDEX IF NOT EXISTS ev_student_question ON evidence(student_id, qid, at);
+CREATE TABLE IF NOT EXISTS exam_answer_revisions (
+  exam_id INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+  revision INTEGER NOT NULL,
+  request_id TEXT,
+  qid INTEGER NOT NULL,
+  old_answer_json TEXT NOT NULL,
+  new_answer_json TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  user_id INTEGER NOT NULL,
+  at INTEGER NOT NULL,
+  regraded INTEGER NOT NULL,
+  changed INTEGER NOT NULL,
+  PRIMARY KEY (exam_id, revision),
+  UNIQUE (exam_id, request_id)
+);
 CREATE TABLE IF NOT EXISTS review_items (
   student_id INTEGER NOT NULL, qid INTEGER NOT NULL, school_id INTEGER NOT NULL,
   box INTEGER NOT NULL, due_at INTEGER NOT NULL, lapses INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (student_id, qid)
@@ -210,6 +235,11 @@ const ADDED_COLUMNS = [
   ['exams', 'official', 'INTEGER NOT NULL DEFAULT 0'],
   // Bài tự luyện chụp lại câu hỏi lúc làm, sửa câu sau đó không đổi bài cũ
   ['attempts', 'snapshot_json', 'TEXT'],
+  ['attempts', 'score_override', 'REAL'],
+  ['attempts', 'attempt_no', 'INTEGER NOT NULL DEFAULT 1 CHECK (attempt_no >= 1)'],
+  ['assignments', 'shared_exam_id', 'INTEGER REFERENCES shared_exams(id)'],
+  ['assignments', 'max_attempts', 'INTEGER NOT NULL DEFAULT 1 CHECK (max_attempts BETWEEN 1 AND 10)'],
+  ['assignments', 'lifecycle', "TEXT NOT NULL DEFAULT 'published' CHECK (lifecycle IN ('draft','published','cancelled'))"],
   // Kho câu: NULL = câu cũ (dùng chung như trước), 'common' = kho chung của chủ web, 'private' = kho riêng của người tạo
   ['questions', 'scope', 'TEXT'],
   ['questions', 'proposed_at', 'INTEGER'],
@@ -245,6 +275,16 @@ export function migrate(db) {
       added.add(`${table}.${col}`);
     }
   }
+  db.exec(`BEGIN;
+    DROP INDEX IF EXISTS att_one;
+    CREATE UNIQUE INDEX IF NOT EXISTS att_sequence ON attempts(assignment_id, student_id, attempt_no) WHERE assignment_id IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS att_active ON attempts(assignment_id, student_id) WHERE assignment_id IS NOT NULL AND status = 'in_progress';
+    CREATE INDEX IF NOT EXISTS assignment_shared_exam ON assignments(shared_exam_id);
+    CREATE VIEW IF NOT EXISTS assignment_latest_attempts AS
+      SELECT t.* FROM attempts t WHERE t.assignment_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM attempts newer WHERE newer.assignment_id = t.assignment_id AND newer.student_id = t.student_id AND newer.attempt_no > t.attempt_no
+      );
+    COMMIT;`);
   // Lưu trữ đề kiểu "ngân hàng là lõi":
   //  - question_contents: mỗi nội dung câu (đúng như lúc ra đề) lưu MỘT lần, nhận diện bằng mã băm;
   //  - exam_items: đề gồm những câu nào, thứ tự, phần, trỏ tới đúng nội dung câu lúc ra đề;
@@ -264,6 +304,11 @@ export function migrate(db) {
     CREATE TABLE IF NOT EXISTS documents (
       id INTEGER PRIMARY KEY, school_id INTEGER NOT NULL, sha TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL,
       data BLOB NOT NULL, uploaded_by INTEGER, created_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS asset_archive (
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL CHECK (kind IN ('document','image')), asset_id INTEGER NOT NULL,
+      PRIMARY KEY (user_id, kind, asset_id)
+    );
     CREATE INDEX IF NOT EXISTS doc_sha ON documents(school_id, sha);
     CREATE TRIGGER IF NOT EXISTS exam_cleanup AFTER DELETE ON exams BEGIN
       DELETE FROM exam_items WHERE exam_id = OLD.id; DELETE FROM exam_variants WHERE exam_id = OLD.id; END;`);
@@ -425,6 +470,7 @@ export function hydrate(row) {
 export function openDb(file) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
+  db.function('normalize_vi', { deterministic: true }, normalizeViText);
   db.exec(SCHEMA);
   migrate(db);
   // Dữ liệu cũ: đề còn chép nguyên nội dung câu → chuyển sang bảng chuẩn ngay khi mở CSDL

@@ -13,12 +13,12 @@ function encode(canvas: HTMLCanvasElement, type: string) {
   });
 }
 
-export function PdfQuestionCrop({ documentId, startPage, disabled, canInsert, onApply }: {
+export function PdfQuestionCrop({ documentId, startPage, disabled = false, canInsert = false, onApply }: {
   documentId: number;
   startPage: number;
-  disabled: boolean;
-  canInsert: boolean;
-  onApply: (id: number, action: 'replace' | 'append' | 'insert', page: number) => void;
+  disabled?: boolean;
+  canInsert?: boolean;
+  onApply?: (id: number, action: 'replace' | 'append' | 'insert', page: number) => void;
 }) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [page, setPage] = useState(startPage);
@@ -57,7 +57,6 @@ export function PdfQuestionCrop({ documentId, startPage, disabled, canInsert, on
       destroy = () => loading.destroy();
       const result = await loading.promise;
       if (!active) return;
-      setPage(Math.max(1, Math.min(startPage, result.numPages)));
       setPdf(result);
     }
     void open().catch(() => { if (active) setError('Không mở được PDF gốc. Hãy tải lại đề hoặc thử lại sau.'); });
@@ -67,7 +66,11 @@ export function PdfQuestionCrop({ documentId, startPage, disabled, canInsert, on
       controller.abort();
       void destroy?.().catch(() => {});
     };
-  }, [documentId, startPage]);
+  }, [documentId]);
+
+  useEffect(() => {
+    if (pdf) setPage(Math.max(1, Math.min(startPage, pdf.numPages)));
+  }, [pdf, startPage]);
 
   useEffect(() => {
     if (!pdf) return;
@@ -106,7 +109,7 @@ export function PdfQuestionCrop({ documentId, startPage, disabled, canInsert, on
 
   async function apply(action: 'replace' | 'append' | 'insert') {
     const source = canvasRef.current;
-    if (!source || !validRegion || saving || disabled) return;
+    if (!onApply || !source || !validRegion || saving || disabled) return;
     setSaving(true);
     setError('');
     try {
@@ -139,10 +142,10 @@ export function PdfQuestionCrop({ documentId, startPage, disabled, canInsert, on
       <button className="btn sm" type="button" disabled={!pdf || page >= pdf.numPages || saving || disabled} onClick={() => { setReady(false); setPage(page + 1); }}>Trang sau</button>
     </div>
     {error && <p role="alert">{error}</p>}
-    <p className="small muted">Kéo vùng trên trang để lấy đủ nội dung và hình vẽ. Cũng có thể nhập tọa độ theo phần trăm trang.</p>
-    <div style={{ position: 'relative', width: '100%', maxWidth: 760, touchAction: 'none', userSelect: 'none', cursor: ready && !saving && !disabled ? 'crosshair' : undefined, display: ready ? 'block' : 'none' }}
+    {onApply && <p className="small muted">Kéo vùng trên trang để lấy đủ nội dung và hình vẽ. Cũng có thể nhập tọa độ theo phần trăm trang.</p>}
+    <div style={{ position: 'relative', width: '100%', maxWidth: 760, touchAction: onApply ? 'none' : undefined, userSelect: 'none', cursor: onApply && ready && !saving && !disabled ? 'crosshair' : undefined, display: ready ? 'block' : 'none' }}
       onPointerDown={event => {
-        if (!ready || saving || disabled || event.button !== 0 || !event.isPrimary) return;
+        if (!onApply || !ready || saving || disabled || event.button !== 0 || !event.isPrimary) return;
         event.currentTarget.setPointerCapture(event.pointerId);
         start.current = point(event);
         setRegion(EMPTY);
@@ -157,16 +160,16 @@ export function PdfQuestionCrop({ documentId, startPage, disabled, canInsert, on
       <canvas ref={canvasRef} aria-label="Ảnh trang PDF" style={{ display: 'block', width: '100%', height: 'auto' }} />
       {validRegion && <span aria-hidden="true" style={{ position: 'absolute', pointerEvents: 'none', left: region.left + '%', top: region.top + '%', width: width + '%', height: height + '%', border: '2px solid #0c6cff', background: '#0c6cff26', boxSizing: 'border-box' }} />}
     </div>
-    {ready && <div className="row wrap">
+    {onApply && ready && <div className="row wrap">
       {([['left', 'Trái (%)'], ['top', 'Trên (%)'], ['width', 'Rộng (%)'], ['height', 'Cao (%)']] as const).map(([key, label]) =>
         <label className="field small" key={key}>{label}<input className="input" type="number" min={0} max={100} style={{ width: 83 }} value={Math.round(region[key])} disabled={saving || disabled}
           onChange={event => setRegion(previous => ({ ...previous, [key]: Math.min(100, Math.max(0, Number(event.target.value) || 0)) }))} /></label>)}
     </div>}
-    <div className="row wrap">
+    {onApply && <div className="row wrap">
       <button className="btn sm primary" type="button" disabled={!validRegion || saving || disabled} onClick={() => void apply('replace')}>Thay ảnh câu bằng vùng chọn</button>
       <button className="btn sm" type="button" disabled={!validRegion || saving || disabled} onClick={() => void apply('append')}>Nối vùng chọn vào câu</button>
       {canInsert && <button className="btn sm" type="button" disabled={!validRegion || saving || disabled} onClick={() => void apply('insert')}>Tạo câu mới từ vùng chọn</button>}
       {saving && <span role="status">Đang lưu ảnh vùng chọn…</span>}
-    </div>
+    </div>}
   </section>;
 }

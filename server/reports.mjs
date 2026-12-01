@@ -99,14 +99,14 @@ export function registerReports({ route, db, now, fail, audit, teacherClassIds, 
         ? classStudents(cls.id)
         : db.all("SELECT DISTINCT u.id FROM users u WHERE u.role='student' AND u.active=1 AND (u.id IN (SELECT student_id FROM class_members WHERE class_id=?) OR u.class_id=?)", cls.id, cls.id);
       const roster = new Set(students.map((s)=>s.id));
-      const assignments = db.all(`SELECT a.* FROM assignments a WHERE a.school_id=? AND a.class_id=? AND a.open_at<? AND
+      const assignments = db.all(`SELECT a.* FROM assignments a WHERE a.lifecycle='published' AND a.school_id=? AND a.class_id=? AND a.open_at<? AND
         (a.open_at>=? OR (a.close_at>=? AND a.close_at<?) OR EXISTS (SELECT 1 FROM attempts t WHERE t.assignment_id=a.id AND t.school_id=a.school_id AND t.status IN ('submitted','auto_submitted') AND t.submitted_at>=? AND t.submitted_at<?))`,user.school_id,cls.id,range.end,range.start,range.start,range.end,range.start,range.end);
       const eligible = new Set(), participants = new Set();
       let submissions = 0, scoreSamples = 0, totalScore = 0;
       for (const assignment of assignments) {
         const targets = new Set(Array.isArray(assignment.target) ? assignment.target.filter((id)=>roster.has(id)) : roster);
         for (const id of targets) eligible.add(id);
-        const attempts = db.all("SELECT student_id,submitted_at,score10,status FROM attempts WHERE school_id=? AND assignment_id=? AND kind='assignment' AND status IN ('submitted','auto_submitted') AND submitted_at>=? AND submitted_at<?",user.school_id,assignment.id,range.start,range.end);
+        const attempts = db.all("SELECT student_id,submitted_at,score10,status FROM assignment_latest_attempts WHERE school_id=? AND assignment_id=? AND kind='assignment' AND status IN ('submitted','auto_submitted') AND submitted_at>=? AND submitted_at<?",user.school_id,assignment.id,range.start,range.end);
         // The DB also enforces one attempt per student/assignment; distinct guards legacy imports.
         const seen = new Set();
         for (const att of attempts) {

@@ -1,8 +1,8 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { createApp } from '../server/app.mjs';
-import { seedSample, SAMPLE_PASSWORD } from '../server/seed.mjs';
+import { createApp } from '../../server/app.mjs';
+import { seedSample, SAMPLE_PASSWORD } from '../../server/seed.mjs';
 
 let app, server, base, studentId, clock = Date.parse('2026-10-25T10:00:00+07:00');
 const DAY = 86400000;

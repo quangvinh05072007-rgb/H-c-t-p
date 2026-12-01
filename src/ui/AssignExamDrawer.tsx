@@ -29,7 +29,7 @@ export function AssignExamDrawer({
   onAssigned,
   embedded = false,
 }: AssignExamDrawerProps) {
-  const { toast } = useApp();
+  const { toast, user } = useApp();
   const { data, error, loading, reload } = useAsync(
     () => (isOpen ? get<{ classes: any[] }>('/api/classes') : Promise.resolve({ classes: [] })),
     [isOpen],
@@ -38,12 +38,21 @@ export function AssignExamDrawer({
   const [classIds, setClassIds] = useState<number[]>(defaultClassId ? [defaultClassId] : []);
   const [mode, setMode] = useState<'exam' | 'homework'>('exam');
   const [writtenWork, setWrittenWork] = useState(false);
+  const [maxAttempts, setMaxAttempts] = useState(1);
+  const [sharedExam, setSharedExam] = useState(false);
+  const [lifecycle, setLifecycle] = useState<'published' | 'draft'>('published');
   const [openAt, setOpenAt] = useState(() => toLocal(Date.now()));
   const [closeAt, setCloseAt] = useState(() => toLocal(Date.now() + 7 * 86400000));
   const [duration, setDuration] = useState<number>(durationMin);
   const [variantMode, setVariantMode] = useState<'per_student' | 'random' | 'list'>('per_student');
   const [variantList, setVariantList] = useState<Record<number, string>>({});
-  const roster = useAsync(async () => isOpen && variantMode === 'list' ? [...new Map<number, any>((await Promise.all(classIds.map(c => get(`/api/classes/${c}`)))).flatMap(r => r.students ?? []).map((s: any): [number, any] => [s.id, s])).values()] : [], [isOpen, variantMode, classIds.join(',')]);
+  const [targeted, setTargeted] = useState(false);
+  const [studentIds, setStudentIds] = useState<number[]>([]);
+  const roster = useAsync(async () => {
+    if (!isOpen || (!targeted && variantMode !== 'list')) return [];
+    const classrooms = await Promise.all(classIds.map(id => get<{ students: { id: number; name?: string; display_name?: string; displayName?: string }[] }>(`/api/classes/${id}`)));
+    return [...new Map(classrooms.flatMap(room => room.students ?? []).map(student => [student.id, student])).values()];
+  }, [isOpen, targeted, variantMode, classIds.join(',')]);
   const variants = useAsync(async () => isOpen && variantMode === 'list' ? (await get(`/api/exams/${examId}`)).exam.variants as string[] : [], [isOpen, variantMode, examId]);
   const [showResult, setShowResult] = useState<'score_only_until_close' | 'after_close' | 'after_submit'>('score_only_until_close');
   const [resultCustom, setResultCustom] = useState(false);
@@ -55,6 +64,15 @@ export function AssignExamDrawer({
       setShowResult(next === 'exam' ? 'score_only_until_close' : 'after_submit');
     }
   };
+
+  useEffect(() => {
+    setTargeted(false);
+    setMaxAttempts(1);
+    setSharedExam(false);
+    setLifecycle('published');
+    setStudentIds([]);
+    setVariantList({});
+  }, [isOpen, examId]);
 
   useEffect(() => {
     setDuration(durationMin);
@@ -79,6 +97,7 @@ export function AssignExamDrawer({
 
   const classes = (data?.classes ?? []).filter(c => !c.archived_at);
   const validSelected = classIds.filter((cid) => classes.some((c: any) => c.id === cid));
+  const attemptLimit = mode === 'homework' && writtenWork ? 1 : maxAttempts;
 
   const toggleClass = (cid: number) => {
     setClassIds((prev) => (prev.includes(cid) ? prev.filter((x) => x !== cid) : [...prev, cid]));
@@ -89,26 +108,39 @@ export function AssignExamDrawer({
       toast('Vui lòng chọn ít nhất một lớp học.');
       return;
     }
-    if (busy || (variantMode === 'list' && (roster.loading || roster.error || variants.loading || variants.error))) return;
+    if (busy || ((targeted || variantMode === 'list') && (roster.loading || roster.error)) ||
+        (variantMode === 'list' && (variants.loading || variants.error))) return;
+    const selected = (roster.data ?? []).filter(student => studentIds.includes(student.id)).map(student => student.id);
+    if (targeted && !selected.length) {
+      toast('Chọn ít nhất một học sinh nhận bài.');
+      return;
+    }
     if (!openAt || !closeAt || !(new Date(closeAt).getTime() > new Date(openAt).getTime())) { toast('Giờ đóng phải sau giờ mở.'); return; }
     setBusy(true);
     try {
-      await post('/api/assignments', {
+      const created = await post<{ ids: number[]; sharedExamId?: number }>('/api/assignments', {
         examId,
         classIds: validSelected,
+        sharedExam: sharedExam && validSelected.length >= 2,
+        studentIds: targeted ? selected : undefined,
         mode,
+        lifecycle,
+        maxAttempts: attemptLimit,
         writtenWork: mode === 'homework' && writtenWork,
         variantMode,
-        variantList: variantMode === 'list' ? Object.fromEntries((roster.data ?? []).filter(s => variantList[s.id]).map(s => [s.id, variantList[s.id]])) : undefined,
+        variantList: variantMode === 'list' ? Object.fromEntries((roster.data ?? []).filter(s => variantList[s.id] && (!targeted || selected.includes(s.id))).map(s => [s.id, variantList[s.id]])) : undefined,
         openAt: new Date(openAt).getTime(),
         closeAt: new Date(closeAt).getTime(),
         durationMin: mode === 'exam' ? Math.max(5, Number(duration) || durationMin) : durationMin,
         showResult,
       });
-      toast(`Đã giao đề "${examTitle}" cho ${validSelected.length} lớp!`);
+      if (lifecycle === 'draft') toast('Đã lưu bản nháp.');
+      else toast(`Đã giao đề "${examTitle}" cho ${targeted ? `${selected.length} học sinh` : `${validSelected.length} lớp`}.`);
       onAssigned?.(validSelected);
       onClose();
-      if (!stayHere) {
+      if (created.sharedExamId || (lifecycle === 'draft' && created.ids.length === 1)) {
+        go(user?.role === 'admin' ? `/bai-giao/${created.ids[0]}` : `/lop/${validSelected[0]}/ket-qua/${created.ids[0]}`);
+      } else if (!stayHere) {
         go(validSelected.length === 1 ? `/lop/${validSelected[0]}/bai-giao` : '/lop-hoc');
       }
     } catch (e: any) {
@@ -193,6 +225,25 @@ export function AssignExamDrawer({
                 )}
               </section>
 
+              {validSelected.length >= 2 && <label className="small">
+                <input type="checkbox" checked={sharedExam} onChange={event => setSharedExam(event.target.checked)} /> Tổ chức thành một kỳ thi chung
+              </label>}
+              <fieldset className="stack" style={{ gap: 8 }}>
+                <legend className="small strong">Người nhận bài</legend>
+                <label className="small">
+                  <input type="checkbox" checked={targeted} onChange={event => setTargeted(event.target.checked)} /> Chỉ giao cho học sinh được chọn
+                </label>
+                {targeted && (roster.loading ? <Loading text="Đang tải danh sách học sinh…" /> : roster.error
+                  ? <ErrorBox error={roster.error} onRetry={roster.reload} />
+                  : (roster.data ?? []).length ? (roster.data ?? []).map(student => (
+                    <label key={student.id} className="small">
+                      <input type="checkbox" checked={studentIds.includes(student.id)}
+                        onChange={event => setStudentIds(current => event.target.checked ? [...current, student.id] : current.filter(id => id !== student.id))} />
+                      {' '}{student.name ?? student.display_name ?? student.displayName ?? `#${student.id}`}
+                    </label>
+                  )) : <p className="small muted">Chọn lớp có học sinh để lập danh sách người nhận.</p>)}
+              </fieldset>
+
               <section className="stack" style={{ gap: 8 }}>
                 <label className="small strong">Hình thức giao bài</label>
                 <div className="seg" style={{ width: '100%', display: 'flex' }}>
@@ -275,7 +326,8 @@ export function AssignExamDrawer({
                   <select
                     id="drawer-results"
                     className="input"
-                    value={showResult}
+                    value={(sharedExam && validSelected.length >= 2) || attemptLimit > 1 ? 'after_close' : showResult}
+                    disabled={(sharedExam && validSelected.length >= 2) || attemptLimit > 1}
                     onChange={(e) => {
                       setResultCustom(true);
                       setShowResult(e.target.value as any);
@@ -288,11 +340,29 @@ export function AssignExamDrawer({
                 </div>
               </section>
 
+              <section className="grid-2">
+                <div className="field">
+                  <label htmlFor="drawer-lifecycle">Trạng thái tạo bài</label>
+                  <select id="drawer-lifecycle" className="input" value={lifecycle} onChange={event => setLifecycle(event.target.value as typeof lifecycle)}>
+                    <option value="published">Phát hành khi lưu</option>
+                    <option value="draft">Lưu bản nháp</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="drawer-attempts">Số lượt làm</label>
+                  <select id="drawer-attempts" className="input" value={attemptLimit}
+                    disabled={mode === 'homework' && writtenWork} onChange={event => setMaxAttempts(Number(event.target.value))}>
+                    {Array.from({ length: 10 }, (_, index) => <option key={index + 1}>{index + 1}</option>)}
+                  </select>
+                </div>
+                {attemptLimit > 1 && <p className="small muted">Bài nhiều lượt công bố điểm và đáp án sau khi đóng.</p>}
+              </section>
+
               {variantMode === 'list' && <section className="stack">
                 <p className="tiny muted">Những học sinh chưa chỉ định mã sẽ được chia tự động.</p>
                 {(roster.loading || variants.loading) && <Loading />}
                 {(roster.error || variants.error) && <ErrorBox error={roster.error || variants.error || 'Không tải được danh sách.'} />}
-                {(roster.data ?? []).map(s => <label className="row between" key={s.id}>
+                {(roster.data ?? []).filter(s => !targeted || studentIds.includes(s.id)).map(s => <label className="row between" key={s.id}>
                   <span>{s.display_name ?? s.name}</span>
                   <select className="input" style={{ width: 'auto' }} value={variantList[s.id] ?? ''} onChange={e => setVariantList(old => ({ ...old, [s.id]: e.target.value }))}>
                     <option value="">Tự chia</option>
@@ -314,7 +384,7 @@ export function AssignExamDrawer({
             disabled={busy || !validSelected.length || (variantMode === 'list' && (roster.loading || !!roster.error || variants.loading || !!variants.error))}
             onClick={() => handleSubmit(true)}
           >
-            Giao &amp; Ở lại
+            {lifecycle === 'draft' ? 'Lưu nháp & ở lại' : 'Giao & Ở lại'}
           </button>
           <button
             type="button"
@@ -322,7 +392,7 @@ export function AssignExamDrawer({
             disabled={busy || !validSelected.length || (variantMode === 'list' && (roster.loading || !!roster.error || variants.loading || !!variants.error))}
             onClick={() => handleSubmit(false)}
           >
-            <Send size={14} /> {busy ? 'Đang giao…' : `Giao cho ${validSelected.length || '…'} lớp`}
+            <Send size={14} /> {busy ? 'Đang lưu…' : lifecycle === 'draft' ? 'Lưu bản nháp' : `Giao cho ${targeted ? `${studentIds.length} học sinh` : `${validSelected.length || '…'} lớp`}`}
           </button>
         </footer>
       </aside>

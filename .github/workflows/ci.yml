@@ -31,60 +31,14 @@ jobs:
       - name: TypeScript typecheck & lint
         run: npm run typecheck
 
-      - name: Run frontend pure-logic unit tests
-        run: npx tsx --test "src/utils/*.test.ts"
+      - name: Run project tests
+        run: npm test
 
-      - name: Run core security, math, grading & reliability tests
-        run: |
-          node --test \
-            tests/audit-regressions.test.mjs \
-            tests/security-hardening.test.mjs \
-            tests/breakthrough-core.test.mjs \
-            tests/grading.test.mjs \
-            tests/formulas.test.mjs \
-            tests/generate.test.mjs \
-            tests/diagnose.test.mjs \
-            tests/math-verify.test.mjs \
-            tests/math-api.test.mjs \
-            tests/core-engines.test.mjs \
-            tests/duplicate-detector.test.mjs \
-            tests/editor-document.test.mjs \
-            tests/exam-catalog.test.mjs \
-            tests/exam-storage.test.mjs \
-            tests/security-rbac.test.mjs \
-            tests/classroom-modules.test.mjs \
-            tests/class-navigation.test.mjs \
-            tests/import-upgrade.test.mjs \
-            tests/import-quality.test.mjs \
-            tests/import.test.mjs \
-            tests/images.test.mjs \
-            tests/import-jobs.test.mjs \
-            tests/import-jobs-api.test.mjs \
-            tests/importreview.test.mjs \
-            tests/ai-import.test.mjs \
-            tests/pdf-ocr-api.test.mjs \
-            tests/package.test.mjs \
-            tests/omr-api.test.mjs \
-            tests/pdf-scan.test.mjs \
-            tests/progress.test.mjs \
-            tests/pwa.test.mjs \
-            tests/reports.test.mjs \
-            tests/search.test.mjs \
-            tests/startup.test.mjs \
-            tests/setup.test.mjs \
-            tests/lesson-admin.test.mjs \
-            tests/learning.test.mjs \
-            tests/spaced.test.mjs \
-            tests/student-redesign.test.mjs \
-            tests/variants.test.mjs \
-            tests/student-features.test.mjs \
-            tests/student-accounts.test.mjs \
-            tests/teacher-asset-security.test.mjs \
-            tests/word.test.mjs \
-            tests/bench.test.mjs \
-            tests/reliability.test.mjs \
-            tests/result-visibility-security.test.mjs \
-            server/historyPdf.test.mjs
+      - name: Concurrent exams, OCR and SQLite recovery
+        env:
+          SMARTEXAM_LOAD_DISK: "1"
+          SMARTEXAM_LOAD_STUDENTS: "500"
+        run: node --test --test-name-pattern 'không mất bài, không trùng bài|Sao lưu rồi khôi phục' tests/reliability.test.mjs
 
       - name: Production Vite build
         run: npm run build
@@ -95,8 +49,8 @@ jobs:
       - name: Install Chromium for UI regression
         run: npx playwright install --with-deps chromium
 
-      - name: Teacher workspace browser smoke (desktop and mobile)
-        run: node tests/teacher-browser-smoke.mjs
+      - name: Teacher and student browser smoke
+        run: npm run test:browser
 
       - name: Dependency audit (high/critical gate)
         run: npm audit --omit=dev --audit-level=high
