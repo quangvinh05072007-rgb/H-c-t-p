@@ -113,6 +113,10 @@ try {
   const answers = signedOut.getByRole('group', { name: 'Các phương án trả lời' });
   await answers.waitFor();
   assert.match(await answers.ariaSnapshot(), /Các phương án trả lời/);
+  assert.match(await answers.ariaSnapshot(), /button "A(?: |")/);
+  assert.equal(await signedOut.getByRole('main').count(), 1);
+  assert.ok(await answers.locator('math').count() > 0, 'Math choices expose MathML');
+
   const linkedAttempt = app.db.get('SELECT id FROM attempts WHERE assignment_id = ?', linkedId);
   assert.ok(signedOut.url().endsWith('/#/thi/' + linkedAttempt.id));
   console.log('Student logged-out assignment link resumes after login: PASS');

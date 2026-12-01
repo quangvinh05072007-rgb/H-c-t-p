@@ -23,3 +23,5 @@ Luồng kỳ thi chung kiểm tra Admin mở danh sách, vào báo cáo một l�
 - Quản trị mở kho tài sản bằng bàn phím, kiểm tra tên vùng tìm kiếm và bộ lọc, tạo và phát hành kỳ thi nhiều lớp bằng các điều khiển có thể tiếp cận bằng Tab.
 - Học sinh mở bài đã giao, chọn đáp án và xác nhận nộp bằng bàn phím. Bộ kiểm thử giữ ca mất mạng, tải lại và kiểm tra nộp thành công sau khi mạng khôi phục.
 - Playwright kiểm tra tên, vai trò, nhóm phương án và liên kết trong cây trợ năng Chromium.
+
+NVDA 2026.3.1 trên Windows với Chromium đã đọc bộ lọc kho tài sản, thông báo tài sản được lưu trữ và hộp thoại xác nhận nộp bài. Lần chạy đầu phát hiện phòng thi có hai landmark chính lồng nhau và các nút phương án chỉ có công thức thiếu tên. Phòng thi dùng một landmark chính và một vùng câu hỏi có tên. Nút phương án chứa chữ cái, công thức có MathML. Hồi quy Chromium kiểm tra ba điều kiện này.

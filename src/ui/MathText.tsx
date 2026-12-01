@@ -11,7 +11,7 @@ function renderMath(src: string, display: boolean) {
   if (hit) return hit;
   let html: string;
   try {
-    html = katex.renderToString(src, { displayMode: display, throwOnError: false, strict: 'ignore', output: 'html' });
+    html = katex.renderToString(src, { displayMode: display, throwOnError: false, strict: 'ignore', output: 'htmlAndMathml' });
   } catch {
     html = `<code>${src.replace(/[&<>'"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string)}</code>`;
   }

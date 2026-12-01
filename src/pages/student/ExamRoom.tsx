@@ -548,11 +548,11 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
       {/* 2. Main Focus Exam Workspace */}
       <div className="exam-focus-workspace">
         {/* Left / Center Viewport: Question Card */}
-        <main className="exam-question-viewport">
+        <section className="exam-question-viewport" aria-labelledby="exam-current-question">
           <div className="card exam-question-card is-clean">
             {/* Minimal Question Header: Only Câu N + Flag */}
             <div className="exam-card-nav-row">
-              <h2 className="exam-q-title tabular-nums">Câu {it.no}</h2>
+              <h2 id="exam-current-question" className="exam-q-title tabular-nums">Câu {it.no}</h2>
 
               <button
                 type="button"
@@ -623,7 +623,7 @@ export function ExamRoom({ attemptId }: { attemptId: number }) {
               )}
             </div>
           </div>
-        </main>
+        </section>
 
         {/* Right Docked Question Palette */}
         <aside className="exam-floating-palette" aria-label="Bảng câu hỏi">

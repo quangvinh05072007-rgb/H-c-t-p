@@ -100,7 +100,7 @@ export function QuestionView({
                   }}
                   aria-pressed={response === i}
                 >
-                  <span className="q-opt-letter" aria-hidden="true">{letter}</span>
+                  <span className="q-opt-letter">{letter}</span>
                   <span className="q-opt-body">
                     <MathText text={o} />
                   </span>
