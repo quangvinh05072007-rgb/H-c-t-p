@@ -1,5 +1,6 @@
 // CSDL SQLite có sẵn trong Node (node:sqlite). Cột *_json lưu JSON.
 import { DatabaseSync } from 'node:sqlite';
+import { configureSqlite } from './modules/operations/dataSafety.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -471,6 +472,7 @@ export function openDb(file) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.function('normalize_vi', { deterministic: true }, normalizeViText);
+  configureSqlite(db);
   db.exec(SCHEMA);
   migrate(db);
   // Dữ liệu cũ: đề còn chép nguyên nội dung câu → chuyển sang bảng chuẩn ngay khi mở CSDL

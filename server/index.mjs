@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { createApp } from './app.mjs';
 import { seedSample } from './seed.mjs';
 import { lanAddresses } from './network.mjs';
+import { resolveDataDir, acquireDataLock } from './modules/operations/dataSafety.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -18,13 +19,17 @@ export function loadConfig() {
 
 export function startServer({ port, viteMiddleware, dataDir: dataDirOverride } = {}) {
   const config = loadConfig();
-  const dataDir = dataDirOverride ?? path.join(root, config.dataDir ?? 'data');
-  const app = createApp({
+  const dataDir = dataDirOverride ?? resolveDataDir(root, config.dataDir);
+  const dbFile = path.join(dataDir, 'smartexam.db');
+  const releaseLock = acquireDataLock(dbFile);
+  let app;
+  try { app = createApp({
     ...config,
-    dbFile: path.join(dataDir, 'smartexam.db'),
+    dbFile,
     backupDir: path.join(dataDir, 'backups'),
     distDir: viteMiddleware ? null : path.join(root, 'dist'),
-  });
+  }); } catch (e) { releaseLock(); throw e; }
+  process.once('exit', releaseLock);
   const demoEnabled = process.env.NODE_ENV !== 'production' && process.env.SMARTEXAM_DEMO === 'true';
   if (demoEnabled && !app.db.get('SELECT id FROM schools LIMIT 1')) seedSample(app);
   const server = http.createServer((req, res) => {
@@ -68,6 +73,7 @@ export function startServer({ port, viteMiddleware, dataDir: dataDirOverride } =
     await app.importJobs.close();
     await closed;
     app.db.close();
+    releaseLock();
     process.exit(0);
   };
   process.on('SIGINT', stop);
