@@ -9,7 +9,10 @@ export function resolveDataDir(root, configured = 'data', env = process.env) {
     const mounts = fs.readFileSync('/proc/self/mountinfo', 'utf8').split('\n');
     const found = mounts.some(line => line.split(' ')[4]?.replace(/\\040/g, ' ') === dir);
     if (!found) throw new Error('Persistent disk is not mounted at ' + dir + '; refusing to create a temporary database.');
-    if (!fs.existsSync(path.join(dir, 'smartexam.db')) && env.SMARTEXAM_ALLOW_INIT !== '1') throw new Error('Database missing. Restore it or explicitly authorize first initialization.');
+    const dbFile = path.join(dir, 'smartexam.db');
+    const initialized = fs.existsSync(path.join(dir, '.smartexam-initialized'));
+    if (!fs.existsSync(dbFile) && (initialized || env.SMARTEXAM_ALLOW_INIT !== '1')) throw new Error('Database missing. Restore it or explicitly authorize first initialization.');
+    if (fs.existsSync(dbFile) && (!fs.statSync(dbFile).isFile() || fs.statSync(dbFile).size === 0)) throw new Error('Existing database is not a valid nonempty file. Restore it before startup.');
   }
   return dir;
 }

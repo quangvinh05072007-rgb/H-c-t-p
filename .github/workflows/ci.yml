@@ -54,3 +54,48 @@ jobs:
 
       - name: Dependency audit (high/critical gate)
         run: npm audit --omit=dev --audit-level=high
+
+  windows-preflight:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node --test tests/v491-preflight.test.mjs tests/v491-data-safety.test.mjs tests/v49-backup.test.mjs tests/v491-child-json.test.mjs
+      - run: node --check scripts/windows-launch.mjs
+
+  docker-persistence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build production container
+        run: docker build -t smartexam-v491 .
+      - name: Verify volume persistence and Python capability
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker volume create se-v491-ci
+          trap 'docker rm -f se-v491-ci-app >/dev/null 2>&1 || true; docker volume rm se-v491-ci >/dev/null 2>&1 || true' EXIT
+          ready() {
+            for i in $(seq 1 90); do
+              if curl -fsS http://127.0.0.1:14700/api/ready; then return 0; fi
+              sleep 1
+            done
+            docker logs se-v491-ci-app
+            return 1
+          }
+          docker run -d --name se-v491-ci-app -p 127.0.0.1:14700:4700 -e SMARTEXAM_ALLOW_INIT=1 -v se-v491-ci:/var/data smartexam-v491
+          ready
+          curl -fsS http://127.0.0.1:14700/api/meta | python3 -c 'import json,sys; assert json.load(sys.stdin)["omrAvailable"]'
+          curl -fsS -o /dev/null -H 'Content-Type: application/json' -d '{"role":"teacher","username":"ci.persist","displayName":"CI Test","password":"ci-test-12345"}' http://127.0.0.1:14700/api/register
+          docker stop se-v491-ci-app
+          docker rm se-v491-ci-app
+          docker run -d --name se-v491-ci-app -p 127.0.0.1:14700:4700 -v se-v491-ci:/var/data smartexam-v491
+          ready
+          curl -fsS -o /dev/null -H 'Content-Type: application/json' -d '{"username":"ci.persist","password":"ci-test-12345"}' http://127.0.0.1:14700/api/login
+          docker stop se-v491-ci-app
+          docker rm se-v491-ci-app
+          if docker run --rm -e SMARTEXAM_ALLOW_INIT=1 smartexam-v491; then echo 'Missing disk must fail'; exit 1; fi

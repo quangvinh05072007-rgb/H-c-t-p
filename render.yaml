@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: smartexam-v491-staging
+    runtime: docker
+    branch: v49-ultimate
+    plan: 2c-4g
+    numInstances: 1
+    autoDeployTrigger: 'off'
+    healthCheckPath: /api/ready
+    disk:
+      name: smartexam-data
+      mountPath: /var/data
+      sizeGB: 10
+    envVars:
+      - key: SMARTEXAM_DATA_DIR
+        value: /var/data
+      - key: SMARTEXAM_REQUIRE_DISK
+        value: '1'
+      - key: SMARTEXAM_ALLOW_INIT
+        sync: false
+      - key: SMARTEXAM_SQLITE_SYNC
+        value: FULL
+      - key: SMARTEXAM_PYTHON
+        value: /opt/omr-venv/bin/python
+      - key: SMARTEXAM_DEMO
+        value: 'false'

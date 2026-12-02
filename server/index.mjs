@@ -30,6 +30,7 @@ export function startServer({ port, viteMiddleware, dataDir: dataDirOverride } =
     distDir: viteMiddleware ? null : path.join(root, 'dist'),
   }); } catch (e) { releaseLock(); throw e; }
   process.once('exit', releaseLock);
+  if (process.env.SMARTEXAM_REQUIRE_DISK === '1') fs.writeFileSync(path.join(dataDir, '.smartexam-initialized'), 'SmartExam database initialized\n', { mode: 0o600 });
   const demoEnabled = process.env.NODE_ENV !== 'production' && process.env.SMARTEXAM_DEMO === 'true';
   if (demoEnabled && !app.db.get('SELECT id FROM schools LIMIT 1')) seedSample(app);
   const server = http.createServer((req, res) => {
