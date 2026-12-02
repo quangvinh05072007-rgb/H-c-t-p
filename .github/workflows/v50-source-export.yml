@@ -1,0 +1,19 @@
+name: Export pinned V49 source
+on:
+  push:
+    branches: [v50-source-export]
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c608ff1989f3096267de3261c5c13a756261a159
+      - run: git archive --format=zip --output=/tmp/V49_SOURCE.zip HEAD
+      - uses: actions/upload-artifact@v4
+        with:
+          name: V49_SOURCE
+          path: /tmp/V49_SOURCE.zip
+          retention-days: 1
