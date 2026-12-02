@@ -696,7 +696,7 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
             <span className="composer-source-features"><span>Nhận diện câu hỏi, công thức và hình ảnh</span><span>Kiểm tra, sửa đáp án trước khi lưu</span><span>Lưu file gốc trong kho riêng</span></span>
             <span className="composer-source-action">Mở màn hình nhập đề <ArrowRight size={16} aria-hidden="true" /></span>
           </button>
-          <button type="button" className="card composer-source is-bank" onClick={() => { setInspectorTab('matrix'); setSource('bank'); }}>
+          <button type="button" className="card composer-source is-bank" onClick={() => { setBp((current) => ({ ...current, cells: current.cells ?? [] })); setInspectorTab('config'); setSource('bank'); }}>
             <span className="composer-source-icon"><Layers size={26} aria-hidden="true" /></span>
             <strong>Tạo đề theo ma trận</strong>
             <span>Chọn chủ đề, mức độ và số câu. Đối chiếu đề A4 trước khi lưu.</span>
