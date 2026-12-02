@@ -31,14 +31,14 @@ export function ExamReviewMap({ questions, issues, visible, prefix }: {
   return (
     <section className="se-review-map" aria-label="Điều hướng rà soát đề">
       <div className="se-review-top">
-        <h3>Rà soát câu hỏi</h3>
-        <strong>{issueCount ? `${issueCount} câu cần kiểm tra` : 'Đã đủ thông tin bắt buộc'}</strong>
+        <h3>Rà soát <span>{questions.length} câu</span></h3>
+        <strong className={issueCount ? 'se-review-status needs-review' : 'se-review-status ready'}>{issueCount ? `${issueCount} câu cần kiểm tra` : 'Đã đủ thông tin bắt buộc'}</strong>
       </div>
       <div className="se-review-points" aria-label="Điểm gốc tối đa theo loại câu">
         {counts.filter((part) => part.count > 0).map((part) => (
           <span key={part.type}>{part.label} <b>{part.count} câu · {pointLabel(part.points)} đ</b></span>
         ))}
-        <span>Tổng điểm gốc <b>{pointLabel(totalPoints)} đ</b></span>
+        <span className="se-review-total">Tổng điểm gốc <b>{pointLabel(totalPoints)} đ</b></span>
       </div>
       <p className="small muted">Hệ thống quy đổi tổng điểm gốc về thang 10 khi chấm.</p>
       <div className="se-review-jump" aria-label="Đi đến câu hỏi">
@@ -75,9 +75,9 @@ export function ExamReviewAnswer({ question, number, disabled, onChange }: {
   const options = question.options ?? [];
   const answer = Array.isArray(question.answer) ? question.answer : [];
   return (
-    <div className="se-review-answer">
-      <div className="se-review-top">
-        <strong>Đáp án và điểm</strong>
+    <div className={`se-review-answer${question.type === 'tf' ? ' is-grouped' : ''}`}>
+      <div className="se-review-answer-label">
+        <strong>Đáp án</strong>
         <span className="se-review-score">{pointLabel(maxPoints(question.type))} đ tối đa</span>
       </div>
       {question.type === 'mcq' && (

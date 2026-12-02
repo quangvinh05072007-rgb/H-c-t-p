@@ -683,7 +683,7 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
             if (window.confirm('Quay lại chọn cách tạo đề? Bản đang đối chiếu sẽ bị đóng.')) setSource(null);
           }}>Đổi cách tạo</button>}
           <h1>{source === 'word' ? 'Nhập đề có sẵn' : 'Tạo đề thi'}</h1>
-          <p className="nx-header-sub">{source === 'word' ? 'Nhập tài liệu của bạn, kiểm tra nội dung rồi lưu và giao đề.' : 'Chọn cách bắt đầu. Sau khi rà soát, bạn có thể lưu đề hoặc giao cho lớp.'}</p>
+          <p className="nx-header-sub">{source === 'word' ? 'Tách câu hỏi và rà soát đáp án trước khi lưu.' : 'Chọn nguồn câu hỏi để bắt đầu.'}</p>
         </div>
       </header>
       {source === null && draft.recovered && <div className="row wrap card"><span>Có bản nháp xưởng A4.</span><button className="btn sm" onClick={restoreDraft}>Khôi phục</button><button className="btn sm ghost" onClick={() => void draft.clear()}>Bỏ bản nháp</button></div>}
@@ -692,20 +692,19 @@ export function ExamBuilder({ initialSource }: { initialSource?: 'bank' | 'word'
           <button type="button" className="card composer-source is-word" onClick={() => setSource('word')}>
             <span className="composer-source-icon"><FilePlus2 size={26} aria-hidden="true" /></span>
             <strong>Nhập đề có sẵn</strong>
-            <span>Tải Word, PDF, Excel hoặc dán văn bản và nhập từ ảnh.</span>
-            <span className="composer-source-features"><span>Nhận diện câu hỏi, công thức và hình ảnh</span><span>Kiểm tra, sửa đáp án trước khi lưu</span><span>Lưu file gốc trong kho riêng</span></span>
-            <span className="composer-source-action">Mở màn hình nhập đề <ArrowRight size={16} aria-hidden="true" /></span>
+            <span>Từ Word, PDF, Excel, ảnh hoặc văn bản.</span>
+            <span className="composer-source-action">Nhập đề <ArrowRight size={16} aria-hidden="true" /></span>
           </button>
           <button type="button" className="card composer-source is-bank" onClick={() => { setBp((current) => ({ ...current, cells: current.cells ?? [] })); setInspectorTab('config'); setSource('bank'); }}>
             <span className="composer-source-icon"><Layers size={26} aria-hidden="true" /></span>
             <strong>Tạo đề theo ma trận</strong>
-            <span>Chọn chủ đề, mức độ và số câu. Đối chiếu đề A4 trước khi lưu.</span>
+            <span>Chọn chủ đề, mức độ và số câu.</span>
             <span className="composer-source-action">Lập ma trận <ArrowRight size={16} aria-hidden="true" /></span>
           </button>
           <button type="button" className="card composer-source" onClick={() => { setInspectorTab('bank'); setSource('bank'); }}>
             <span className="composer-source-icon"><Database size={26} aria-hidden="true" /></span>
             <strong>Chọn câu để soạn đề</strong>
-            <span>Tìm câu trong ngân hàng hoặc tự thêm câu mới vào bản đề A4.</span>
+            <span>Lấy câu từ ngân hàng hoặc tự viết câu mới.</span>
             <span className="composer-source-action">Chọn câu hỏi <ArrowRight size={16} aria-hidden="true" /></span>
           </button>
         </div>

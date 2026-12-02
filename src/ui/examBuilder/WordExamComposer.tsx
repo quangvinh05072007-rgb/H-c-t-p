@@ -270,7 +270,12 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
         try { if (job.state === 'failed' || job.state === 'cancelled') await post(`/api/exams/import-jobs/${job.id}/retry`, {}); void readWord({ name: job.name }, false, job.id); }
         catch (e) { setError(e instanceof Error ? e.message : 'Không mở được tác vụ.'); }
       }}>{job.state === 'failed' || job.state === 'cancelled' ? 'Thử đọc lại' : 'Tiếp tục'}</button></div>)}</div></details>}
-      <div className="composer-intake card stack">
+      <details className="composer-intake card se-intake" open={!questions.length}>
+        <summary className="se-intake-heading">
+          <span>Nguồn đề</span>
+          {questions.length > 0 && <small>{filename || 'Bản soạn thủ công'}</small>}
+        </summary>
+        <div className="stack se-intake-body">
         <div role="group" aria-label="Cách nhập đề" className="composer-intake-options">
           {sourceOptions.map(({ id, label, icon: SourceIcon }) => (
             <button key={id} type="button" className="btn" aria-pressed={source === id} disabled={busy}
@@ -326,12 +331,13 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
             <button className="btn sm" type="button" disabled={busy || !draft.loaded} onClick={() => void readPhotos()}>Ghép ảnh và đọc đề</button>
           </>}
         </div></div>
-      </div>
+        </div>
+      </details>
       {importProgress && <div className="card row between" role="status"><span>{importProgress}</span><button className="btn sm" onClick={async () => { sequence.current++; const id = currentJob.current; currentJob.current = null; if (id) await post(`/api/exams/import-jobs/${id}/cancel`, {}).catch(() => {}); setBusy(false); setImportProgress(''); }}>Hủy đọc đề</button></div>}
       {scanFile && !busy && <button className="btn" onClick={() => void readWord(scanFile, true)}>Đọc lại bản scan bằng OCR cục bộ</button>}
       <div className="row wrap"><button type="button" className="btn sm" disabled={busy || !draft.loaded || questions.length >= 100} onClick={addQuestion}><Plus size={14}/> Thêm câu thủ công</button>{documentId && <button type="button" className="btn sm" onClick={() => download(`/api/documents/${documentId}`, filename).catch(e => setError(e.message))}><Download size={14}/> Tải file gốc</button>}</div>
       {error && <ErrorBox error={error} />}
-      {warnings.length > 0 && <details className="card" open><summary>{warnings.length} ghi chú khi tách đề</summary>
+      {warnings.length > 0 && <details className="card se-intake"><summary>{warnings.length} ghi chú khi tách đề</summary>
         <ul>{warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>
       </details>}
       {questions.length > 0 && <>
@@ -350,10 +356,12 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
         </details>
         <div className={hasPdf ? 'composer-pdf-review' : undefined}>
         <section aria-label="Đối chiếu câu hỏi" className="stack">
-          <div className="card stack"><div className="row wrap"><label className="row small"><input type="checkbox" checked={compare} onChange={e=>setCompare(e.target.checked)} /> So sánh bản tách ban đầu</label><button className="btn sm" onClick={() => setSelected(questions.map((_,i)=>i))}>Chọn tất cả câu</button><button className="btn sm ghost" onClick={() => setSelected([])}>Bỏ chọn</button></div>
+          <details className="card se-review-bulk">
+            <summary>Đối chiếu nguồn &amp; sửa hàng loạt{selected.length > 0 ? ` · ${selected.length} câu đã chọn` : ''}</summary>
+            <div className="stack"><div className="row wrap"><label className="row small"><input type="checkbox" checked={compare} onChange={e=>setCompare(e.target.checked)} /> So sánh bản tách ban đầu</label><button className="btn sm" onClick={() => setSelected(questions.map((_,i)=>i))}>Chọn tất cả câu</button><button className="btn sm ghost" onClick={() => setSelected([])}>Bỏ chọn</button></div>
           {selected.length > 0 && <div className="row wrap"><span className="small">{selected.length} câu đã chọn</span><select className="input" aria-label="Chuyên đề hàng loạt" value={bulkTopic} onChange={e=>setBulkTopic(e.target.value)}><option value="">Giữ chuyên đề</option>{meta.topics.map(t=><option key={t.code} value={t.code}>{t.name}</option>)}</select><select className="input" aria-label="Mức độ hàng loạt" value={bulkLevel} onChange={e=>setBulkLevel(e.target.value)}><option value="">Giữ mức độ</option><option value="1">Biết</option><option value="2">Hiểu</option><option value="3">Vận dụng</option></select><button className="btn sm" disabled={!bulkTopic&&!bulkLevel} onClick={()=>{setQuestions(questions.map((q,i)=>selected.includes(i)?{...q,...(bulkTopic?{topic:bulkTopic}:{}),...(bulkLevel?{level:Number(bulkLevel)}:{})}:q));setSelected([]);}}>Áp dụng</button></div>}
-          </div>
-          <div className="row between wrap"><h2 id="composer-review-heading" tabIndex={-1}>{questions.length} câu đã tách</h2><div className="seg">
+          </div></details>
+          <div className="row between wrap se-review-heading"><h2 id="composer-review-heading" tabIndex={-1}>{questions.length} câu đã tách</h2><div className="seg">
             <button type="button" className={reviewFilter === 'all' ? 'on' : ''} onClick={() => setReviewFilter('all')}>Tất cả</button>
             <button type="button" className={reviewFilter === 'issues' ? 'on' : ''} onClick={() => setReviewFilter('issues')}>Cần kiểm tra ({issueCount})</button>
           </div></div>

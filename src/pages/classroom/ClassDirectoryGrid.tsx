@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { ErrorBox, fmtScore, Modal } from '../../ui/kit';
+import '../../ui/examBuilder/teacher-workflows.css';
 import {
   DirectoryFilterState,
   formatDeadlineShort,
@@ -170,7 +171,7 @@ export function ClassDirectoryGrid({
       : classes.reduce((s, c) => s + Number(c.active_assignments || 0), 0);
 
   return (
-    <div className="cls-scope cls-directory su-page">
+    <div className={`cls-scope cls-directory su-page${role === 'teacher' ? ' se-teacher-directory' : ''}`}>
       <header className="nx-header">
         <div className="nx-header-main">
           <h1>Lớp học của tôi</h1>

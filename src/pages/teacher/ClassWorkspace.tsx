@@ -238,30 +238,24 @@ export function ClassWorkspace({
         <div className="cc-overview">
           <section className="se-class-shortcuts" aria-label="Công việc trong lớp">
             <button type="button" onClick={() => setActiveTab('people')}>
-              <Users size={19} aria-hidden="true" /><span><strong>Học sinh</strong><small>Xem danh sách, thêm học sinh hoặc nhập Excel</small></span><ArrowRight size={15} aria-hidden="true" />
+              <Users size={19} aria-hidden="true" /><span><strong>Học sinh</strong><small>{students.length} học sinh · Nhập Excel</small></span><ArrowRight size={15} aria-hidden="true" />
             </button>
             <button type="button" onClick={() => setActiveTab('quizzes')}>
-              <ClipboardCheck size={19} aria-hidden="true" /><span><strong>Bài tập và đề thi</strong><small>Xem bài đã giao và tiến độ làm bài</small></span><ArrowRight size={15} aria-hidden="true" />
+              <ClipboardCheck size={19} aria-hidden="true" /><span><strong>Bài tập và đề thi</strong><small>{stats.openAll.length} bài đang mở</small></span><ArrowRight size={15} aria-hidden="true" />
             </button>
             <button type="button" onClick={() => setActiveTab('announcements')}>
-              <Bell size={19} aria-hidden="true" /><span><strong>Bảng tin</strong><small>Thông báo và nhắc việc cho lớp</small></span><ArrowRight size={15} aria-hidden="true" />
+              <Bell size={19} aria-hidden="true" /><span><strong>Bảng tin</strong><small>{announcements.length} thông báo</small></span><ArrowRight size={15} aria-hidden="true" />
             </button>
             <button type="button" onClick={() => { setResultTab('scores'); setActiveTab('grades'); }}>
-              <BarChart3 size={19} aria-hidden="true" /><span><strong>Bảng điểm</strong><small>Xem kết quả theo bài đã giao</small></span><ArrowRight size={15} aria-hidden="true" />
+              <BarChart3 size={19} aria-hidden="true" /><span><strong>Bảng điểm</strong><small>{assignments.reduce((sum, a) => sum + Number(a.submitted || 0), 0)} lượt nộp</small></span><ArrowRight size={15} aria-hidden="true" />
             </button>
           </section>
           {!cls.archived_at && <div className="se-class-start">
             <a className="btn" href={`#/tai-de?classId=${id}`}><Plus size={15} aria-hidden="true" /> Nhập đề cho lớp</a>
             <a className="btn" href={`#/ra-de?classId=${id}`}><Layers size={15} aria-hidden="true" /> Tạo đề cho lớp</a>
           </div>}
-          <div className="cc-metrics" aria-label="Số liệu lớp">
-            <button type="button" onClick={() => setActiveTab('people')}><strong>{students.length}</strong><span>Học sinh</span></button>
-            <button type="button" onClick={() => setActiveTab('quizzes')}><strong>{stats.openAll.length}</strong><span>Bài đang mở</span></button>
-            <button type="button" onClick={() => { setResultTab('scores'); setActiveTab('grades'); }}><strong>{assignments.reduce((sum, a) => sum + Number(a.submitted || 0), 0)}</strong><span>Lượt nộp bài</span></button>
-            <button type="button" onClick={() => { setResultTab('scores'); setActiveTab('grades'); }}><strong>{stats.avgClassScore === null ? '—' : fmtScore(stats.avgClassScore)}</strong><span>TB các bài đã chấm</span></button>
-          </div>
           <section className="cc-section">
-            <div className="cc-section-head"><h2>Bài giao gần đây</h2><button type="button" className="cls-text-link" onClick={() => setActiveTab('quizzes')}>Xem tất cả <ArrowRight size={14} /></button></div>
+            <div className="cc-section-head"><div><h2>Bài giao gần đây</h2>{stats.avgClassScore !== null && <small className="muted tabular-nums">TB các bài đã chấm: {fmtScore(stats.avgClassScore)}</small>}</div><button type="button" className="cls-text-link" onClick={() => setActiveTab('quizzes')}>Xem tất cả <ArrowRight size={14} /></button></div>
             {!assignments.length ? <div className="cc-empty">Chưa có bài giao. <a href={`#/thu-vien?classId=${id}`}>Giao đề đầu tiên</a></div> :
               [...assignments].sort((a,b) => Number(stats.openAll.some(x => x.id === b.id)) - Number(stats.openAll.some(x => x.id === a.id)) || b.id - a.id).slice(0, 5).map(a => (
               <div className="cc-assignment-row" key={a.id}>
