@@ -1,93 +1,37 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { spawn } from 'node:child_process';
+import { runChildJson } from './modules/operations/childJson.mjs';
 import { escapeHtml } from './security.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const omrPython = path.join(
-  root,
-  'data/ocr-runtime',
-  process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python'
-);
-
-export function isOmrAvailable() {
-  return fs.existsSync(omrPython) && fs.existsSync(path.join(root, 'tools/omr_processor.py'));
+export const omrPython = process.env.SMARTEXAM_PYTHON || path.join(root, 'data/ocr-runtime', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
+const scriptPath = path.join(root, 'tools/omr_processor.py');
+let probe = null, probeUntil = 0, probePending = null, active = 0;
+export async function isOmrAvailable() {
+  if (!fs.existsSync(scriptPath)) return false;
+  if (!process.env.SMARTEXAM_PYTHON && !fs.existsSync(omrPython)) return false;
+  if (Date.now() < probeUntil) return probe;
+  if (!probePending) {
+    probePending = runChildJson(omrPython, ['-c', 'import cv2,numpy,json;print(json.dumps({"ready":True}))'], { cwd:root, timeoutMs:5000, maxBytes:65536 })
+      .then(r => { probe = r.ok && r.value?.ready === true; probeUntil = Date.now() + 60000; return probe; })
+      .finally(() => { probePending = null; });
+  }
+  return probePending;
 }
 
-export function processOmrImage(imageBuffer, { timeoutMs = 15000 } = {}) {
-  return new Promise((resolve) => {
-    if (!isOmrAvailable()) {
-      return resolve({
-        success: false,
-        error: 'Chưa cài đặt OpenCV/Python OMR runtime trong data/ocr-runtime.',
-      });
-    }
-
-    const scriptPath = path.join(root, 'tools/omr_processor.py');
-    const child = spawn(omrPython, [scriptPath, '-'], {
-      cwd: root,
-      windowsHide: true,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
-
-    let stdout = '';
-    let stderr = '';
-    let settled = false;
-
-    const timer = setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        child.kill();
-        resolve({
-          success: false,
-          error: 'Quá thời gian xử lý phiếu chấm trắc nghiệm (timeout).',
-        });
-      }
-    }, timeoutMs);
-
-    child.stdout.on('data', (d) => {
-      stdout += d.toString('utf8');
-    });
-
-    child.stderr.on('data', (d) => {
-      stderr += d.toString('utf8');
-    });
-
-    child.on('close', (code) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      if (code !== 0 && !stdout) {
-        return resolve({
-          success: false,
-          error: `Lỗi nhận dạng OMR: ${stderr.trim() || `Exit code ${code}`}`,
-        });
-      }
-      try {
-        const parsed = JSON.parse(stdout.trim());
-        resolve(parsed);
-      } catch (err) {
-        resolve({
-          success: false,
-          error: `Không thể đọc kết quả nhận dạng phiếu: ${err.message}`,
-        });
-      }
-    });
-
-    child.on('error', (err) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve({
-        success: false,
-        error: `Không thể khởi động tiến trình OMR: ${err.message}`,
-      });
-    });
-
-    child.stdin.write(imageBuffer);
-    child.stdin.end();
-  });
+export async function processOmrImage(imageBuffer, { timeoutMs = 15000 } = {}) {
+  const unavailable = { success:false, code:'OMR_UNAVAILABLE', error:'Máy chủ chưa có Python/OpenCV hoạt động. Có thể nhập đáp án thủ công; thi trực tuyến không bị ảnh hưởng.' };
+  if (active >= 2) return { success:false, code:'OMR_BUSY', error:'Máy chủ đang xử lý phiếu khác. Vui lòng thử lại hoặc nhập đáp án thủ công.' };
+  active++;
+  try {
+    if (!await isOmrAvailable()) return unavailable;
+    const result = await runChildJson(omrPython, [scriptPath, '-'], { cwd:root, input:imageBuffer, timeoutMs });
+    if (!result.ok || result.value?.success !== true) return { success:false, code:'OMR_FAILED', error:'Không nhận dạng được phiếu. Hãy kiểm tra ảnh, thử lại hoặc nhập đáp án thủ công.' };
+    const v = result.value;
+    if (!Array.isArray(v.partI) || !Array.isArray(v.partII) || !Array.isArray(v.partIII)) return { success:false, code:'OMR_FAILED', error:'Kết quả nhận dạng không hợp lệ. Vui lòng nhập đáp án thủ công.' };
+    return v;
+  } finally { active--; }
 }
 
 /**

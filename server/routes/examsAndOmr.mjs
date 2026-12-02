@@ -834,7 +834,7 @@ export function registerExamAndOmrRoutes(ctx) {
 
   route('POST', '/api/omr/scan', STAFF, async ({ raw, body }) => {
     let buf = raw;
-    if ((!buf || !buf.length) && typeof body?.imageBase64 === 'string') {
+    if (typeof body?.imageBase64 === 'string') {
       const cleanB64 = body.imageBase64.replace(/^data:image\/\w+;base64,/, '');
       if (cleanB64.length > 8 * 1024 * 1024) fail(413, 'Ảnh phiếu quá lớn (tối đa 6 MB).');
       buf = Buffer.from(cleanB64, 'base64');
@@ -846,7 +846,7 @@ export function registerExamAndOmrRoutes(ctx) {
     const isWebp = buf.length >= 12 && buf.subarray(0, 4).toString() === 'RIFF' && buf.subarray(8, 12).toString() === 'WEBP';
     if (!isPng && !isJpg && !isWebp) fail(400, 'Chỉ nhận ảnh phiếu định dạng PNG, JPG hoặc WebP hợp lệ.');
     const result = await processOmrImage(buf);
-    if (!result.success) fail(422, result.error || 'Không thể nhận diện phiếu trả lời.');
+    if (!result.success) fail(result.code === 'OMR_BUSY' || result.code === 'OMR_UNAVAILABLE' ? 503 : 422, result.error || 'Không thể nhận diện phiếu trả lời.', { code: result.code ?? 'OMR_FAILED' });
     return result;
   });
 

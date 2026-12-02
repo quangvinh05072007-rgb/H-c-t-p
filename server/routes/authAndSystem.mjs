@@ -179,7 +179,7 @@ export function registerAuthAndSystemRoutes(ctx) {
   });
 
   // ---- siêu dữ liệu 4 tầng kiến thức ----
-  route('GET', '/api/meta', null, ({ user }) => ({
+  route('GET', '/api/meta', null, async ({ user }) => ({
     strands: STRANDS,
     topics: TOPICS.map(({ code, grade, strand, name, forms }) => ({
       code,
@@ -196,7 +196,7 @@ export function registerAuthAndSystemRoutes(ctx) {
     types: QUESTION_TYPES,
     officialBlueprint: OFFICIAL_BLUEPRINT,
     mathVerifyAvailable: isMathVerifyAvailable(),
-    omrAvailable: isOmrAvailable(),
+    omrAvailable: await isOmrAvailable(),
     teacherRegistrationRequiresInvite: teacherPolicy === 'invite',
     coreEngines: {
       computeEngine: true,
