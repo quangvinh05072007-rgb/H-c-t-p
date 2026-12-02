@@ -2,6 +2,8 @@ import { useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
+  CircleMinus,
+  CircleX,
   Download,
   Eye,
   Loader2,
@@ -16,6 +18,7 @@ import { download, get, post } from '../../api';
 import { Bar, ErrorBox, ErrorTypeBadge, fmtDateTime, fmtScore, go, Loading, Modal, pct, useApp, useAsync } from '../../ui/kit';
 import { QuestionView } from '../../ui/Question';
 import { formatHistoryDuration } from '../../utils/historyHelpers';
+import './result-page.css';
 
 const PART_NAMES: Record<'I' | 'II' | 'III', string> = {
   I: 'Phần I: Trắc nghiệm nhiều lựa chọn',
@@ -298,19 +301,19 @@ export function ResultPage({
   const blankCount = rItems.filter((x: any) => x.diagnosis?.kind === 'blank').length;
   const wrongCount = Math.max(0, rItems.length - correctCount - blankCount);
   const delta = data.previous?.score10 != null ? Math.round((r.score10 - data.previous.score10) * 100) / 100 : null;
-  const tone = r.score10 >= 8 ? 'good' : r.score10 >= 6.5 ? 'primary' : r.score10 >= 5 ? 'warn' : 'bad';
+  const scoreProgress = Math.min(100, Math.max(0, r.score10 * 10));
   const activeParts = (['I', 'II', 'III'] as const).filter((p) => r.byPart?.[p]?.max);
   const totalTimeSec = Object.values(data.times ?? {}).reduce((sum: number, v: any) => sum + (Number(v) > 0 ? Number(v) : 0), 0);
 
   return (
-    <div className="su-page rp3-page" style={{ maxWidth: 920, ...(embedded ? { margin: '0 auto', padding: '24px 20px 56px' } : {}) }}>
-      <header className="rp3-head">
+    <div className={`su-page student-result${embedded ? ' is-embedded' : ''}`}>
+      <header className="student-result-head">
         <div>
-          <button type="button" className="su-link" onClick={handleBack} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginBottom: 6 }}>
+          <button type="button" className="su-link student-result-back" onClick={handleBack}>
             <ArrowLeft size={14} aria-hidden="true" /> {resolvedBackLabel}
           </button>
           <h1>{data.title}</h1>
-          <p className="rp3-meta tabular-nums">
+          <p className="student-result-meta tabular-nums">
             <span>{categoryLabel}</span>
             {data.className && (
               <>
@@ -327,7 +330,7 @@ export function ResultPage({
             {durationLabel && (
               <>
                 <span aria-hidden="true">·</span>
-                <span>Thời gian làm: {durationLabel}</span>
+                <span>Thời gian cho phép: {durationLabel}</span>
               </>
             )}
             {data.variantCode && (
@@ -346,115 +349,113 @@ export function ResultPage({
         </div>
       </header>
 
-      {/* Kết quả chính & các hành động cốt lõi */}
-      <section className={`rp-hero is-${tone} rp3-hero`} aria-label="Tổng quan kết quả bài làm">
-        <div className="rp-score">
-          <div className="rp-score-num tabular-nums">
-            {fmtScore(r.score10)}
-            <small>/10</small>
-          </div>
-          <div className="rp-verdict">{verdict(r.score10)}</div>
-          <div className="rp-chips">
+      <section className="student-result-report" aria-label="Tổng quan kết quả bài làm">
+        <div className="student-result-overview">
+          <div className="student-result-score">
+            <h2>Điểm bài làm</h2>
+            <div className="student-result-score-ring">
+              <svg viewBox="0 0 128 128" aria-hidden="true">
+                <circle cx="64" cy="64" r="57" />
+                <circle cx="64" cy="64" r="57" pathLength="100" strokeDasharray={`${scoreProgress} 100`} />
+              </svg>
+              <div className="student-result-score-value tabular-nums">
+                <strong>{fmtScore(r.score10)}</strong><span> / 10</span>
+              </div>
+            </div>
+            <div className="student-result-verdict">{verdict(r.score10)}</div>
             {data.totalAttempts > 1 && (
-              <span className="rp-chip tabular-nums">
+              <span className="student-result-score-note tabular-nums">
                 Lần làm thứ {data.attemptNumber}/{data.totalAttempts}
               </span>
             )}
             {delta !== null && Math.abs(delta) >= 0.01 && (
-              <span className={`rp-chip ${delta > 0 ? 'is-up' : 'is-down'} tabular-nums`}>
-                {delta > 0 ? <TrendingUp size={13} aria-hidden="true" /> : <TrendingDown size={13} aria-hidden="true" />}
-                {delta > 0 ? '+' : '−'}
-                {fmtScore(Math.abs(delta))} so với lần trước ({fmtScore(data.previous.score10)})
+              <span className="student-result-score-note tabular-nums">
+                {delta > 0 ? <TrendingUp size={14} aria-hidden="true" /> : <TrendingDown size={14} aria-hidden="true" />}
+                {delta > 0 ? '+' : '−'}{fmtScore(Math.abs(delta))} so với lần trước ({fmtScore(data.previous.score10)})
               </span>
             )}
           </div>
-        </div>
 
-        <div className="rp-body">
-          {answersVisible ? (
-            <div className="rp-counts">
-              <div className="is-good">
-                <b className="tabular-nums">{correctCount}</b>
-                <span>đúng</span>
-              </div>
-              <div className="is-bad">
-                <b className="tabular-nums">{wrongCount}</b>
-                <span>sai</span>
-              </div>
-              <div className="is-mute">
-                <b className="tabular-nums">{blankCount}</b>
-                <span>bỏ trống</span>
-              </div>
-              {totalTimeSec > 0 && (
-                <div>
-                  <b className="tabular-nums" style={{ fontSize: 16 }}>
-                    <Timer size={13} aria-hidden="true" style={{ verticalAlign: -1, marginRight: 3 }} />
-                    {fmtDurationSec(totalTimeSec)}
-                  </b>
-                  <span>thời lượng ghi nhận</span>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="su-row-meta">Đáp án chi tiết sẽ mở {releaseLabel}.</div>
-          )}
-
-          {activeParts.length > 0 && (
-            <div className="rp-parts">
-              {activeParts.map((p) => (
-                <div key={p} className="rp-part rp3-part-row">
-                  <span className="rp3-part-label">{PART_NAMES[p]}</span>
-                  <div className="su-bar">
-                    <span style={{ width: `${Math.min(100, (r.byPart[p].points / r.byPart[p].max) * 100)}%` }} />
-                  </div>
-                  <b className="tabular-nums">
-                    {fmtScore(r.byPart[p].points)}/{fmtScore(r.byPart[p].max)}
-                  </b>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <div className="rp-actions">
+          <div className="student-result-detail">
             {answersVisible && (
-              <button type="button" className="btn primary" onClick={handleViewAnswers}>
-                <Eye size={15} aria-hidden="true" /> Xem lại bài làm
-              </button>
+              <dl className="student-result-stats">
+                <div className="is-correct">
+                  <dt><CheckCircle2 size={16} aria-hidden="true" /> Câu đúng</dt>
+                  <dd className="tabular-nums">{correctCount}</dd>
+                </div>
+                <div className="is-incorrect">
+                  <dt><CircleX size={16} aria-hidden="true" /> Câu sai</dt>
+                  <dd className="tabular-nums">{wrongCount}</dd>
+                </div>
+                <div className="is-blank">
+                  <dt><CircleMinus size={16} aria-hidden="true" /> Bỏ trống</dt>
+                  <dd className="tabular-nums">{blankCount}</dd>
+                </div>
+              </dl>
             )}
-            {data.canRetake && (
-              <button type="button" className="btn" onClick={handleRetake} disabled={retaking}>
-                <RotateCcw size={15} aria-hidden="true" /> {retaking ? 'Đang tạo đề…' : 'Làm lại đề'}
-              </button>
+
+            {activeParts.length > 0 && (
+              <div className="student-result-parts">
+                <h2>Điểm từng phần</h2>
+                {activeParts.map((p) => (
+                  <div key={p} className="student-result-part">
+                    <div className="student-result-part-label">
+                      <span>{PART_NAMES[p]}</span>
+                      <strong className="tabular-nums">{fmtScore(r.byPart[p].points)} / {fmtScore(r.byPart[p].max)}</strong>
+                    </div>
+                    <div className="student-result-track" aria-hidden="true">
+                      <span style={{ width: `${Math.min(100, Math.max(0, (r.byPart[p].points / r.byPart[p].max) * 100))}%` }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
             )}
-            {data.canDownloadPdf && (
-              <button
-                type="button"
-                className="btn"
-                onClick={handleDownloadPdf}
-                disabled={downloadingPdf}
-                title="Tải đề thi PDF"
-              >
-                {downloadingPdf ? (
-                  <Loader2 size={15} className="hs3-spin" aria-hidden="true" />
-                ) : (
-                  <Download size={15} aria-hidden="true" />
-                )}
-                <span>{downloadingPdf ? 'Đang tải PDF…' : 'Tải đề PDF'}</span>
-              </button>
-            )}
-            {data.canAppeal && (
-              <button
-                type="button"
-                className="btn ghost"
-                onClick={() => {
-                  setAppealReason('');
-                  setAppealOpen(true);
-                }}
-              >
-                <MessageSquareWarning size={15} aria-hidden="true" /> Khiếu nại
-              </button>
+            {answersVisible && totalTimeSec > 0 && (
+              <p className="student-result-time tabular-nums">
+                <Timer size={16} aria-hidden="true" /> Thời lượng ghi nhận <strong>{fmtDurationSec(totalTimeSec)}</strong>
+              </p>
             )}
           </div>
+        </div>
+          <div className="student-result-actions" aria-label="Thao tác với bài làm">
+          {answersVisible && (
+            <button type="button" className="btn primary" onClick={handleViewAnswers}>
+              <Eye size={15} aria-hidden="true" /> Xem lại bài làm
+            </button>
+          )}
+          {data.canRetake && (
+            <button type="button" className="btn" onClick={handleRetake} disabled={retaking}>
+              <RotateCcw size={15} aria-hidden="true" /> {retaking ? 'Đang tạo đề…' : 'Làm lại đề'}
+            </button>
+          )}
+          {data.canDownloadPdf && (
+            <button
+              type="button"
+              className="btn"
+              onClick={handleDownloadPdf}
+              disabled={downloadingPdf}
+              title="Tải đề thi PDF"
+            >
+              {downloadingPdf ? (
+                <Loader2 size={15} className="hs3-spin" aria-hidden="true" />
+              ) : (
+                <Download size={15} aria-hidden="true" />
+              )}
+              <span>{downloadingPdf ? 'Đang tải PDF…' : 'Tải đề PDF'}</span>
+            </button>
+          )}
+          {data.canAppeal && (
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() => {
+                setAppealReason('');
+                setAppealOpen(true);
+              }}
+            >
+              <MessageSquareWarning size={15} aria-hidden="true" /> Khiếu nại
+            </button>
+          )}
         </div>
       </section>
 
