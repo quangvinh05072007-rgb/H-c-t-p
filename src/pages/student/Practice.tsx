@@ -442,7 +442,7 @@ function ExamModeModal({ exam, onClose }: { exam: PracticeExam; onClose: () => v
     if (!exam.openAssignmentId) return;
     setBusy('assignment');
     try {
-      const att = await post<any>(`/api/assignments/${exam.openAssignmentId}/start`, {});
+      const att = await post<{ id: number }>('/api/attempts/start', { assignmentId: exam.openAssignmentId });
       go(`/thi/${att.id}`);
     } catch (err: any) {
       toast(err.message || 'Không mở được bài kiểm tra trên lớp.');
