@@ -13,7 +13,8 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { get, post, setSessionToken } from '../api';
-import { AzotaLogo, Meta, User } from '../ui/kit';
+import { Meta, User } from '../ui/kit';
+import homeLogo from '../assets/smartexam-home-logo.jpg';
 import {
   FieldErrors,
   getMinPasswordLength,
@@ -282,7 +283,7 @@ export function Login({
       <section className="lg-showcase" aria-label="Giới thiệu SmartExam">
         <div className="lg-showcase-inner">
           <div className="lg-showcase-brand">
-            <AzotaLogo size={34} />
+            <img src={homeLogo} alt="Mathematics & AI" width={64} height={64} />
             <span>SmartExam</span>
           </div>
 
