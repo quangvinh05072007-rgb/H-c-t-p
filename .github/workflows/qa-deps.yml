@@ -1,11 +1,11 @@
-name: V50.1 QA dependencies
+name: V50.1 QA browser
 on:
   push:
     branches: [qa-v501-dependencies]
 permissions:
   contents: read
 jobs:
-  linux-deps:
+  linux-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -14,10 +14,11 @@ jobs:
         with:
           node-version: '22.16.0'
       - run: npm ci --no-audit --no-fund
-      - run: tar -czf qa-node-modules.tar.gz node_modules
+      - run: PLAYWRIGHT_BROWSERS_PATH="$PWD/qa-browser" npx playwright install --only-shell chromium
+      - run: tar -czf qa-browser.tar.gz qa-browser
       - uses: actions/upload-artifact@v4
         with:
-          name: qa-node-modules-linux
-          path: qa-node-modules.tar.gz
+          name: qa-playwright-browser-linux
+          path: qa-browser.tar.gz
           compression-level: 0
           retention-days: 1
