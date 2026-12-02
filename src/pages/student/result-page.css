@@ -64,6 +64,8 @@
   margin: 0;
 }
 
+.student-result-score h2 { color: #f0fdfa; }
+
 .student-result-score-ring {
   position: relative;
   display: grid;
@@ -222,5 +224,5 @@
 @media print {
   .student-result-actions, .student-result-back { display: none; }
   .student-result-score { background: white; color: black; }
-  .student-result-score-value span, .student-result-score-note { color: black; }
+  .student-result-score h2, .student-result-score-value span, .student-result-score-note { color: black; }
 }
