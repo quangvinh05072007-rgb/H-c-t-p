@@ -2,7 +2,7 @@ name: SmartExam CI
 
 on:
   push:
-    branches: [main, master, "upgrade/**"]
+    branches: [main, master, "upgrade/**", v49-ultimate]
   pull_request:
     branches: [main, master]
 

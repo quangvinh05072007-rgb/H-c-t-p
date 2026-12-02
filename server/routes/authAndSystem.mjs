@@ -1,6 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
+import { createVerifiedBackup } from '../modules/operations/backup.mjs';
 import { hashPassword, verifyPasswordAsync, newToken } from '../security.mjs';
 import { STRANDS, TOPICS, FORMS, LEVELS, SOURCES, SOURCE_HINT, ERROR_TYPES, QUESTION_TYPES } from '../../shared/topics.mjs';
 import { OFFICIAL_BLUEPRINT } from '../../shared/generate.mjs';
@@ -236,20 +235,7 @@ export function registerAuthAndSystemRoutes(ctx) {
   // ---- sao lưu nội bộ (dùng cho tiến trình định kỳ) ----
   function backupNow(reason = 'auto') {
     if (!config.backupDir) fail(400, 'Chưa cấu hình thư mục sao lưu.');
-    fs.mkdirSync(config.backupDir, { recursive: true });
-    const stamp = new Date(now() + 7 * 3600000).toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 13);
-    const file = path.join(config.backupDir, `smartexam-${stamp}-${reason}.db`);
-    const stagingDir = fs.mkdtempSync(path.join(config.backupDir, '.snapshot-'));
-    const stagingFile = path.join(stagingDir, 'database.db');
-    try {
-      db.raw.exec(`VACUUM INTO '${stagingFile.replace(/'/g, "''")}'`);
-      fs.renameSync(stagingFile, file);
-    } finally {
-      fs.rmSync(stagingDir, { recursive: true, force: true });
-    }
-    const all = fs.readdirSync(config.backupDir).filter((f) => /^smartexam-.*\.db$/.test(f)).sort();
-    for (const old of all.slice(0, Math.max(0, all.length - (config.keepBackups ?? 14)))) fs.rmSync(path.join(config.backupDir, old));
-    return file;
+    return createVerifiedBackup(db.raw, { directory: config.backupDir, reason, now: now(), keep: config.keepBackups ?? 14 });
   }
 
   // ---- tài khoản mẫu (3 vai trò: Quản trị nội dung, Giáo viên, Học sinh) ----
