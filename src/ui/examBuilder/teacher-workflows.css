@@ -1,0 +1,93 @@
+.se-review-map {
+  display: grid;
+  gap: 12px;
+  padding: clamp(14px, 2vw, 20px);
+  border: 1px solid var(--line);
+  border-inline-start: 4px solid var(--primary);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.se-review-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+.se-review-top h3, .se-review-map p { margin: 0; }
+.se-review-top > strong { font-size: .85rem; }
+.se-review-points, .se-review-jump, .se-class-start {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.se-review-points > span {
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: .8rem;
+}
+.se-review-points b { color: var(--ink); }
+.se-review-jump button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  min-width: 44px;
+  min-height: 40px;
+  padding: 4px 7px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+  font-size: .8rem;
+  cursor: pointer;
+}
+.se-review-jump .ready svg { color: var(--good); }
+.se-review-jump .needs-review { background: var(--warn-soft); }
+.se-review-jump .needs-review svg { color: var(--warn); }
+.se-review-jump button:hover { border-color: var(--primary); }
+.se-review-target { scroll-margin-top: 24px; }
+.se-review-target:focus {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.se-review-answer {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.se-review-answer > .input { width: 100%; max-width: 320px; }
+.se-review-score { color: var(--ink-2); font-size: .8rem; }
+.se-review-truths { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; }
+.se-review-truths label { display: grid; gap: 4px; font-size: .8rem; }
+.se-review-truths select { width: 100%; min-width: 0; }
+.se-source-options { grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)); }
+.se-class-shortcuts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.se-class-shortcuts button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 76px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.se-class-shortcuts button:hover { border-color: var(--primary); }
+.se-class-shortcuts svg { color: var(--primary); }
+.se-class-shortcuts span { display: grid; gap: 3px; }
+.se-class-shortcuts small { color: var(--ink-2); }
+@media (max-width: 600px) {
+  .se-class-shortcuts { grid-template-columns: minmax(0, 1fr); }
+}

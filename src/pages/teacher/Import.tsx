@@ -20,6 +20,7 @@ import { ImportSourceCard } from '../../ui/import/ImportSourceCard';
 import { ImportModals } from '../../ui/import/ImportModals';
 import { saveBuilderHandoff } from '../../utils/examHandoff';
 import { TeacherBankHubTabs } from '../../ui/HubSwitchers';
+import { ExamReviewAnswer, ExamReviewMap } from '../../ui/examBuilder/ImportReviewTools';
 
 const problems = importProblems;
 
@@ -918,6 +919,8 @@ export function ImportPage() {
             )}
           </div>
 
+          <ExamReviewMap questions={qs} issues={qs.map(problems)} visible={visibleOrder} prefix="bank-review-question" />
+
           {/* Parsed Questions Stream */}
           <div className="stack" style={{ gap: 10 }}>
             {visibleOrder.length === 0 ? (
@@ -935,7 +938,9 @@ export function ImportPage() {
                 return (
                   <div
                     key={i}
-                    className="card flat"
+                    id={`bank-review-question-${i + 1}`}
+                    tabIndex={-1}
+                    className="card flat se-review-target"
                     style={{
                       borderColor: dup ? '#f59e0b' : isChecked ? 'var(--primary)' : 'var(--line)',
                       background: isChecked ? '#f8fbff' : '#ffffff',
@@ -1109,6 +1114,7 @@ export function ImportPage() {
                       </div>
                     )}
 
+                    {!saved && open !== i && <ExamReviewAnswer question={q} number={i + 1} disabled={busy} onChange={(answer) => update(i, { ...q, answer, answerReviewed: false })} />}
                     {(q.ocrText || q.visualMath) && <label className="row small"><input type="checkbox" checked={q.sourceReviewed === true} onChange={e => update(i, { ...q, sourceReviewed: e.target.checked })} /> Đã đối chiếu ảnh cắt, loại câu và nội dung với bản gốc</label>}
                     {q.answerConflict && <label className="row small"><input type="checkbox" checked={q.answerReviewed === true} onChange={e => update(i, { ...q, answerReviewed: e.target.checked })} /> Đã đối chiếu và xác nhận đáp án mâu thuẫn</label>}
                     {open === i ? (

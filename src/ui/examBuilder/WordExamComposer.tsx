@@ -6,6 +6,7 @@ import { MathText } from '../MathText';
 import { QuestionEditor, type Draft } from '../QuestionEditor';
 import { ErrorBox, go, useApp } from '../kit';
 import { PdfQuestionCrop } from './PdfQuestionCrop';
+import { ExamReviewAnswer, ExamReviewMap } from './ImportReviewTools';
 import { checkExamPhotos, photosToPdf } from './photosToPdf';
 import { useServerDraft } from './useServerDraft';
 import { importProblems, matchImportKey } from '../../../shared/importQuality.mjs';
@@ -211,6 +212,7 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
     setEditing(questions.length); setCropIndex(null); setReviewFilter('all'); setSelected([]); setKeyEntries([]);
   };
   const problems = questions.map(reviewProblems);
+  const visibleQuestions = questions.map((_, index) => index).filter((index) => reviewFilter === 'all' || problems[index].length > 0 || cropIndex === index || editing === index);
   const issueCount = problems.filter(p => p.length).length;
   const durationValid = Number.isInteger(duration) && duration >= 5 && duration <= 300;
   const valid = Boolean(title.trim() && questions.length && !issueCount && durationValid);
@@ -355,12 +357,12 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
             <button type="button" className={reviewFilter === 'all' ? 'on' : ''} onClick={() => setReviewFilter('all')}>Tất cả</button>
             <button type="button" className={reviewFilter === 'issues' ? 'on' : ''} onClick={() => setReviewFilter('issues')}>Cần kiểm tra ({issueCount})</button>
           </div></div>
-          <div className="composer-word-summary">
-            {([['Trắc nghiệm', questions.filter(q => q.type === 'mcq').length], ['Đúng/Sai', questions.filter(q => q.type === 'tf').length], ['Trả lời ngắn', questions.filter(q => q.type === 'short').length], ['Cần kiểm tra', issueCount]] as const).map(([label, n]) => <div key={label}><strong>{n}</strong><span>{label}</span></div>)}
-          </div>
+          <ExamReviewMap questions={questions} issues={problems} visible={visibleQuestions} prefix="word-review-question" />
           {reviewFilter === 'issues' && !issueCount && <p className="small muted">Không phát hiện thiếu trường bắt buộc. Thầy cô vẫn cần kiểm tra tính đúng của đề và đáp án.</p>}
-          {questions.map((question, index) => reviewFilter === 'issues' && !problems[index].length && cropIndex !== index ? null : (
-            <article className="card stack composer-import-question" key={index}>
+          {visibleQuestions.map((index) => {
+            const question = questions[index];
+            return (
+            <article className="card stack composer-import-question se-review-target" key={index} id={`word-review-question-${index + 1}`} tabIndex={-1}>
               <div className="row between wrap">
                 <label className="row"><input type="checkbox" aria-label={`Chọn câu ${index+1}`} checked={selected.includes(index)} onChange={e=>setSelected(old=>e.target.checked?[...old,index]:old.filter(i=>i!==index))} /><strong>Câu {index + 1} · {{ mcq: 'Trắc nghiệm', tf: 'Đúng/Sai', short: 'Trả lời ngắn' }[question.type]}</strong></label>
                 {problems[index].length > 0 && <span className="small" style={{ color: 'var(--warn)' }}>{problems[index].join(' · ')}</span>}
@@ -368,6 +370,9 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
                 <button className="btn sm" type="button" aria-expanded={editing === index}
                   onClick={() => setEditing(editing === index ? null : index)}>{editing === index ? 'Thu gọn' : 'Đối chiếu và sửa'}</button>
               </div>
+              {editing !== index && <ExamReviewAnswer question={question} number={index + 1} disabled={busy} onChange={(answer) => {
+                setQuestions((current) => current.map((item, i) => i === index ? { ...item, answer, answerReviewed: false } : item));
+              }} />}
               {hasPdf && <div className="row wrap">
                 {question.sourcePage != null && cropIndex === null && <button className="btn sm ghost" type="button" onClick={() => viewPdfPage(question.sourcePage!)}>Xem PDF · Trang {question.sourcePage}</button>}
                 <button className="btn sm" type="button" disabled={busy}
@@ -408,7 +413,8 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
                 {question.type === 'short' && <div className="small">Đáp án: <MathText text={String(question.answer ?? 'Chưa có')} /></div>}
               </div>}</div>
             </article>
-          ))}
+            );
+          })}
         </section>
         {hasPdf && documentId && cropIndex === null && <aside className="composer-pdf-source" aria-label="Đối chiếu PDF gốc" tabIndex={-1} ref={pdfPreviewRef}>
           <PdfQuestionCrop key={documentId} documentId={documentId} startPage={pdfPreviewPage} />

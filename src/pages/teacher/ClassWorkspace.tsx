@@ -24,6 +24,7 @@ import { ClassroomHeaderAndTabs } from '../classroom/ClassroomHeaderAndTabs';
 import { AssessmentTab } from '../classroom/AssessmentTab';
 import { AnnouncementsView, ClassInfoView, MembersView } from '../classroom/ClassExtraViews';
 import { formatDeadlineShort } from '../classroom/classroomState';
+import '../../ui/examBuilder/teacher-workflows.css';
 import type { ClassroomSummary, ClassroomTab, TeacherClassPayload } from '../classroom/types';
 
 type LegacyTab = ClassroomTab | 'students' | 'work' | 'results' | 'settings';
@@ -235,6 +236,24 @@ export function ClassWorkspace({
       <div className="cc-work-pane">
       {activeTab === 'overview' && (
         <div className="cc-overview">
+          <section className="se-class-shortcuts" aria-label="Công việc trong lớp">
+            <button type="button" onClick={() => setActiveTab('people')}>
+              <Users size={19} aria-hidden="true" /><span><strong>Học sinh</strong><small>Xem danh sách, thêm học sinh hoặc nhập Excel</small></span><ArrowRight size={15} aria-hidden="true" />
+            </button>
+            <button type="button" onClick={() => setActiveTab('quizzes')}>
+              <ClipboardCheck size={19} aria-hidden="true" /><span><strong>Bài tập và đề thi</strong><small>Xem bài đã giao và tiến độ làm bài</small></span><ArrowRight size={15} aria-hidden="true" />
+            </button>
+            <button type="button" onClick={() => setActiveTab('announcements')}>
+              <Bell size={19} aria-hidden="true" /><span><strong>Bảng tin</strong><small>Thông báo và nhắc việc cho lớp</small></span><ArrowRight size={15} aria-hidden="true" />
+            </button>
+            <button type="button" onClick={() => { setResultTab('scores'); setActiveTab('grades'); }}>
+              <BarChart3 size={19} aria-hidden="true" /><span><strong>Bảng điểm</strong><small>Xem kết quả theo bài đã giao</small></span><ArrowRight size={15} aria-hidden="true" />
+            </button>
+          </section>
+          {!cls.archived_at && <div className="se-class-start">
+            <a className="btn" href={`#/tai-de?classId=${id}`}><Plus size={15} aria-hidden="true" /> Nhập đề cho lớp</a>
+            <a className="btn" href={`#/ra-de?classId=${id}`}><Layers size={15} aria-hidden="true" /> Tạo đề cho lớp</a>
+          </div>}
           <div className="cc-metrics" aria-label="Số liệu lớp">
             <button type="button" onClick={() => setActiveTab('people')}><strong>{students.length}</strong><span>Học sinh</span></button>
             <button type="button" onClick={() => setActiveTab('quizzes')}><strong>{stats.openAll.length}</strong><span>Bài đang mở</span></button>
