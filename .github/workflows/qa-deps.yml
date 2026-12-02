@@ -1,0 +1,23 @@
+name: V50.1 QA dependencies
+on:
+  push:
+    branches: [qa-v501-dependencies]
+permissions:
+  contents: read
+jobs:
+  linux-deps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: npm ci --no-audit --no-fund
+      - run: tar -czf qa-node-modules.tar.gz node_modules
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qa-node-modules-linux
+          path: qa-node-modules.tar.gz
+          compression-level: 0
+          retention-days: 1
