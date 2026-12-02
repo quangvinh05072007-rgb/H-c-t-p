@@ -2,7 +2,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb } from './db.mjs';
-import { loadConfig } from './index.mjs';
+import { loadConfig, resolveDataDir } from './config.mjs';
 import { hashPassword } from './security.mjs';
 
 export function initializeAdmin(db, { username, displayName, password }) {
@@ -36,9 +36,7 @@ const entry = fileURLToPath(import.meta.url);
 if (process.argv[1] && path.resolve(process.argv[1]) === entry) {
   let db;
   try {
-    const root = path.resolve(path.dirname(entry), '..');
-    const config = loadConfig();
-    db = openDb(path.join(root, config.dataDir ?? 'data', 'smartexam.db'));
+    db = openDb(path.join(resolveDataDir(loadConfig()), 'smartexam.db'));
     initializeAdmin(db, {
       username: process.env.SMARTEXAM_ADMIN_USERNAME,
       displayName: process.env.SMARTEXAM_ADMIN_NAME,

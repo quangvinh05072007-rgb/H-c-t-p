@@ -11,9 +11,9 @@ if errorlevel 1 (
   exit /b 1
 )
 
-if not exist node_modules (
+if not exist node_modules\.bin\vite.cmd (
   echo Lan dau chay: dang cai dat thu vien...
-  call npm install
+  call npm ci
   if errorlevel 1 (
     echo Cai thu vien loi. Kiem tra ket noi mang roi thu lai.
     pause
@@ -33,10 +33,16 @@ if errorlevel 10 (
   )
 )
 
-for /f "delims=" %%p in ('node -e "const fs=require('fs');const r=(f)=>fs.existsSync(f)?JSON.parse(fs.readFileSync(f,'utf8')):{};const c={...r('config.json'),...r('config.local.json')};console.log(process.env.PORT||c.port||4700);"') do set SE_PORT=%%p
+set "SE_PORT="
+for /f "delims=" %%p in ('node --env-file-if-exists=.env --input-type=module -e "import { loadConfig, resolvePort } from './server/config.mjs'; console.log(resolvePort(loadConfig()));"') do set "SE_PORT=%%p"
+if not defined SE_PORT (
+  echo Khong doc duoc cong may chu. Kiem tra file cau hinh va phien ban Node.js.
+  pause
+  exit /b 1
+)
 
 echo Dang khoi dong SmartExam tren cong %SE_PORT%...
 start "" /min cmd /c "timeout /t 3 >nul & start http://localhost:%SE_PORT%"
-node server\index.mjs
+call npm start
 pause
 

@@ -21,7 +21,7 @@ SmartExam chạy hoàn toàn cục bộ trên **Node.js 22 + SQLite**, chấm đ
 
 ### Cách 1: Chạy 1 chạm trên Windows
 Bấm đúp tệp **`Chay SmartExam.bat`**. Script sẽ tự động:
-1. Cài đặt thư viện nếu chưa có `node_modules/`.
+1. Cài đúng phiên bản thư viện từ `package-lock.json` nếu chưa có công cụ build.
 2. Kiểm tra mã nguồn và tự động build lại nếu có thay đổi mới hơn `dist/index.html`.
 3. Khởi động máy chủ trên cổng cấu hình (mặc định `4700`) và mở trình duyệt.
 
@@ -32,18 +32,20 @@ npm run build
 npm start
 ```
 
-Giáo viên và học sinh có thể tự đăng ký và dùng ngay; không cần mã mời. Giáo viên cần mật khẩu từ 8 ký tự. Tài khoản Quản trị không được tạo qua đăng ký công khai.
+Học sinh có thể tự đăng ký. Theo mặc định, giáo viên cũng có thể tự đăng ký với mật khẩu từ 8 ký tự. Trường có thể bật chế độ yêu cầu mã mời giáo viên. Tài khoản Quản trị được tạo bằng lệnh khởi tạo trên máy chủ.
 
 ### Cấu hình biến môi trường (`.env.example`)
 - `PORT`: Cổng chạy máy chủ (mặc định `4700`, môi trường phát triển/xem trước có thể đặt `3000`).
 - `ADMIN_PASSWORD`: Mật khẩu dành cho lệnh khởi tạo quản trị hoặc dữ liệu mẫu.
 - `SMARTEXAM_DEMO=true`: Bật dữ liệu và nút đăng nhập mẫu ngoài production. Máy chủ chỉ tạo dữ liệu trên cơ sở dữ liệu trống.
 - `VITE_ENABLE_DEMO`: Để trống hoặc `false` khi triển khai thật.
+- `SMARTEXAM_TEACHER_REGISTRATION`: `open` cho phép giáo viên tự đăng ký, `invite` yêu cầu `SMARTEXAM_TEACHER_INVITE_CODE` dài 12–256 ký tự.
+- `dataDir` trong `config.local.json`: Thư mục SQLite và bản sao lưu. Có thể dùng đường dẫn tuyệt đối hoặc đường dẫn tương đối tính từ thư mục dự án.
 
 
 ### Tạo tài khoản quản trị đầu tiên
 
-Khi triển khaivới cơ sở dữ liệu thật chưa có tài khoản quản trị, đặt `SMARTEXAM_ADMIN_USERNAME`, `SMARTEXAM_ADMIN_NAME` và `ADMIN_PASSWORD` trong môi trường máy chủ rồi chạy `npm run init-admin`. Lệnh chỉ tạo quản trị đầu tiên, dùng chung thư mục dữ liệu với `npm start` và từ chối ghi đè tài khoản. Sau khi khởi tạo thành công, xóa mật khẩu khỏi cấu hình môi trường.
+Khi triển khai với cơ sở dữ liệu thật chưa có tài khoản quản trị, đặt `SMARTEXAM_ADMIN_USERNAME`, `SMARTEXAM_ADMIN_NAME` và `ADMIN_PASSWORD` trong môi trường máy chủ rồi chạy `npm run init-admin`. Lệnh chỉ tạo quản trị đầu tiên, dùng chung thư mục dữ liệu với `npm start` và từ chối ghi đè tài khoản. Sau khi khởi tạo thành công, xóa mật khẩu khỏi cấu hình môi trường.
 
 ---
 
@@ -63,7 +65,7 @@ Danh sách thư viện được ghim phiên bản tại `tools/requirements-omr.
   - `GET /api/health` — Kiểm tra tiến trình hoạt động (`uptimeSec`, `timestamp`).
   - `GET /api/ready` — Kiểm tra sẵn sàng cơ sở dữ liệu SQLite (`200` khi sẵn sàng, `503` khi lỗi).
   - Mọi yêu cầu/phản hồi lỗi đều gắn `X-Request-Id` để tra cứu nhật ký sự cố.
-- **Sao lưu tự động:** Cơ sở dữ liệu `data/smartexam.db` tự động sao lưu vào `data/backups/` khi khởi động và định kỳ mỗi 6 giờ (giữ 14 bản). Để khôi phục: dừng máy chủ, sao chép bản sao lưu đè lên `data/smartexam.db` và khởi động lại.
+- **Sao lưu tự động.** SQLite tự động sao lưu vào thư mục `backups/` bên trong `dataDir` khi khởi động và mỗi 6 giờ (giữ 14 bản). Để khôi phục, dừng máy chủ, chạy `npm run restore -- "đường-dẫn-bản-sao.db"` rồi khởi động lại. Lệnh kiểm tra bản sao lưu, khôi phục vào thư mục dữ liệu của máy chủ và giữ lại bản SQLite cũ nếu có. Thêm đường dẫn đích sau bản sao lưu để khôi phục thử vào vị trí riêng.
 - **Mất mạng & PWA:** Cài đặt ứng dụng (PWA) yêu cầu HTTPS hoặc `localhost`. Trong phòng thi, đáp án của học sinh được lưu cục bộ tức thì vào `localStorage` và tự động đồng bộ lại khi có mạng (giữ mở tab làm bài).
 
 ---
@@ -99,3 +101,7 @@ docs/quality/   Hồ sơ kiểm định & nghiệm thu chất lượng (16 tài 
 - Lần thử lại thao tác lưu của cùng tác vụ trả về đề đã tạo; không nhân đôi đề hoặc câu hỏi. Các câu còn thiếu hình/công thức, đáp án hoặc chưa đối chiếu nguồn không được tự duyệt thành đề thi.
 
 Chi tiết nghiệm thu: [Import upgrade 2026-11-29](docs/quality/IMPORT_UPGRADE_20261129.md).
+
+## Tải đề Word và PDF A4
+
+Mở đề trong **Kho đề**, chọn **Tải đề thi**, rồi chọn mã đề và nội dung tệp. **Bản phát học sinh** là lựa chọn mặc định. **Bản có đáp án** thêm bảng đáp án. **Bản có lời giải** thêm lời giải đã soạn. Word giữ công thức Equation để chỉnh sửa, còn PDF đặt mã đề ở chân từng trang để tiện soạn bộ in.

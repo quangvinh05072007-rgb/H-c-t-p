@@ -179,11 +179,14 @@ export async function examToPdf(exam, variants, qById, opts = {}) {
   const pages = [];
   let page = pdfDoc.addPage([A4_W, A4_H]);
   pages.push(page);
+  const pageCodes = new Map();
+  let activeCode = null;
   let y = A4_H - MARGIN_TOP;
 
   const newPage = () => {
     page = pdfDoc.addPage([A4_W, A4_H]);
     pages.push(page);
+    if (activeCode) pageCodes.set(page, activeCode);
     y = A4_H - MARGIN_TOP;
   };
 
@@ -381,18 +384,36 @@ export async function examToPdf(exam, variants, qById, opts = {}) {
     let lineW = 0;
     let chunk = [];
     let pendingSpace = false;
+    const append = (entries, width, spaced = false) => {
+      let line = lines[lines.length - 1];
+      const gap = line.length && spaced ? spaceW : 0;
+      if (line.length && lineW + gap + width > maxW) {
+        line = [];
+        lines.push(line);
+        lineW = 0;
+      } else if (gap) {
+        line.push({ t: 'gap', w: gap });
+        lineW += gap;
+      }
+      line.push(...entries);
+      lineW += width;
+    };
     const flushChunk = () => {
       if (!chunk.length) return;
       const cw = chunk.reduce((a, b) => a + b.w, 0);
-      const cur = lines[lines.length - 1];
-      const gap = cur.length && pendingSpace ? spaceW : 0;
-      if (cur.length && lineW + gap + cw > maxW) {
-        lines.push([...chunk]);
-        lineW = cw;
+      if (cw <= maxW) {
+        append(chunk, cw, pendingSpace);
       } else {
-        if (gap) cur.push({ t: 'gap', w: gap });
-        cur.push(...chunk);
-        lineW += gap + cw;
+        for (const [index, atom] of chunk.entries()) {
+          if (atom.t === 'w' && atom.w > maxW) {
+            for (const [part, text] of wrapLines(atom.text, atom.font, size, maxW).entries()) {
+              const w = atom.font.widthOfTextAtSize(text, size);
+              append([{ ...atom, text, w }], w, index === 0 && part === 0 && pendingSpace);
+            }
+          } else {
+            append([atom], atom.w, index === 0 && pendingSpace);
+          }
+        }
       }
       chunk = [];
       pendingSpace = false;
@@ -577,18 +598,27 @@ export async function examToPdf(exam, variants, qById, opts = {}) {
 
   for (let vi = 0; vi < variants.length; vi++) {
     const v = variants[vi];
+    activeCode = v.code;
     if (vi > 0) newPage();
+    if (activeCode) pageCodes.set(page, activeCode);
     drawVariantHeader(v.code);
 
     for (const type of ['mcq', 'tf', 'short']) {
       const items = v.layout.filter((x) => x.type === type);
       if (!items.length) continue;
-      ensureSpace(36);
-      drawWrapped(PART_TITLE[type].replace('{n}', String(items.length)), {
+      const title = PART_TITLE[type].replace('{n}', String(items.length));
+      const titleSize = 10.5;
+      const titleGap = 4.2;
+      const titleAfter = 6;
+      const questionSpace = type === 'short' ? 42 : 68;
+      const titleLines = wrapLines(title, fontBold, titleSize, CONTENT_W).length;
+      ensureSpace(titleLines * (titleSize + titleGap) + titleAfter + questionSpace + 1);
+      drawWrapped(title, {
         bold: true,
-        size: 10.5,
+        size: titleSize,
+        lineGap: titleGap,
         color: rgb(0.08, 0.22, 0.45),
-        spaceAfter: 6,
+        spaceAfter: titleAfter,
       });
 
       for (let i = 0; i < items.length; i++) {
@@ -596,7 +626,7 @@ export async function examToPdf(exam, variants, qById, opts = {}) {
         const q = qById[it.qid];
         if (!q) continue;
         // Giữ tối thiểu phần dẫn + phương án đầu tiên trên cùng trang để tránh câu hỏi bị tách rời bất hợp lý
-        ensureSpace(type === 'short' ? 42 : 68);
+        ensureSpace(questionSpace);
         await drawRichText(`Câu ${i + 1}. ${q.stem}`, { size: 10.5, spaceAfter: 3 });
 
         const imageOnly = (txt) => /^\s*\[\[img:\d+\]\]\s*[^\[$]{0,30}$/.test(String(txt ?? ''));
@@ -673,6 +703,7 @@ export async function examToPdf(exam, variants, qById, opts = {}) {
 
   // Trang Đáp án (chỉ xuất khi được phép; đề sạch cho học sinh đặt includeAnswerKey: false)
   if (opts.includeAnswerKey !== false) {
+    activeCode = null;
     newPage();
     drawWrapped('BẢNG ĐÁP ÁN CHÍNH THỨC', { bold: true, size: 13, align: 'center', spaceAfter: 10 });
     for (const v of variants) {
@@ -725,9 +756,10 @@ export async function examToPdf(exam, variants, qById, opts = {}) {
 
   // Đánh số trang & nhận diện chân trang gọn
   const totalPages = pages.length;
-  const footerLeft = safeText(opts.footerLabel || 'SmartExam', font);
   for (let i = 0; i < totalPages; i++) {
     const p = pages[i];
+    const code = pageCodes.get(p);
+    const footerLeft = safeText(`${opts.footerLabel || 'SmartExam'}${code ? ` · Mã đề ${code}` : ''}`, font);
     p.drawText(footerLeft, {
       x: MARGIN_X,
       y: 22,

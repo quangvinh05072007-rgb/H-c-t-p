@@ -317,10 +317,10 @@ export function ExamLibrary() {
             className="nx-more-item"
             onClick={() => {
               setActionMenu(null);
-              download(`/api/exams/${e.id}/docx`, `de-thi-${e.id}.docx`).catch((err) => toast(err.message));
+              download(`/api/exams/${e.id}/docx?edition=student`, `de-thi-${e.id}.docx`).catch((err) => toast(err.message));
             }}
           >
-            <FileText size={14} aria-hidden="true" /> Tải Word (.docx)
+            <FileText size={14} aria-hidden="true" /> Tải Word phát học sinh
           </button>
           <button
             type="button"
@@ -328,10 +328,10 @@ export function ExamLibrary() {
             className="nx-more-item"
             onClick={() => {
               setActionMenu(null);
-              download(`/api/exams/${e.id}/pdf`, `de-thi-${e.id}.pdf`).catch((err) => toast(err.message));
+              download(`/api/exams/${e.id}/pdf?edition=student`, `de-thi-${e.id}.pdf`).catch((err) => toast(err.message));
             }}
           >
-            <Download size={14} aria-hidden="true" /> Tải PDF (.pdf)
+            <Download size={14} aria-hidden="true" /> Tải PDF phát học sinh
           </button>
           {e.mine && !e.locked && !e.official && e.visibility === 'private' && (
             <button type="button" role="menuitem" className="nx-more-item" onClick={() => trashExam(e)}><Trash2 size={14} /> Chuyển vào thùng rác</button>

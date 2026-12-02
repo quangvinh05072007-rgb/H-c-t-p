@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { ChevronDown, Copy, Download, Info, Sparkles, X } from 'lucide-react';
-import { download, get, post } from '../../api';
+import { get, post } from '../../api';
 import { MathText } from '../../ui/MathText';
 import { Comments } from '../../ui/Comments';
 import { ErrorBox, go, LevelBadge, Icon, Loading, topicName, useApp, useAsync, useRoute } from '../../ui/kit';
 import { VariantShuffler } from './VariantShuffler';
 import { ExamLibrary, ExamMetaPanel } from './ExamLibrary';
 import { AssignExamDrawer } from '../../ui/AssignExamDrawer';
+import { ExamDownloadDialog } from '../../ui/ExamDownloadDialog';
 
 /** Kho đề (danh sách): xem ExamLibrary. */
 export function Exams() {
@@ -27,6 +28,7 @@ export function ExamDetail({ id }: { id: number }) {
     return { ...e, classes: c.classes };
   }, [id, isAdmin]);
   const [showExportMenu, setShowExportMenu] = useState(false);
+  const [showDownload, setShowDownload] = useState(false);
   const [showMetaInfo, setShowMetaInfo] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [deptDraft, setDeptDraft] = useState<string | null>(null);
@@ -60,8 +62,6 @@ export function ExamDetail({ id }: { id: number }) {
   if (loading) return <Loading />;
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   const exam = data.exam;
-  const exportDocx = (solutions: boolean) => download(`/api/exams/${id}/docx${solutions ? '?solutions=1' : ''}`, 'de-thi.docx').catch((e) => toast(e.message));
-  const exportPdf = (solutions: boolean) => download(`/api/exams/${id}/pdf${solutions ? '?solutions=1' : ''}`, 'de-thi.pdf').catch((e) => toast(e.message));
 
   return (
     <div className="su-page" style={{ gap: 16 }}>
@@ -107,6 +107,9 @@ export function ExamDetail({ id }: { id: number }) {
             </button>
           )}
 
+          <button type="button" className="btn sm" onClick={() => setShowDownload(true)}>
+            <Download size={14} aria-hidden="true" /> Tải đề thi
+          </button>
           <div className="nx-menu-anchor">
             <button
               type="button"
@@ -115,25 +118,11 @@ export function ExamDetail({ id }: { id: number }) {
               aria-haspopup="menu"
               onClick={() => setShowExportMenu((v) => !v)}
             >
-              <Download size={14} aria-hidden="true" /> Xuất &amp; Thêm <ChevronDown size={13} aria-hidden="true" />
+              Thao tác khác <ChevronDown size={13} aria-hidden="true" />
             </button>
 
             {showExportMenu && (
               <div className="nx-more-menu" role="menu">
-                <button type="button" role="menuitem" className="nx-more-item" onClick={() => { setShowExportMenu(false); exportDocx(false); }}>
-                  <Download size={14} aria-hidden="true" /> Tải đề Word (.docx)
-                </button>
-                <button type="button" role="menuitem" className="nx-more-item" onClick={() => { setShowExportMenu(false); exportPdf(false); }}>
-                  <Download size={14} aria-hidden="true" /> Tải đề PDF
-                </button>
-                <div className="nx-more-divider" />
-                <button type="button" role="menuitem" className="nx-more-item" onClick={() => { setShowExportMenu(false); exportDocx(true); }}>
-                  <Download size={14} aria-hidden="true" /> Word kèm lời giải
-                </button>
-                <button type="button" role="menuitem" className="nx-more-item" onClick={() => { setShowExportMenu(false); exportPdf(true); }}>
-                  <Download size={14} aria-hidden="true" /> PDF kèm lời giải
-                </button>
-                <div className="nx-more-divider" />
                 <button
                   type="button"
                   role="menuitem"
@@ -193,6 +182,7 @@ export function ExamDetail({ id }: { id: number }) {
           )}
         </div>
       </header>
+      {showDownload && <ExamDownloadDialog key={id} exam={{ id, title: exam.title, variants: exam.variants }} onClose={() => setShowDownload(false)} />}
 
       {/* Clean Underline Tab Strip */}
       <nav className="nx-steps-bar" role="tablist" aria-label="Quy trình xử lý đề thi">
