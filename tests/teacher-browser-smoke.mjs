@@ -1,8 +1,11 @@
 import { tabTo } from './helpers/keyboard.mjs';
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import JSZip from 'jszip';
+import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { createApp } from '../server/app.mjs';
 import { seedSample, SAMPLE_PASSWORD } from '../server/seed.mjs';
 import { makeScanPhoto } from './helpers/scanFixture.mjs';
@@ -30,6 +33,8 @@ try {
   const login = await context.request.post(base + '/api/login', { data: { username: 'gv.lan', password: SAMPLE_PASSWORD } });
   assert.equal(login.status(), 200);
   const page = await context.newPage();
+  const captureDir = process.env.SMARTEXAM_UI_CAPTURE_DIR;
+  const capture = (name) => captureDir && page.screenshot({ path: path.join(captureDir, name + '.png'), animations: 'disabled' });
   const errors = [];
   page.on('pageerror', err => errors.push(err.message));
   const navigate = async route => page.goto(base + '/#' + route);
@@ -62,6 +67,8 @@ try {
   await page.locator('.composer-word-steps').waitFor();
   await page.getByText('Đang kiểm tra bản nháp…', { exact: true }).waitFor({ state: 'hidden' });
   const upload = page.locator('.composer-upload input[type=file]');
+  await tabTo(page, upload);
+  await capture('upload-desktop');
   await upload.setInputFiles({ name: 'invalid.exe', mimeType: 'application/octet-stream', buffer: Buffer.from('invalid') });
   await page.getByText('Chỉ hỗ trợ Word, PDF có chữ, Excel, CSV hoặc TXT.').waitFor();
   await upload.setInputFiles(path.resolve('tests/fixtures/de-soan-bang-word.docx'));
@@ -98,6 +105,52 @@ try {
   const exams = await (await context.request.get(base + '/api/exams')).json();
   const exam = exams.exams.find(e => e.mine || e.visibility === 'school');
   assert.ok(exam);
+  await navigate('/de-thi/' + exam.id);
+  const downloadTrigger = page.getByRole('button', { name: 'Tải đề thi', exact: true });
+  await downloadTrigger.click();
+  const downloadDialog = page.getByRole('dialog', { name: 'Tải đề thi' });
+  assert.ok(await downloadDialog.getByRole('radio', { name: /Bản phát học sinh/ }).isChecked());
+  const codes = downloadDialog.getByRole('combobox', { name: 'Mã đề' });
+  const code = await codes.locator('option').nth(2).getAttribute('value');
+  await codes.selectOption(code);
+  await capture('download-desktop');
+  const fetchDownload = async (button, extension) => {
+    const artifact = page.waitForEvent('download');
+    await downloadDialog.getByRole('button', { name: button, exact: true }).click();
+    const file = await artifact;
+    assert.ok(file.suggestedFilename().endsWith(extension), file.suggestedFilename());
+    if (captureDir) await file.saveAs(path.join(captureDir, file.suggestedFilename()));
+    return fs.readFile(await file.path());
+  };
+  const docx = await fetchDownload('Tải Word', `-ma-${code}-phat-hoc-sinh.docx`);
+  const xml = await (await JSZip.loadAsync(docx)).file('word/document.xml').async('string');
+  assert.match(xml, new RegExp(`Mã đề ${code}`));
+  assert.doesNotMatch(xml, /ĐÁP ÁN|Lời giải\./);
+  const pdf = await fetchDownload('Tải PDF A4', `-ma-${code}-phat-hoc-sinh.pdf`);
+  const document = await pdfjs.getDocument({ data: new Uint8Array(pdf), verbosity: 0 }).promise;
+  try {
+    for (let i = 1; i <= document.numPages; i++) {
+      const exportedPage = await document.getPage(i);
+      assert.equal(Math.round(exportedPage.view[2]), 595);
+      const renderedText = (await exportedPage.getTextContent()).items.map(item => item.str).join(' ').replace(/\s+/g, ' ');
+      assert.doesNotMatch(renderedText, /BẢNG ĐÁP ÁN|Lời giải:/);
+      assert.match(renderedText, new RegExp(`Mã đề ${code}`));
+      for (const part of renderedText.split(/PHẦN (?:III|II|I)\./).slice(1)) {
+        assert.match(part, /Câu 1\./, 'Tiêu đề phần và câu đầu nằm cùng trang');
+      }
+    }
+  } finally { await document.destroy(); }
+  await downloadDialog.getByRole('radio', { name: /Bản có đáp án/ }).check();
+  const teacherDocx = await fetchDownload('Tải Word', `-ma-${code}-co-dap-an.docx`);
+  assert.match(await (await JSZip.loadAsync(teacherDocx)).file('word/document.xml').async('string'), /ĐÁP ÁN/);
+  for (const width of [360, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    assert.ok(await downloadDialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), `Download dialog at ${width}px`);
+    if (width === 390) await capture('download-mobile');
+  }
+  await page.keyboard.press('Escape');
+  await downloadDialog.waitFor({ state: 'hidden' });
+  assert.equal(await downloadTrigger.evaluate(el => document.activeElement === el), true);
   await navigate('/de-thi/' + exam.id + '?tab=assign');
   await page.locator('#drawer-variants').waitFor();
   await page.locator('#drawer-variants').selectOption('list');
@@ -142,6 +195,7 @@ try {
   assert.equal((await context.request.delete(base + '/api/teacher/exam-drafts/word', { headers: { 'content-type': 'application/json' } })).status(), 200);
   await navigate('/tai-de');
   await page.getByText('Đang kiểm tra bản nháp…', { exact: true }).waitFor({ state: 'hidden' });
+  await capture('upload-mobile');
   await page.getByRole('button', { name: 'Ảnh chụp', exact: true }).click();
   await page.getByLabel('Nhập từ ảnh chụp').setInputFiles({ name: 'scan-ui.png', mimeType: 'image/png', buffer: makeScanPhoto() });
   await page.getByRole('button', { name: 'Ghép ảnh và đọc đề', exact: true }).click();
@@ -151,6 +205,12 @@ try {
   await page.getByRole('button', { name: 'Lưu bản nháp ngay', exact: true }).click();
   await page.getByText('Đã lưu bản nháp', { exact: true }).waitFor();
   await page.reload();
+  const savedDraft = await (await context.request.get(base + '/api/teacher/exam-drafts/word')).json();
+  await page.getByRole('button', { name: 'Khôi phục bản nháp', exact: true }).waitFor();
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('.composer-upload input[type=file]').setInputFiles({ name: 'invalid.exe', mimeType: 'application/octet-stream', buffer: Buffer.from('invalid') });
+  await page.getByText('Chỉ hỗ trợ Word, PDF có chữ, Excel, CSV hoặc TXT.').waitFor();
+  assert.deepEqual(await (await context.request.get(base + '/api/teacher/exam-drafts/word')).json(), savedDraft);
   await page.getByRole('button', { name: 'Khôi phục bản nháp', exact: true }).click();
   assert.equal(await page.locator('.composer-import-question').count(), 2);
   const cropQuestion = page.locator('.composer-import-question').first();

@@ -37,7 +37,7 @@ const PART_TITLE = {
 
 /**
  * exam: { title, school, durationMin }, variants: [{ code, layout: [{qid,type,perm}] }], qById: { id: question }
- * opts: { withSolutions, baseItems } — baseItems (đề gốc) bật bảng đáp án chéo
+ * opts: { withSolutions, includeAnswerKey, baseItems } — baseItems bật bảng đáp án chéo
  */
 export function examBlocks(exam, variants, qById, opts = {}) {
   const baseItems = opts.baseItems;
@@ -48,13 +48,14 @@ export function examBlocks(exam, variants, qById, opts = {}) {
     blocks.push(paragraph(exam.title.toUpperCase(), { bold: true, align: 'center', size: 14, spaceAfter: 40 }));
     blocks.push(paragraph(`Thời gian làm bài: ${exam.durationMin} phút, không kể thời gian phát đề`, { italic: true, align: 'center', spaceAfter: 40 }));
     blocks.push(paragraph(`Mã đề ${v.code}`, { bold: true, align: 'center', spaceAfter: 200 }));
+    blocks.push(paragraph('Họ và tên thí sinh: ....................................................  SBD: ................', { spaceAfter: 150, keepNext: true }));
     for (const type of ['mcq', 'tf', 'short']) {
       const items = v.layout.filter((x) => x.type === type);
       if (!items.length) continue;
       blocks.push(paragraph(PART_TITLE[type].replace('{n}', items.length), { bold: true, spaceAfter: 120, keepNext: true }));
       items.forEach((it, i) => {
         const q = qById[it.qid];
-        blocks.push(...richBlocks(q.stem, { prefix: [{ text: `Câu ${i + 1}. `, bold: true }], align: 'both', keepNext: true, images: opts.images }));
+        blocks.push(...richBlocks(q.stem, { prefix: [{ text: `Câu ${i + 1}. `, bold: true }], align: 'both', keepNext: type !== 'short', images: opts.images }));
         if (type === 'mcq') {
           const perm = it.perm ?? [0, 1, 2, 3];
           perm.forEach((orig, d) => blocks.push(paragraph(q.options[orig], { prefix: [{ text: `${'ABCD'[d]}. `, bold: true }], indent: 400, spaceAfter: 20, images: opts.images })));
@@ -68,6 +69,8 @@ export function examBlocks(exam, variants, qById, opts = {}) {
     }
     blocks.push(paragraph('----- HẾT -----', { align: 'center', bold: true }));
   });
+
+  if (opts.includeAnswerKey === false) return blocks;
 
   blocks.push(pageBreak());
   blocks.push(paragraph('ĐÁP ÁN', { bold: true, align: 'center', size: 14 }));

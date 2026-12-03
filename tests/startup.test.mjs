@@ -1,8 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { startServer } from '../server/index.mjs';
 
 // Khởi động máy chủ thật (không qua createApp trực tiếp) để bắt lỗi ở tệp khởi động.
@@ -49,4 +51,35 @@ test('Khởi tạo quản trị trên dữ liệu thật, giữ người dùng c
   } finally {
     db.close();
   }
+});
+
+test('Lệnh khôi phục dùng thư mục dữ liệu của máy chủ và hỗ trợ đích ghi đè', async (t) => {
+  const { openDb } = await import('../server/db.mjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'smartexam-restore-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const serverDir = fileURLToPath(new URL('../server/', import.meta.url));
+  fs.cpSync(serverDir, path.join(dir, 'server'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ dataDir: 'base-data' }));
+  fs.writeFileSync(path.join(dir, 'config.local.json'), JSON.stringify({ dataDir: 'school-data' }));
+  const backupFile = path.join(dir, 'backup.db');
+  const backup = openDb(backupFile);
+  backup.close();
+
+  const runRestore = (...args) => {
+    const result = spawnSync(process.execPath, ['server/restore.mjs', backupFile, ...args], {
+      cwd: dir,
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 0, result.stderr);
+  };
+  runRestore();
+  assert.deepEqual(fs.readFileSync(path.join(dir, 'school-data', 'smartexam.db')), fs.readFileSync(backupFile));
+  assert.equal(fs.existsSync(path.join(dir, 'data', 'smartexam.db')), false);
+  assert.equal(fs.existsSync(path.join(dir, 'base-data', 'smartexam.db')), false);
+  runRestore('separate/restore.db');
+  assert.deepEqual(fs.readFileSync(path.join(dir, 'separate', 'restore.db')), fs.readFileSync(backupFile));
+  const absoluteDir = path.join(dir, 'absolute-data');
+  fs.writeFileSync(path.join(dir, 'config.local.json'), JSON.stringify({ dataDir: absoluteDir }));
+  runRestore();
+  assert.deepEqual(fs.readFileSync(path.join(absoluteDir, 'smartexam.db')), fs.readFileSync(backupFile));
 });

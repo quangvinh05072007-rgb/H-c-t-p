@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import { loadConfig, resolveDataDir } from './config.mjs';
 
 const REQUIRED_TABLES = ['schools', 'users', 'questions', 'exams', 'assignments', 'attempts', 'audit_log'];
 
@@ -42,15 +43,15 @@ export function restoreBackup(backupFile, dbFile, now = Date.now()) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const [src, dest] = process.argv.slice(2);
   if (!src) {
     console.error('Cách dùng: npm run restore -- data/backups/smartexam-….db');
     process.exit(1);
   }
   try {
-    const r = restoreBackup(path.resolve(src), path.resolve(dest ?? path.join(root, 'data', 'smartexam.db')));
-    console.log(`Đã khôi phục (${r.users} tài khoản).${r.kept ? ` Bản cũ giữ tại: ${r.kept}` : ''}`);
+    const target = dest ? path.resolve(dest) : path.join(resolveDataDir(loadConfig()), 'smartexam.db');
+    const r = restoreBackup(path.resolve(src), target);
+    console.log(`Đã khôi phục ${r.users} tài khoản vào ${target}.${r.kept ? ` Bản cũ giữ tại: ${r.kept}` : ''}`);
   } catch (e) {
     console.error(`Không khôi phục được: ${e.message}`);
     process.exit(1);

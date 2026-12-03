@@ -6,19 +6,13 @@ import { fileURLToPath } from 'node:url';
 import { createApp } from './app.mjs';
 import { seedSample } from './seed.mjs';
 import { lanAddresses } from './network.mjs';
+import { loadConfig, resolveDataDir, resolvePort } from './config.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-export function loadConfig() {
-  const read = (f) => (fs.existsSync(path.join(root, f)) ? JSON.parse(fs.readFileSync(path.join(root, f), 'utf8')) : {});
-  const base = read('config.json');
-  const local = read('config.local.json');
-  return { ...base, ...local };
-}
-
 export function startServer({ port, viteMiddleware, dataDir: dataDirOverride } = {}) {
   const config = loadConfig();
-  const dataDir = dataDirOverride ?? path.join(root, config.dataDir ?? 'data');
+  const dataDir = dataDirOverride ?? resolveDataDir(config);
   const app = createApp({
     ...config,
     dbFile: path.join(dataDir, 'smartexam.db'),
@@ -31,7 +25,7 @@ export function startServer({ port, viteMiddleware, dataDir: dataDirOverride } =
     if (viteMiddleware && !req.url.startsWith('/api/')) return viteMiddleware(req, res);
     app.handle(req, res);
   });
-  const p = port ?? Number(process.env.PORT ?? config.port ?? 3000);
+  const p = port ?? resolvePort(config);
   server.on('error', (e) => {
     if (e.code === 'EADDRINUSE') console.error(`Cổng ${p} đang bận — có thể SmartExam đã chạy rồi. Mở http://localhost:${p}, hoặc đặt "port" khác trong config.local.json.`);
     else console.error(e);

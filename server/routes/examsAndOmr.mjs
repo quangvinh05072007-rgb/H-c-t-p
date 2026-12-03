@@ -652,36 +652,34 @@ export function registerExamAndOmrRoutes(ctx) {
     };
   });
 
-  route('GET', '/api/exams/:id/docx', STAFF, async ({ user, params, query, ip }) => {
-    const e = visibleExam(user, params.id);
-    const school = db.get('SELECT name FROM schools WHERE id = ?', user.school_id);
-    const variants = e.variants.map((v) => ({ code: v.code, layout: variantLayout(e.id, e.items, v) }));
-    const buf = await examToDocx({ title: e.title, school: school.name, durationMin: e.duration_min }, variants, e.snapshot, { withSolutions: query.solutions === '1', baseItems: e.items, imageResolver: ctx.imageResolver(user.school_id) });
-    audit(user, 'exam_export_docx', `#${e.id}`, ip, { target: `exam:${e.id}` });
-    const safe = e.title.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[^\w-]+/g, '-').slice(0, 60);
-    return { __file: { name: `${safe || 'de-thi'}.docx`, type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', data: buf } };
-  });
-
-  route('GET', '/api/exams/:id/pdf', STAFF, async ({ user, params, query, ip }) => {
-    const e = visibleExam(user, params.id);
-    const school = db.get('SELECT name FROM schools WHERE id = ?', user.school_id);
-    const allVariants = (e.variants?.length ? e.variants : [{ code: '101', seed: `${e.id}-101` }]).map((v) => ({
-      code: v.code,
-      layout: variantLayout(e.id, e.items, v),
-    }));
-    const reqCode = query.code ? String(query.code).trim() : null;
-    const selected = reqCode ? allVariants.filter((v) => v.code === reqCode) : allVariants;
-    const variants = selected.length ? selected : [allVariants[0]];
-    const buf = await examToPdf(
-      { title: e.title, school: school.name, durationMin: e.duration_min },
-      variants,
-      e.snapshot,
-      { withSolutions: query.solutions === '1', baseItems: e.items, imageResolver: ctx.imageResolver(user.school_id) },
-    );
-    audit(user, 'exam_export_pdf', `#${e.id}`, ip, { target: `exam:${e.id}` });
-    const safe = e.title.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[^\w-]+/g, '-').slice(0, 60);
-    return { __file: { name: `${safe || 'de-thi'}${reqCode ? `-ma-${reqCode}` : ''}.pdf`, type: 'application/pdf', data: buf } };
-  });
+  const exportFormats = {
+    docx: { write: examToDocx, type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
+    pdf: { write: examToPdf, type: 'application/pdf' },
+  };
+  const editionNames = new Map([['student', '-phat-hoc-sinh'], ['key', '-co-dap-an'], ['solutions', '-co-loi-giai']]);
+  for (const [ext, format] of Object.entries(exportFormats)) {
+    route('GET', `/api/exams/:id/${ext}`, STAFF, async ({ user, params, query, ip }) => {
+      const exam = visibleExam(user, params.id);
+      const school = db.get('SELECT name FROM schools WHERE id = ?', user.school_id);
+      const allVariants = exam.variants?.length ? exam.variants : [{ code: '101', seed: `${exam.id}-101` }];
+      const code = String(query.code ?? '').trim();
+      const selected = code ? allVariants.filter(variant => String(variant.code) === code) : allVariants;
+      if (!selected.length) fail(400, 'Mã đề đã chọn không còn tồn tại. Hãy tải lại danh sách mã đề.');
+      const edition = query.edition;
+      if (edition !== undefined && !editionNames.has(edition)) fail(400, 'Chọn loại bản tải xuống hợp lệ.');
+      const variants = selected.map(variant => ({ code: variant.code, layout: variantLayout(exam.id, exam.items, variant) }));
+      const data = await format.write({ title: exam.title, school: school.name, durationMin: exam.duration_min }, variants, exam.snapshot, {
+        includeAnswerKey: edition !== 'student',
+        withSolutions: edition ? edition === 'solutions' : query.solutions === '1',
+        baseItems: exam.items,
+        imageResolver: ctx.imageResolver(user.school_id),
+      });
+      audit(user, `exam_export_${ext}`, `#${exam.id}`, ip, { target: `exam:${exam.id}` });
+      const safeTitle = exam.title.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[^\w-]+/g, '-').slice(0, 60);
+      const name = `${safeTitle || 'de-thi'}${code ? `-ma-${code}` : ''}${editionNames.get(edition) ?? ''}.${ext}`;
+      return { __file: { name, type: format.type, data } };
+    });
+  }
 
   route('GET', '/api/exams/:id/matrix.docx', STAFF, async ({ user, params, ip }) => {
     const e = visibleExam(user, params.id);

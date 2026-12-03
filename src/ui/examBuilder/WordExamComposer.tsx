@@ -102,6 +102,7 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
         await new Promise(resolve => setTimeout(resolve, 500));
       }
       if (!result) { await post(`/api/exams/import-jobs/${created.id}/cancel`, {}).catch(() => {}); throw new Error('Đọc đề quá lâu. Hãy thử file nhỏ hơn.'); }
+      draft.acceptReplacement();
       setRecoverableJobs([]);
       setPhotos([]);
       setCropIndex(null);
@@ -219,7 +220,6 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
   const selectFile = async (file?: File, scan = false) => {
     if (!file || busy || !draft.loaded) return;
     if ((questions.length || draft.recovered) && !window.confirm('Thay đề đang đối chiếu hoặc bản nháp đã lưu bằng nội dung vừa nhập?')) return;
-    if (draft.recovered && !(await draft.clear())) return;
     setCropIndex(null);
     void readWord(file, scan);
   };
@@ -246,7 +246,6 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
   async function readPhotos() {
     if (!photos.length || busy || !draft.loaded) return;
     if ((questions.length || draft.recovered) && !window.confirm('Thay đề đang đối chiếu hoặc bản nháp đã lưu bằng các ảnh này?')) return;
-    if (draft.recovered && !(await draft.clear())) return;
     setCropIndex(null);
     void readWord({ name: 'anh-de-thi.pdf' }, true, undefined, photos);
   }
@@ -287,11 +286,12 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
             onDragOver={e => { e.preventDefault(); if (!busy) setDragging(true); }}
             onDragLeave={() => setDragging(false)}
             onDrop={e => { e.preventDefault(); setDragging(false); selectFile(e.dataTransfer.files[0]); }}>
-            <FileUp size={23} aria-hidden="true" />
-            <span><strong>Kéo thả hoặc chọn tệp đề thi</strong>
-              <small>Word (.docx), PDF, Excel (.xlsx), CSV, TXT · tối đa 25 MB / 100 câu.</small>
+            <span className="composer-upload-icon"><FileUp size={24} aria-hidden="true" /></span>
+            <span className="composer-upload-copy"><strong>Kéo thả tệp đề thi vào đây</strong>
+              <small id="exam-upload-limits">Word (.docx), PDF, Excel (.xlsx), CSV hoặc TXT · tối đa 25 MB và 100 câu</small>
             </span>
-            <input type="file" accept=".docx,.pdf,.xlsx,.csv,.txt" disabled={busy || !draft.loaded} onChange={(event) => {
+            <span className="btn primary composer-upload-trigger" aria-hidden="true">Chọn tệp đề thi</span>
+            <input type="file" accept=".docx,.pdf,.xlsx,.csv,.txt" aria-label="Chọn tệp đề thi" aria-describedby="exam-upload-limits" disabled={busy || !draft.loaded} onChange={(event) => {
               const file = event.currentTarget.files?.[0];
               event.currentTarget.value = '';
               selectFile(file);

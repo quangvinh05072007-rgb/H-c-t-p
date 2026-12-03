@@ -74,6 +74,11 @@ export function useServerDraft<T>(key: string, snapshot: T, enabled: boolean) {
     apply(recovered); last.current = JSON.stringify(recovered);
     setRecovered(null); setReady(true); setStatus('Đã khôi phục bản nháp');
   }
+  function acceptReplacement() {
+    if (!recovered) return;
+    setRecovered(null);
+    setReady(true);
+  }
   async function clear() {
     if (clearing.current) return false;
     clearing.current = true;
@@ -97,7 +102,7 @@ export function useServerDraft<T>(key: string, snapshot: T, enabled: boolean) {
   }
 
   return {
-    recovered, restore, clear, flush, status,
+    recovered, restore, acceptReplacement, clear, flush, status,
     loaded: ready || Boolean(recovered),
     loadFailed,
     retryLoad: () => setLoadAttempt(value => value + 1),

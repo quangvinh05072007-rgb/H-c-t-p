@@ -13,6 +13,15 @@ const NS = 'xmlns:m="x" xmlns:w="y"';
 const toTree = (omml) => child(parseXml(`<r ${NS}>${omml}</r>`), 'r');
 const roundtrip = (latex) => ommlToLatex(toTree(latexToOmml(latex))).replace(/\s+/g, '');
 
+test('Word dành cho học sinh giữ công thức Equation và bỏ toàn bộ đáp án', async () => {
+  const variants = [{ code: '101', layout: [{ qid: 1, type: 'short' }] }];
+  const questions = { 1: { type: 'short', stem: 'Tính $x^2$.', answer: '924863' } };
+  const bytes = await examToDocx({ title: 'Đề Toán', durationMin: 45 }, variants, questions, { includeAnswerKey: false });
+  const xml = await (await JSZip.loadAsync(bytes)).file('word/document.xml').async('string');
+  assert.match(xml, /<m:oMath>/);
+  assert.doesNotMatch(xml, /ĐÁP ÁN|924863/);
+});
+
 test('LaTeX → OMML: phân số, căn, mũ, chỉ số, tích phân, giới hạn, vectơ, hệ', () => {
   const f = latexToOmml('\\frac{a+1}{2}');
   assert.match(f, /<m:f><m:num>.*a.*<\/m:num><m:den>.*2.*<\/m:den><\/m:f>/);

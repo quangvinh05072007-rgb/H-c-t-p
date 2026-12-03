@@ -40,3 +40,19 @@ test('PDF: công thức được vẽ thật, không còn mã LaTeX thô trong c
   const paths = ops.fnArray.filter((f) => f === pdfjs.OPS.constructPath).length;
   assert.ok(paths > 15, `công thức vẽ bằng nét (có ${paths} nét)`);
 });
+
+test('PDF A4 ngắt chuỗi dài để nội dung không vượt lề phải', async (t) => {
+  const longText = 'W'.repeat(180);
+  const qById = { 1: { type: 'short', stem: longText, answer: '1' } };
+  const variants = [{ code: '101', layout: [{ qid: 1, type: 'short' }] }];
+  const bytes = await examToPdf({ title: 'Đề in A4' }, variants, qById, { includeAnswerKey: false });
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes), verbosity: 0 }).promise;
+  t.after(() => doc.destroy());
+  const page = await doc.getPage(1);
+  const { items } = await page.getTextContent();
+  const lines = items.filter(item => item.str?.includes('WW'));
+  assert.equal(lines.map(item => item.str).join('').replace(/[^W]/g, ''), longText);
+  for (const line of lines) {
+    assert.ok(line.transform[4] + line.width <= page.view[2] - 45, 'Nội dung nằm trong lề A4');
+  }
+});
