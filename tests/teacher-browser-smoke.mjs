@@ -12,9 +12,19 @@ seedSample(app);
 const server = http.createServer(app.handle);
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 // Exercise real browser Fetch Metadata through a proxy with an internal Host.
+let dropNextAssignmentResponse = false;
 const proxy = http.createServer((req, res) => {
   const upstream = http.request({ hostname: '127.0.0.1', port: server.address().port,
     method: req.method, path: req.url, headers: { ...req.headers, host: 'internal.smartexam:4700' } }, reply => {
+    if (dropNextAssignmentResponse && req.method === 'POST' && req.url === '/api/assignments' && reply.statusCode === 200) {
+      dropNextAssignmentResponse = false;
+      reply.resume();
+      reply.once('end', () => {
+        res.writeHead(502, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Mất kết nối sau khi giao đề.' }));
+      });
+      return;
+    }
     res.writeHead(reply.statusCode, reply.headers);
     reply.pipe(res);
   });
@@ -56,7 +66,7 @@ try {
   await page.getByText('Thùng rác trống.').waitFor();
   await page.getByRole('link', { name: 'Tạo đề thi' }).click();
   await page.getByRole('heading', { name: 'Tạo đề thi', exact: true }).waitFor();
-  await page.getByRole('button', { name: /Tạo đề từ ngân hàng chung/ }).waitFor();
+  await page.getByRole('button', { name: /Tạo đề theo ma trận/ }).waitFor();
   await page.getByRole('button', { name: /Nhập đề có sẵn/ }).click();
   await page.getByRole('heading', { name: 'Nhập đề có sẵn' }).waitFor();
   await page.locator('.composer-word-steps').waitFor();
@@ -65,7 +75,7 @@ try {
   await upload.setInputFiles({ name: 'invalid.exe', mimeType: 'application/octet-stream', buffer: Buffer.from('invalid') });
   await page.getByText('Chỉ hỗ trợ Word, PDF có chữ, Excel, CSV hoặc TXT.').waitFor();
   await upload.setInputFiles(path.resolve('tests/fixtures/de-soan-bang-word.docx'));
-  await page.locator('.composer-word-summary').waitFor();
+  await page.getByRole('heading', { name: /câu đã tách/ }).waitFor();
   await page.getByRole('button', { name: /Cần kiểm tra \(/ }).click();
   await page.getByRole('button', { name: 'Tất cả', exact: true }).click();
   await page.locator('.composer-import-question').first().waitFor();
@@ -75,16 +85,16 @@ try {
   await page.getByRole('textbox', { name: 'Bảng đáp án' }).fill('1. A');
   await page.getByRole('button', { name: 'Đọc bảng đáp án' }).click();
   await page.getByText(/mục khớp duy nhất/).waitFor();
+  await page.getByText('Đối chiếu nguồn & sửa hàng loạt', { exact: true }).click();
   await page.getByText('So sánh bản tách ban đầu', { exact: true }).click();
   await page.getByText('Bản tách ban đầu (không phải bản hiển thị Word)').first().waitFor();
   await page.getByRole('button', { name: 'Nhân bản câu 1' }).click();
   await page.getByRole('button', { name: 'Xuống câu 1' }).click();
   await navigate('/tao-de');
-  await page.getByText('Tạo đề từ ngân hàng chung', { exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Lớp 12', exact: true }).click();
-  assert.equal(await page.getByRole('button', { name: 'Lớp 12', exact: true }).getAttribute('aria-pressed'), 'true');
-  await page.getByRole('button', { name: 'Sinh đề từ cấu trúc này' }).waitFor();
-  await page.getByRole('button', {name:'Ma trận chi tiết',exact:true}).click();
+  await page.getByRole('button', { name: 'Ma trận chi tiết', exact: true }).click();
+  const matrixGrade = page.getByLabel('Khối lớp ma trận');
+  await matrixGrade.selectOption('12');
+  assert.equal(await matrixGrade.inputValue(), '12');
   const topicSelect=page.getByLabel('Chuyên đề ma trận');
   await topicSelect.selectOption({index:1});
   await page.getByRole('button', {name:'Thêm dòng',exact:true}).click();
@@ -145,7 +155,7 @@ try {
   await page.getByRole('button', { name: 'Ảnh chụp', exact: true }).click();
   await page.getByLabel('Nhập từ ảnh chụp').setInputFiles({ name: 'scan-ui.png', mimeType: 'image/png', buffer: makeScanPhoto() });
   await page.getByRole('button', { name: 'Ghép ảnh và đọc đề', exact: true }).click();
-  await page.locator('.composer-word-summary').waitFor({ timeout: 90000 });
+  await page.getByRole('heading', { name: /câu đã tách/ }).waitFor({ timeout: 90000 });
   assert.equal(await page.locator('.composer-import-question').count(), 2);
   assert.equal(await page.getByRole('button', { name: 'Lưu vào kho đề', exact: true }).isEnabled(), false);
   await page.getByRole('button', { name: 'Lưu bản nháp ngay', exact: true }).click();
@@ -181,6 +191,7 @@ try {
   await cropQuestion.getByRole('button', { name: 'Thu gọn', exact: true }).click();
   assert.equal(await cropQuestion.locator('img').count(), 2);
   for (const check of await page.getByRole('checkbox', { name: /Tôi đã đối chiếu công thức/ }).all()) await check.check();
+  await page.getByText('Đối chiếu nguồn & sửa hàng loạt', { exact: true }).click();
   await page.getByRole('button', { name: 'Chọn tất cả câu', exact: true }).click();
   await page.getByRole('combobox', { name: 'Chuyên đề hàng loạt' }).selectOption('T10.MENHDE');
   await page.getByRole('button', { name: 'Áp dụng', exact: true }).click();
@@ -194,6 +205,31 @@ try {
   assert.ok(savedScan);
   const scanDetail = await (await context.request.get(base + '/api/exams/' + savedScan.id)).json();
   assert.equal(scanDetail.exam.items.length, 2);
+  // Simulate a lost assignment response after the server commits, then resume from the saved draft.
+  await navigate('/tai-de');
+  await page.getByRole('button', { name: 'Dán văn bản', exact: true }).click();
+  await page.getByRole('button', { name: 'Điền đề mẫu' }).click();
+  await page.getByRole('button', { name: 'Tách câu hỏi' }).click();
+  await page.getByText('Đối chiếu nguồn & sửa hàng loạt', { exact: true }).click();
+  await page.getByRole('button', { name: 'Chọn tất cả câu', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Chuyên đề hàng loạt' }).selectOption('T10.MENHDE');
+  await page.getByRole('button', { name: 'Áp dụng', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Tên đề' }).fill('Tạo đề nhanh — mất kết nối');
+  await page.getByRole('button', { name: 'Tạo đề nhanh', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Lớp nhận đề' }).selectOption({ label: '12A1' });
+  dropNextAssignmentResponse = true;
+  await page.getByRole('button', { name: 'Lưu & Giao đề', exact: true }).click();
+  await page.getByRole('button', { name: 'Tiếp tục yêu cầu', exact: true }).waitFor();
+  assert.equal(dropNextAssignmentResponse, false, 'proxy dropped a successful assignment response');
+  await page.reload();
+  await page.getByRole('button', { name: 'Khôi phục bản nháp' }).click();
+  await page.getByRole('button', { name: 'Tiếp tục yêu cầu' }).click();
+  await page.getByRole('heading', { name: 'Đã giao đề' }).waitFor();
+  assert.match(await page.getByRole('textbox', { name: 'Liên kết vào bài' }).inputValue(), /#\/vao-bai\//);
+  const quickTitle = 'Tạo đề nhanh — mất kết nối';
+  assert.equal(app.db.get('SELECT COUNT(*) AS n FROM exams WHERE title = ?', quickTitle).n, 1);
+  assert.equal(app.db.get('SELECT COUNT(*) AS n FROM assignments WHERE title = ?', quickTitle).n, 1);
+
   // Public teacher signup has no invitation gate and starts a usable teacher session.
   const signupContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
   try {

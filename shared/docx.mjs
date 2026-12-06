@@ -22,35 +22,57 @@ function isMarkedRun(r) {
 
 /** Hình trong run → dấu [[img:khóa]]; công thức MathType (OLE) và hình không đọc được → dấu báo. */
 function drawingToken(node, stats) {
-  const inner = node.name === 'mc:AlternateContent' ? (child(node, 'mc:Choice') ?? node) : node;
-  if (JSON.stringify(inner).includes('Equation.DSMT') || JSON.stringify(inner).includes('"Equation')) {
+  const previewIds = (branch) => [
+    ...findAll(branch, 'v:imagedata').map(node => node.attrs['r:id']),
+    ...findAll(branch, 'a:blip').map(node => node.attrs['r:embed']),
+  ].filter(Boolean);
+  const alternatives = node.name === 'mc:AlternateContent'
+    ? [...children(node, 'mc:Choice'), child(node, 'mc:Fallback')].filter(Boolean)
+    : [node];
+  const inner = alternatives.find(branch => previewIds(branch).some(id => stats.availablePreviews.has(id)))
+    ?? alternatives[0] ?? node;
+  const isEquation = n => findAll(n, 'o:OLEObject').some(x => /^Equation(?:\.|$)/i.test(x.attrs.ProgID ?? x.attrs.progId ?? ''));
+  if (isEquation(node)) {
     stats.oleEquations++;
     if (!stats.preservePreviews) return ' [công thức MathType chưa đọc được] ';
-    const rid = findAll(inner, 'v:imagedata')[0]?.attrs['r:id'];
+    const rid = previewIds(inner).find(id => stats.availablePreviews.has(id));
     if (!rid) return ' [công thức MathType chưa đọc được] ';
-    const previous = stats.imageRefs.find(r => r.rid === rid);
-    if (previous) return ` [[img:${previous.key}]] `;
+    const previous = stats.imageRefs.find(r => r.rid === rid && r.equation);
+    if (previous) {
+      previous.occurrences++;
+      return ` [[img:${previous.key}]] `;
+    }
     const shape = findAll(inner, 'v:shape')[0];
     const size = (axis) => Number(shape?.attrs.style?.match(new RegExp(`${axis}\\s*:\\s*([\\d.]+)pt`))?.[1]) * 12700 || 0;
     const key = `img${stats.imageRefs.length + 1}`;
-    stats.imageRefs.push({ key, rid, cx: size('width'), cy: size('height'), equation: true });
+    const extent = findAll(inner, 'wp:extent')[0];
+    stats.imageRefs.push({
+      key, rid, equation: true, occurrences: 1,
+      cx: size('width') || Number(extent?.attrs.cx) || 0,
+      cy: size('height') || Number(extent?.attrs.cy) || 0,
+    });
     return ` [[img:${key}]] `;
   }
   stats.images++;
-  const blip = findAll(inner, 'a:blip')[0];
-  const rid = blip?.attrs['r:embed'] ?? findAll(inner, 'v:imagedata')[0]?.attrs['r:id'];
+  const rid = previewIds(inner).find(id => stats.availablePreviews.has(id));
   if (!rid) {
     stats.unreadableImages++;
     return ' [hình] ';
   }
   const ext = findAll(inner, 'wp:extent')[0];
   const key = `img${stats.imageRefs.length + 1}`;
-  const prev = stats.imageRefs.find((r) => r.rid === rid);
+  const prev = stats.imageRefs.find((r) => r.rid === rid && !r.equation);
   if (prev) return ` [[img:${prev.key}]] `;
   stats.imageRefs.push({ key, rid, cx: Number(ext?.attrs.cx) || 0, cy: Number(ext?.attrs.cy) || 0 });
   return ` [[img:${key}]] `;
 }
 
+const WORD_SYMBOL_GLYPHS = Object.freeze({0xa3:'≤',0xa5:'∞',0xb3:'≥',0xb9:'≠',0xbb:'≈',0x70:'π',0x61:'α',0x62:'β',0x71:'θ',0x67:'γ',0x64:'δ',0x6c:'λ',0x6d:'μ',0x72:'ρ',0x73:'σ',0x77:'ω',0xb1:'±',0xb4:'×',0xb8:'÷',0xd7:'⋅'});
+function wordSymbol(node) {
+  const hex=node.attrs['w:char']??'';
+  if (!/^symbol$/i.test(node.attrs['w:font']??'') || !/^(?:F0|00)[0-9A-F]{2}$/i.test(hex)) return '\uFFFD';
+  return WORD_SYMBOL_GLYPHS[parseInt(hex.slice(-2),16)] ?? '\uFFFD';
+}
 const OPTION_CELL_RE = /^\*?(?:\[\[OK\]\])?\s*[A-D]\s*[.)]/;
 const KEY_CELL_RE = /^(?:Câu|Đáp|ĐA)\b/iu;
 
@@ -64,6 +86,7 @@ function paragraphText(p, stats) {
         let t = '';
         for (const rc of c.children) {
           if (rc.name === 'w:t') t += textOf(rc);
+          else if (rc.name === 'w:sym') t += wordSymbol(rc); // Only explicitly mapped Adobe Symbol codes.
           else if (rc.name === 'w:tab') t += ' ';
           else if (rc.name === 'w:br' || rc.name === 'w:cr') t += '\n';
           else if (['w:drawing', 'w:pict', 'w:object', 'mc:AlternateContent'].includes(rc.name)) t += drawingToken(rc, stats);
@@ -79,32 +102,74 @@ function paragraphText(p, stats) {
           out += ` $${ommlToLatex(m).replace(/\s+/g, ' ').trim()}$ `;
           stats.equations++;
         }
+      } else if (c.name === 'mc:AlternateContent') {
+        out += drawingToken(c, stats);
       } else if (['w:hyperlink', 'w:ins', 'w:smartTag', 'w:sdt', 'w:sdtContent', 'w:fldSimple'].includes(c.name)) {
         walk(c);
       }
     }
   };
   walk(p);
-  out = out.replace(/[ \t]+/g, ' ').replace(/\$\s+\$/g, '');
+  out = out.replace(/[ \t]+/g, ' '); // Preserve boundaries between adjacent OMML expressions.
   // Công thức chèn dấu cách hai bên; bỏ dấu cách thừa trước dấu câu/sau ngoặc mở để câu đọc tự nhiên.
   return out.replace(/\$ ([.,;:!?)/\]])/g, '$$$1').replace(/([([\[]) \$/g, '$1$$').trim();
 }
 
+// Restore only explicit top-level decimal question numbering; never guess missing labels.
+function questionNumbering(xml) {
+  const root = parseXml(xml);
+  const abstracts = new Map(findAll(root, 'w:abstractNum').map(node => [node.attrs['w:abstractNumId'], node]));
+  const lists = new Map();
+  for (const node of findAll(root, 'w:num')) {
+    const abstract = abstracts.get(child(node, 'w:abstractNumId')?.attrs['w:val']);
+    const override = children(node, 'w:lvlOverride').find(level => level.attrs['w:ilvl'] === '0');
+    const level = child(override, 'w:lvl') ?? children(abstract, 'w:lvl').find(level => level.attrs['w:ilvl'] === '0');
+    const format = child(level, 'w:numFmt')?.attrs['w:val'];
+    const label = child(level, 'w:lvlText')?.attrs['w:val'] ?? '';
+    const start = Number(child(override, 'w:startOverride')?.attrs['w:val'] ?? child(level, 'w:start')?.attrs['w:val'] ?? 1);
+    if (!Number.isSafeInteger(start) || start < 1) continue;
+    if (format === 'decimal' && /^Câu\s+%1[.):]?$/iu.test(label)) {
+      lists.set(node.attrs['w:numId'], { label, next: start, kind: 'question' });
+    } else if (['upperLetter', 'lowerLetter'].includes(format) && /^(?:%1[.)]|\(%1\))$/.test(label) && start <= 4) {
+      lists.set(node.attrs['w:numId'], { label, next: start, kind: format });
+    }
+  }
+  return lists;
+}
+
+function numberedParagraph(paragraph, stats) {
+  const text = paragraphText(paragraph, stats);
+  const numbering = child(child(paragraph, 'w:pPr'), 'w:numPr');
+  const id = child(numbering, 'w:numId')?.attrs['w:val'];
+  const level = child(numbering, 'w:ilvl')?.attrs['w:val'] ?? '0';
+  const list = level === '0' ? stats.numbering.get(id) : null;
+  if (!list) return text;
+  const index = list.next++;
+  if (list.kind === 'question') {
+    if (!text || /^(?:\[\[OK\]\])?\s*(?:Câu|Bài|Question)\s*\d+/iu.test(text)) return text;
+    stats.restoredQuestionNumbers++;
+    return `${list.label.replace('%1', String(index))} ${text}`;
+  }
+  if (index > 4 || !text || /^(?:\[\[OK\]\])?\s*(?:[A-Da-d][.)]|\([A-Da-d]\))/.test(text)) return text;
+  const letter = (list.kind === 'upperLetter' ? 'ABCD' : 'abcd')[index - 1];
+  stats.restoredChoiceLabels++;
+  return `${letter}) ${text}`;
+}
+
 function blockText(node, stats, lines) {
   for (const c of node.children ?? []) {
-    if (c.name === 'w:p') lines.push(paragraphText(c, stats));
+    if (c.name === 'w:p') lines.push(numberedParagraph(c, stats));
     else if (c.name === 'w:tbl') {
       for (const tr of children(c, 'w:tr')) {
-        const cells = children(tr, 'w:tc').map((tc) => {
-          const inner = [];
-          blockText(tc, stats, inner);
-          return inner.filter(Boolean).join(' ');
+        const cellLines = children(tr, 'w:tc').map(cell => {
+          const lines = [];
+          blockText(cell, stats, lines);
+          return lines;
         });
+        const cells = cellLines.map(lines => lines.filter(Boolean).join(' '));
         // Bảng 1 cột (hay dùng để đóng khung đề) → giữ từng dòng; nhiều cột → nối bằng " | ".
         if (cells.length === 1) {
-          const inner = [];
-          blockText(children(tr, 'w:tc')[0], stats, inner);
-          lines.push(...inner);
+          lines.push(...cellLines[0]);
         } else if (KEY_CELL_RE.test(cells[0]) || cells.every((c) => OPTION_CELL_RE.test(c))) {
           lines.push(cells.join(' | ')); // bảng đáp án / phương án xếp theo cột: giữ cách đọc cũ
         } else lines.push(`| ${cells.join(' | ')} |`); // bảng dữ liệu (bảng biến thiên, bảng tần số…)
@@ -132,11 +197,22 @@ export function sniffImage(b) {
   return null;
 }
 
+function mediaPath(target) {
+  return target.startsWith('/') ? target.slice(1) : `word/${target}`.replace(/word\/\.\.\//, '');
+}
+
 async function readRels(zip) {
   const f = zip.file('word/_rels/document.xml.rels');
-  const map = {};
+  const map = Object.create(null);
   if (!f) return map;
-  for (const r of findAll(parseXml(await f.async('string')), 'Relationship')) map[r.attrs.Id] = r.attrs.Target;
+  const duplicateIds=new Set();
+  for (const r of findAll(parseXml(await f.async('string')), 'Relationship')) {
+    const {Id,Target,TargetMode}=r.attrs;
+    if(!Id||!Target||/^external$/i.test(TargetMode??'')||/^[a-z][a-z0-9+.-]*:|^\/\//i.test(Target))continue;
+    if(Object.hasOwn(map,Id))duplicateIds.add(Id);
+    map[Id]=Target;
+  }
+  for(const id of duplicateIds)delete map[id];
   return map;
 }
 
@@ -151,23 +227,26 @@ export async function readDocx(data, options = {}) {
   if (!file) throw new Error('File không phải Word .docx hợp lệ (thiếu word/document.xml).');
   const xml = await file.async('string');
   const root = parseXml(xml);
+  const rels = await readRels(zip);
+  const availablePreviews = new Set(Object.entries(rels)
+    .filter(([, target]) => zip.file(mediaPath(target))).map(([id]) => id));
+  const numbering = questionNumbering(await zip.file('word/numbering.xml')?.async('string') ?? '');
   const body = child(child(root, 'w:document'), 'w:body');
-  const stats = { equations: 0, images: 0, oleEquations: 0, unreadableImages: 0, skippedImages: 0,
-    preservedEquations: 0, convertedMetafiles: 0, preservePreviews: Boolean(options.convertImage), imageRefs: [] };
+  const stats = { availablePreviews, numbering, restoredQuestionNumbers: 0, restoredChoiceLabels: 0, equations: 0, images: 0, oleEquations: 0, unreadableImages: 0, skippedImages: 0,
+    preservedEquations: 0, convertedMetafiles: 0, preservePreviews: options.preservePreviews ?? true, imageRefs: [] };
   const lines = [];
   drainUnknownOmml();
   blockText(body, stats, lines);
   stats.unknownMath = drainUnknownOmml();
   let text = lines.join('\n');
-  const rels = await readRels(zip);
   const images = [];
   for (const ref of stats.imageRefs) {
     const target = rels[ref.rid];
     let bytes = null;
     if (target && images.length < MAX_IMAGES_PER_FILE) {
-      const path = target.startsWith('/') ? target.slice(1) : `word/${target}`.replace(/word\/\.\.\//, '');
+      const path = mediaPath(target);
       const f = zip.file(path);
-      if (f) bytes = await f.async('uint8array');
+      if (f && (f._data?.uncompressedSize ?? 0) <= MAX_IMAGE_BYTES) bytes = await f.async('uint8array');
     }
     let mime = bytes && bytes.length <= MAX_IMAGE_BYTES ? sniffImage(bytes) : null;
     if (!mime && bytes?.length <= MAX_IMAGE_BYTES && options.convertImage && /\.(?:wmf|emf)$/i.test(target ?? '')) {
@@ -187,9 +266,9 @@ export async function readDocx(data, options = {}) {
     images.push({ key: ref.key, mime, data: bytes, equation: Boolean(ref.equation),
       cx: ref.cx || (ref.equation && png ? png.getUint32(16) * 9525 : 3000000),
       cy: ref.cy || (ref.equation && png ? png.getUint32(20) * 9525 : 2000000) });
-    if (ref.equation) stats.preservedEquations++;
+    if (ref.equation) stats.preservedEquations += ref.occurrences;
   }
-  const { imageRefs, preservePreviews, ...clean } = stats;
+  const { imageRefs, preservePreviews, availablePreviews: previews, numbering: lists, ...clean } = stats;
   return { text: text.replace(/[ \t]+\n/g, '\n'), stats: { ...clean, importedImages: images.length }, images };
 }
 

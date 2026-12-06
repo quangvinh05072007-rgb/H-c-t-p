@@ -49,6 +49,11 @@ CREATE TABLE IF NOT EXISTS assignments (
 CREATE TABLE IF NOT EXISTS shared_exams (
   id INTEGER PRIMARY KEY, school_id INTEGER NOT NULL REFERENCES schools(id)
 );
+CREATE TABLE IF NOT EXISTS quick_exam_requests (
+  school_id INTEGER NOT NULL, user_id INTEGER NOT NULL, operation TEXT NOT NULL,
+  request_key TEXT NOT NULL, request_hash TEXT NOT NULL, result_json TEXT NOT NULL,
+  PRIMARY KEY (school_id, user_id, operation, request_key)
+);
 CREATE TABLE IF NOT EXISTS assignment_links (
   assignment_id INTEGER PRIMARY KEY REFERENCES assignments(id) ON DELETE CASCADE,
   token_hash TEXT NOT NULL UNIQUE,

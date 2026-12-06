@@ -415,3 +415,38 @@ test('Strict blueprint preserves exact counts or rejects shortage in 1000 seeded
     }
   }
 });
+
+
+test('Tạo đề nhanh lưu và giao đúng một lần khi gửi lại cùng yêu cầu', async () => {
+  const lan = await login('gv.lan');
+  const requestKey = 'integration-quick-exam-key';
+  const payload = {
+    requestKey,
+    questions: [
+      { type: 'short', stem: 'Tính 2 + 2', answer: '4', level: 1, topic: 'T10.MENHDE' },
+      { type: 'mcq', stem: 'Tính 1 + 2', options: ['1', '2', '3', '4'], answer: 2, level: 1, topic: 'T10.MENHDE' },
+    ],
+    createExam: { title: 'Kiểm thử tạo đề nhanh', durationMin: 15, keepOrder: true },
+  };
+  const savePath = '/api/exams/import-word/save';
+  const [saved, retried] = await Promise.all([lan.post(savePath, payload), lan.post(savePath, payload)]);
+  assert.equal(saved.status, 200, JSON.stringify(saved.data));
+  assert.deepEqual(retried, saved);
+  assert.equal((await lan.post(savePath, { ...payload, createExam: { ...payload.createExam, durationMin: 20 } })).status, 409);
+  const examId = saved.data.exam.id;
+  const exam = app.db.get('SELECT * FROM exams WHERE id = ?', examId);
+  assert.deepEqual(exam.variants[0].layout.map(item => item.type), ['short', 'mcq']);
+  assert.deepEqual(exam.variants[0].layout[1].perm, [0, 1, 2, 3]);
+  const assignmentPayload = { requestKey, examId, classIds: [classId('12A1')] };
+  const [assigned, again] = await Promise.all([
+    lan.post('/api/assignments', assignmentPayload), lan.post('/api/assignments', assignmentPayload),
+  ]);
+  assert.equal(assigned.status, 200, JSON.stringify(assigned.data));
+  assert.deepEqual(again, assigned);
+  assert.equal(app.db.get('SELECT COUNT(*) AS n FROM exams WHERE title = ?', payload.createExam.title).n, 1);
+  assert.equal(app.db.get('SELECT COUNT(*) AS n FROM assignments WHERE exam_id = ?', examId).n, 1);
+  assert.equal((await lan.post('/api/assignments', { ...assignmentPayload, mode: 'homework' })).status, 409);
+  const link = await lan.post(`/api/assignments/${assigned.data.ids[0]}/distribution-link`);
+  assert.equal(link.status, 200);
+  assert.ok(link.data.distributionToken);
+});
