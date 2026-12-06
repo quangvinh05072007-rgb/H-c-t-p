@@ -55,15 +55,16 @@ export function useServerDraft<T>(key: string, snapshot: T, enabled: boolean) {
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [ready, enabled, serialized]);
-  async function flush() {
+  async function flush(next: T = snapshot) {
+    const draftJson = JSON.stringify(next);
     if (clearing.current || !ready || !enabled) return false;
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
     const pending = queue.current.catch(() => {}).then(async () => {
       if (activePath.current !== path) return false;
       try {
-        await put(path, JSON.parse(serialized));
-        last.current = serialized; setStatus('Đã lưu bản nháp'); return true;
+        await put(path, JSON.parse(draftJson));
+        last.current = draftJson; setStatus('Đã lưu bản nháp'); return true;
       } catch { setStatus('Chưa lưu được bản nháp. Kiểm tra kết nối rồi bấm lưu lại.'); return false; }
     });
     queue.current = pending;

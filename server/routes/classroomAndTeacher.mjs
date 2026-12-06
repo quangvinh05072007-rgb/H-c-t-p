@@ -1,3 +1,4 @@
+import { replayQuickExam, recordQuickExam } from '../quick-exam-idempotency.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { posInt, safeCsvCell } from '../security.mjs';
 import { buildXlsx } from '../../shared/xlsxWrite.mjs';
@@ -885,6 +886,19 @@ export function registerClassroomAndTeacherRoutes(ctx) {
   });
 
   route('POST', '/api/assignments', STAFF, ({ user, body, ip }) => {
+    // Recover a previous assignment before recomputing plans against a changed roster.
+    // Current authorization still applies; this path never creates or changes a row.
+    if (body.requestKey != null) {
+      const receipt = replayQuickExam(db, user, 'assign', body.requestKey, body, fail)?.result;
+      if (receipt) {
+        const allowed = new Set(teacherClassIds(user));
+        if (!receipt.ids?.length || receipt.ids.some(id => {
+          const row = db.get('SELECT class_id FROM assignments WHERE id=? AND school_id=?', id, user.school_id);
+          return !row || !allowed.has(row.class_id);
+        })) fail(404, 'Không tìm thấy bài đã giao hoặc bạn không còn quyền quản lý.');
+        return receipt;
+      }
+    }
     const examId = posInt(body.examId);
     const exam = examId ? db.get('SELECT * FROM exams WHERE id = ? AND school_id = ?', examId, user.school_id) : null;
     if (!exam || exam.trashed_at || (user.role !== 'admin' && exam.visibility !== 'school' && exam.created_by !== user.id)) fail(400, 'Chọn đề để giao.');
@@ -939,6 +953,8 @@ export function registerClassroomAndTeacherRoutes(ctx) {
       ? body.showResult
       : defaultResultPolicy;
     const result = db.tx(() => {
+      const replay = replayQuickExam(db, user, 'assign', body.requestKey, body, fail);
+      if (replay?.result) return replay.result;
       const sharedExamId = sharedExam ? Number(db.run('INSERT INTO shared_exams (school_id) VALUES (?)', user.school_id).lastInsertRowid) : null;
       const created = classIds.map((c, i) => {
         const modOk = requestedModuleId ? db.get('SELECT id FROM class_modules WHERE id = ? AND class_id = ?', requestedModuleId, c)?.id ?? null : null;
@@ -950,7 +966,7 @@ export function registerClassroomAndTeacherRoutes(ctx) {
         );
       });
       audit(user, 'assignment_create', `đề #${exam.id} → lớp ${classIds.join(',')}`, ip);
-      return { ids: created, ...(sharedExamId ? { sharedExamId } : {}) };
+      return recordQuickExam(db, user, 'assign', body.requestKey, replay, { ids: created, ...(sharedExamId ? { sharedExamId } : {}) });
     });
     return result;
   });

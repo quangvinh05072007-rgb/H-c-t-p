@@ -11,6 +11,7 @@ export function importProblems(q) {
   if (q?.type === 'tf' && (!Array.isArray(q.answer) || q.answer.length !== 4 || q.answer.some(v => typeof v !== 'boolean'))) problems.push('Thiếu đáp án');
   if (q?.type === 'short' && (q.answer == null || !String(q.answer).trim())) problems.push('Thiếu đáp án');
   const text = [q?.stem, ...(Array.isArray(q?.options) ? q.options : []), q?.explanation].join('\n');
+  if (text.includes('\uFFFD') || (q.type === 'short' && String(q.answer ?? '').includes('\uFFFD'))) problems.push('Còn ký hiệu chưa đọc được');
   if (/\[công thức MathType chưa đọc được\]/.test(text)) problems.push('Còn công thức chưa đọc được');
   if (/\[hình\]/.test(text)) problems.push('Còn hình chưa nhập được');
   if (q?.answerConflict && q?.answerReviewed !== true) problems.push('Đáp án mâu thuẫn cần xác nhận');

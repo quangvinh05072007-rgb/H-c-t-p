@@ -1,3 +1,4 @@
+import { replayQuickExam, recordQuickExam } from '../quick-exam-idempotency.mjs';
 import crypto from 'node:crypto';
 import JSZip from 'jszip';
 import { ImportJobs } from '../import-jobs.mjs';
@@ -340,6 +341,16 @@ export function registerImportAndLessonRoutes(ctx) {
 
   // ---- NHẬP 1 BƯỚC: Lưu vào Ngân hàng + (tùy chọn) Tạo đề thi ngay ----
   function commitImport({ user, body, ip }, privateExam = false) {
+    // A committed request remains recoverable even after its import job/source is cleaned up.
+    // Revalidate ownership before returning the existing receipt; never recreate a deleted exam.
+    if (privateExam && body.requestKey != null) {
+      const receipt = replayQuickExam(db, user, 'import', body.requestKey, body, fail)?.result;
+      if (receipt) {
+        const exam = db.get('SELECT id, trashed_at FROM exams WHERE id=? AND school_id=? AND created_by=?', receipt.exam?.id ?? 0, user.school_id, user.id);
+        if (!exam || exam.trashed_at) fail(409, 'Đề của lần lưu trước không còn hoạt động. Kiểm tra Kho đề hoặc Thùng rác.');
+        return receipt;
+      }
+    }
     const job = body.jobId ? importJobs.row(user, body.jobId) : null;
     if (privateExam && job && job.meta?.kind !== 'teacher') fail(404, 'Không tìm thấy tác vụ đọc đề.');
     if (privateExam && job?.result?.documentId !== undefined && Number(body.documentId) !== job.result.documentId) fail(400, 'File gốc không khớp với tác vụ đọc đề.');
@@ -372,6 +383,8 @@ export function registerImportAndLessonRoutes(ctx) {
       }
     }
     const out = db.tx(() => {
+      const replay = privateExam ? replayQuickExam(db, user, 'import', body.requestKey, body, fail) : null;
+      if (replay?.result) return replay.result;
       let approved = 0;
       let drafts = 0;
       const ids = qs.map((q) => {
@@ -401,7 +414,9 @@ export function registerImportAndLessonRoutes(ctx) {
           fixedOptions: imageOptions(qmap[qid]),
         }));
         const durationMin = Math.max(5, Number(ce.durationMin) || 45);
-        const variants = makeVariants(norm, Math.min(24, Math.max(1, Number(ce.variants) || 4)), `${user.id}-${now()}-${title}`);
+        const variants = privateExam && ce.keepOrder === true
+          ? [{ code: '101', layout: norm.map(({ qid, type }) => ({ qid, type, perm: type === 'mcq' ? [0, 1, 2, 3] : null })) }]
+          : makeVariants(norm, Math.min(24, Math.max(1, Number(ce.variants) || 4)), `${user.id}-${now()}-${title}`);
         const counts = norm.reduce((acc, x) => ((acc[x.type] = (acc[x.type] ?? 0) + 1), acc), { mcq: 0, tf: 0, short: 0 });
         const publicPractice = !privateExam && Boolean(ce.publicPractice || ce.official);
         const snap = Object.fromEntries(readyIds.map((id) => [id, qmap[id]]));
@@ -427,7 +442,7 @@ export function registerImportAndLessonRoutes(ctx) {
       }
       const result = { ids, approved, drafts, exam };
       if (job) db.run('UPDATE import_jobs SET meta_json=? WHERE id=?', JSON.stringify({ ...job.meta, commitHash, commitResult: result }), job.id);
-      return result;
+      return recordQuickExam(db, user, 'import', body.requestKey, replay, result);
     });
     audit(user, 'import_commit', `${out.ids.length} câu (${out.approved} duyệt)${out.exam ? ` + đề #${out.exam.id}` : ''}`, ip);
     return out;

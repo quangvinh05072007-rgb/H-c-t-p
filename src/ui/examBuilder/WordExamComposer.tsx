@@ -1,16 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import { Camera, ClipboardPaste, FileUp, Printer, ArrowUp, ArrowDown, Copy, Trash2, Plus, Download } from 'lucide-react';
-import { api, get, post, download } from '../../api';
+import { ApiError, api, get, post, download } from '../../api';
 import { ExamPrintModal } from '../ExamPrintModal';
 import { MathText } from '../MathText';
 import { QuestionEditor, type Draft } from '../QuestionEditor';
-import { ErrorBox, go, useApp } from '../kit';
+import { ErrorBox, go, useApp, useAsync } from '../kit';
 import { PdfQuestionCrop } from './PdfQuestionCrop';
 import { ExamReviewAnswer, ExamReviewMap } from './ImportReviewTools';
 import { checkExamPhotos, photosToPdf } from './photosToPdf';
 import { useServerDraft } from './useServerDraft';
 import { importProblems, matchImportKey } from '../../../shared/importQuality.mjs';
 
+import { EXAM_CATEGORIES } from '../../../shared/examCategory.mjs';
+
+type SaveAction = 'save' | 'assign' | 'studio';
+type Submission = { action: SaveAction; requestKey: string };
+type TargetClass = { id: number; name: string; grade: number; archived_at: number | null };
 type Imported = Draft & { num?: number; part?: string | null; sourceIndex?: number; sourcePage?: number; answerReviewed?: boolean; sourceReviewed?: boolean; answerConflict?: boolean; visualMath?: boolean };
 type ImportJob = { id: number; name: string; state: string; errorCode?: string };
 type ImportResult = { questions: Imported[]; warnings: string[]; documentId?: number };
@@ -24,7 +29,7 @@ const sourceOptions = [
 ] as const;
 const pasteExample = 'Câu 1. 2 + 2 bằng bao nhiêu?\nA. 3\nB. 4\nC. 5\nD. 6\nĐáp án: B';
 export function WordExamComposer({ classId }: { classId: number | null }) {
-  const { meta } = useApp();
+  const { meta, toast } = useApp();
   const [questions, setQuestions] = useState<Imported[]>([]);
   const [originals, setOriginals] = useState<Imported[]>([]);
   const [recoverableJobs, setRecoverableJobs] = useState<ImportJob[]>([]);
@@ -60,10 +65,33 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
   const [dragging, setDragging] = useState(false);
   const [reviewFilter, setReviewFilter] = useState<'all' | 'issues'>('all');
 
-  const draft = useServerDraft('word', { questions, originals, warnings, filename, documentId, title, duration, keyText, importJobId }, !!questions.length && !busy);
+  const [configuring, setConfiguring] = useState(false);
+  const [category, setCategory] = useState('');
+  const [targetClass, setTargetClass] = useState(classId);
+  const [grade, setGrade] = useState<number | null>(null);
+  const [mode, setMode] = useState<'exam' | 'homework'>('exam');
+  const [shuffle, setShuffle] = useState(false);
+  const [submission, setSubmission] = useState<Submission | null>(null);
+  const [savedExamId, setSavedExamId] = useState<number | null>(null);
+  const [published, setPublished] = useState<{ examId: number; url: string } | null>(null);
+  const saveLock = useRef(false);
+  const classes = useAsync(() => configuring
+    ? get<{ classes: TargetClass[] }>('/api/classes')
+    : Promise.resolve({ classes: [] }), [configuring]);
+  const eligibleClasses = (classes.data?.classes ?? []).filter(c => !c.archived_at && (grade === null || c.grade === grade));
+  const snapshot = { questions, originals: submission ? [] : originals, warnings, filename, documentId, title, duration, keyText, importJobId,
+    configuring, category, targetClass, grade, mode, shuffle, submission };
+  const draft = useServerDraft('word', snapshot, !!questions.length && !busy && !published);
   const restoreDraft = () => draft.restore(d => {
     setQuestions(d.questions); setOriginals(d.originals ?? []); setSelected([]); setKeyEntries([]); setWarnings(d.warnings); setFilename(d.filename); setDocumentId(d.documentId);
     setTitle(d.title); setDuration(d.duration); setKeyText(d.keyText ?? ''); setImportJobId(d.importJobId ?? null); setEditing(null);
+    setConfiguring(d.configuring ?? Boolean(d.submission?.action === 'assign'));
+    setCategory(d.category ?? '');
+    setTargetClass(d.targetClass === undefined ? classId : d.targetClass);
+    setGrade(d.grade ?? null);
+    setMode(d.mode ?? 'exam');
+    setShuffle(d.shuffle ?? false);
+    setSubmission(d.submission ?? null);
   });
   async function readWord(file: File | { name: string }, scan = false, resumeId?: number, photoPages?: File[]) {
     if (busy || !draft.loaded) return;
@@ -123,32 +151,61 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
     }
   }
 
-  async function save(action: 'save' | 'assign' | 'studio') {
-    if (busy || cropIndex !== null || !valid) return;
+  async function save(action: SaveAction) {
+    if (saveLock.current || busy || cropIndex !== null || !valid || published) return;
+    if (action === 'assign' && (targetClass == null || (!submission && !eligibleClasses.some(c => c.id === targetClass)))) return;
+    saveLock.current = true;
     setBusy(true);
     setError('');
+    let examSaved = false;
     try {
+      const pending = submission ?? {
+        action,
+        requestKey: globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      };
+      const quick = pending.action === 'assign';
+      if (!await draft.flush({ ...snapshot, originals: [], submission: pending }) && quick) {
+        throw new Error('Chưa lưu được bản nháp. Kiểm tra kết nối rồi thử lại.');
+      }
+      setSubmission(pending);
       const result = await post<{ exam: { id: number } }>('/api/exams/import-word/save', {
         origin: filename,
         documentId,
         jobId: importJobId,
         questions,
-        createExam: { title: title.trim(), durationMin: duration },
+        requestKey: pending.requestKey,
+        createExam: { title: title.trim(), durationMin: duration, category: category || undefined,
+          ...(quick ? { variants: shuffle ? 4 : 1, keepOrder: !shuffle } : {}) },
       });
+      examSaved = true;
+      setSavedExamId(result.exam.id);
+      if (quick) {
+        const { ids } = await post<{ ids: number[] }>('/api/assignments', {
+          examId: result.exam.id, classIds: [targetClass], mode, durationMin: duration,
+          variantMode: 'random', requestKey: pending.requestKey,
+        });
+        const { distributionToken } = await post<{ distributionToken: string }>(`/api/assignments/${ids[0]}/distribution-link`);
+        setPublished({ examId: result.exam.id, url: `${location.origin}${location.pathname}#/vao-bai/${distributionToken}` });
+        await draft.clear();
+        return;
+      }
       await draft.clear();
       const query = new URLSearchParams();
       if (classId) query.set('classId', String(classId));
-      if (action === 'studio') {
+      if (pending.action === 'studio') {
         query.set('examId', String(result.exam.id));
         go(`/ra-de?${query}`);
         return;
       }
-      if (action === 'assign') query.set('tab', 'assign');
-      const suffix = query.size ? `?${query}` : '';
-      go(`/de-thi/${result.exam.id}${suffix}`);
+      go(`/de-thi/${result.exam.id}${query.size ? `?${query}` : ''}`);
     } catch (error) {
-      setError(error instanceof Error ? error.message : 'Không lưu được đề.');
+      if (!examSaved && error instanceof ApiError && [400, 413, 422].includes(error.status)) {
+        await draft.flush({ ...snapshot, submission: null });
+        setSubmission(null);
+      }
+      setError(error instanceof Error ? error.message : 'Không hoàn tất được đề.');
     } finally {
+      saveLock.current = false;
       setBusy(false);
     }
   }
@@ -256,16 +313,47 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
     pdfPreviewRef.current?.focus({ preventScroll: true });
     if (window.matchMedia('(max-width: 900px)').matches) pdfPreviewRef.current?.scrollIntoView({ block: 'nearest' });
   }
+  if (published) return <section className="card stack">
+    <h2>Đã giao đề</h2>
+    <p className="small muted">Học sinh cần đăng nhập và được giao bài để mở liên kết.</p>
+    <label className="field">Liên kết vào bài
+      <input className="input" value={published.url} readOnly onFocus={event => event.currentTarget.select()} />
+    </label>
+    <div className="row wrap">
+      <button className="btn primary" type="button" onClick={async () => {
+        try { await navigator.clipboard.writeText(published.url); toast('Đã sao chép liên kết.'); }
+        catch { toast('Chọn địa chỉ trong ô để sao chép.'); }
+      }}>Sao chép liên kết</button>
+      <a className="btn" href={published.url} target="_blank" rel="noreferrer">Mở liên kết</a>
+      <a className="btn" href={`#/de-thi/${published.examId}?tab=assign`}>Xem đề đã giao</a>
+    </div>
+  </section>;
+
   return (
     <section className="composer-word stack">
       <ol className="composer-word-steps" aria-label="Các bước tạo đề">
-        {['Nhập đề thi', 'Đối chiếu đề thi', 'Lưu và giao đề'].map((label, i) => <li key={label} className={questions.length && i === 0 ? 'is-done' : ''} aria-current={i === (questions.length ? 1 : 0) ? 'step' : undefined}><b>{i + 1}</b>{label}</li>)}
+        {['Nhập đề thi', 'Đối chiếu đề thi', 'Lưu và giao đề'].map((label, i) => <li key={label} className={questions.length && i === 0 ? 'is-done' : ''} aria-current={i === (configuring ? 2 : questions.length ? 1 : 0) ? 'step' : undefined}><b>{i + 1}</b>{label}</li>)}
       </ol>
       <div className="row wrap" role="status"><span className="small muted">{draft.status}</span>
         {draft.loadFailed && <button className="btn sm" onClick={draft.retryLoad}>Tải lại bản nháp</button>}
         {draft.recovered && <><button className="btn sm" disabled={busy} onClick={restoreDraft}>Khôi phục bản nháp</button><button className="btn sm ghost" disabled={busy} onClick={() => void draft.clear()}>Bỏ bản nháp</button></>}
         {questions.length > 0 && !draft.recovered && <button className="btn sm" disabled={busy} onClick={() => void draft.flush()}>Lưu bản nháp ngay</button>}
       </div>
+      {error && <ErrorBox error={error} />}
+      {submission && <section className="card stack" aria-label="Tiếp tục lưu hoặc giao đề">
+        <p>Thông tin đề đã được lưu trong bản nháp. Thử lại sẽ tiếp tục cùng yêu cầu.</p>
+        <button className="btn primary" type="button" disabled={busy} onClick={() => void save(submission.action)}>
+          {busy ? 'Đang xử lý…' : 'Tiếp tục yêu cầu'}
+        </button>
+        {!busy && savedExamId !== null && <button className="btn" type="button" onClick={async () => {
+          if (await draft.clear()) go(`/de-thi/${savedExamId}?tab=assign`);
+        }}>Mở đề đã lưu</button>}
+        {!busy && savedExamId === null && <button className="btn" type="button" onClick={async () => {
+          if (!window.confirm('Yêu cầu trước có thể đã lưu đề. Kiểm tra Kho đề trước khi tạo yêu cầu mới. Quay lại chỉnh sửa?')) return;
+          if (await draft.flush({ ...snapshot, submission: null })) setSubmission(null);
+        }}>Quay lại chỉnh sửa</button>}
+      </section>}
+      <div className={submission ? undefined : 'stack'} hidden={Boolean(submission)}>
       {!questions.length && !draft.recovered && recoverableJobs.length > 0 && <details className="card"><summary>Tiếp tục tác vụ đọc đề gần đây</summary><div className="stack">{recoverableJobs.map(job => <div className="row between" key={job.id}><span className="small">{job.name} · {({ completed: 'Đã đọc xong', failed: 'Chưa đọc được', cancelled: 'Đã hủy', queued: 'Đang chờ', running: 'Đang đọc' } as Record<string,string>)[job.state]}</span><button className="btn sm" disabled={busy || !draft.loaded} onClick={async () => {
         try { if (job.state === 'failed' || job.state === 'cancelled') await post(`/api/exams/import-jobs/${job.id}/retry`, {}); void readWord({ name: job.name }, false, job.id); }
         catch (e) { setError(e instanceof Error ? e.message : 'Không mở được tác vụ.'); }
@@ -336,7 +424,6 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
       {importProgress && <div className="card row between" role="status"><span>{importProgress}</span><button className="btn sm" onClick={async () => { sequence.current++; const id = currentJob.current; currentJob.current = null; if (id) await post(`/api/exams/import-jobs/${id}/cancel`, {}).catch(() => {}); setBusy(false); setImportProgress(''); }}>Hủy đọc đề</button></div>}
       {scanFile && !busy && <button className="btn" onClick={() => void readWord(scanFile, true)}>Đọc lại bản scan bằng OCR cục bộ</button>}
       <div className="row wrap"><button type="button" className="btn sm" disabled={busy || !draft.loaded || questions.length >= 100} onClick={addQuestion}><Plus size={14}/> Thêm câu thủ công</button>{documentId && <button type="button" className="btn sm" onClick={() => download(`/api/documents/${documentId}`, filename).catch(e => setError(e.message))}><Download size={14}/> Tải file gốc</button>}</div>
-      {error && <ErrorBox error={error} />}
       {warnings.length > 0 && <details className="card se-intake"><summary>{warnings.length} ghi chú khi tách đề</summary>
         <ul>{warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>
       </details>}
@@ -428,6 +515,44 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
           <PdfQuestionCrop key={documentId} documentId={documentId} startPage={pdfPreviewPage} />
         </aside>}
         </div>
+        {configuring && <section className="card stack" aria-labelledby="quick-exam-heading">
+          <h2 id="quick-exam-heading">Tạo đề nhanh</h2>
+          {classes.error && <ErrorBox error={classes.error} onRetry={classes.reload} />}
+          <div className="composer-word-fields">
+            <label className="field">Khối
+              <select className="input" value={grade ?? ''} onChange={event => {
+                const next = Number(event.target.value) || null;
+                setGrade(next);
+                if (next !== null && !classes.data?.classes.some(c => c.id === targetClass && c.grade === next)) setTargetClass(null);
+              }} disabled={busy}>
+                <option value="">Tất cả</option>
+                {[10, 11, 12].map(value => <option key={value} value={value}>{value}</option>)}
+              </select>
+            </label>
+            <label className="field">Lớp nhận đề
+              <select className="input" value={targetClass ?? ''} onChange={event => setTargetClass(Number(event.target.value) || null)} disabled={busy || classes.loading}>
+                <option value="">{classes.loading ? 'Đang tải lớp…' : 'Chọn lớp'}</option>
+                {eligibleClasses.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </label>
+            <label className="field">Loại đề
+              <select className="input" value={category} onChange={event => setCategory(event.target.value)} disabled={busy}>
+                <option value="">Theo tên và thời lượng</option>
+                {EXAM_CATEGORIES.map(c => <option key={c.code} value={c.code}>{c.label}</option>)}
+              </select>
+            </label>
+            <label className="field">Hình thức
+              <select className="input" value={mode} onChange={event => setMode(event.target.value === 'homework' ? 'homework' : 'exam')} disabled={busy}>
+                <option value="exam">Kiểm tra</option><option value="homework">Bài tập</option>
+              </select>
+            </label>
+            <label className="field">Mã đề
+              <select className="input" value={shuffle ? 'shuffle' : 'original'} onChange={event => setShuffle(event.target.value === 'shuffle')} disabled={busy}>
+                <option value="original">Giữ nguyên thứ tự</option><option value="shuffle">Trộn 4 mã</option>
+              </select>
+            </label>
+          </div>
+        </section>}
         <footer className="composer-actions row wrap">
           <div className="composer-save-status small" role="status">
             {issueCount > 0 && <button className="btn ghost sm" type="button" onClick={() => {
@@ -442,12 +567,17 @@ export function WordExamComposer({ classId }: { classId: number | null }) {
           <button className="btn" type="button" onClick={() => setPreview(true)}><Printer size={15} /> Xem bản A4</button>
           <button className="btn" type="button" disabled={busy || cropIndex !== null || !valid} onClick={() => save('save')}>Lưu vào kho đề</button>
           <button className="btn" type="button" disabled={busy || cropIndex !== null || !valid} onClick={() => save('studio')}>Lưu &amp; Mở xưởng A4</button>
-          <button className="btn primary" type="button" disabled={busy || cropIndex !== null || !valid} onClick={() => save('assign')}>Lưu &amp; Giao đề</button>
+          {configuring
+            ? <button className="btn primary" type="button" disabled={busy || cropIndex !== null || !valid || !eligibleClasses.some(c => c.id === targetClass)}
+                onClick={() => void save('assign')}>Lưu &amp; Giao đề</button>
+            : <button className="btn primary" type="button" disabled={busy || cropIndex !== null || !valid}
+                onClick={() => setConfiguring(true)}>Tạo đề nhanh</button>}
         </footer>
         {preview && <ExamPrintModal isOpen onClose={() => setPreview(false)} examTitle={title}
           durationMin={duration} items={questions.map((question, index) => ({ qid: index + 1, type: question.type }))}
           questions={Object.fromEntries(questions.map((question, index) => [index + 1, question]))} />}
       </>}
+      </div>
     </section>
   );
 }

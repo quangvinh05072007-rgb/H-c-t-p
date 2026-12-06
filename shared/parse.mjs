@@ -6,7 +6,8 @@ import { normalizeShort, parseNumber } from './grading.mjs';
 
 export const OK_MARK = '[[OK]]';
 
-const PART_RE = /^\s*PH[ẦẦAÂ]N\s+(III|II|I|3|2|1)\b[.:\s-]*(.*)$/iu;
+const romanPart = { 'Ⅰ': 'I', 'Ⅱ': 'II', 'Ⅲ': 'III', 'ⅰ': 'I', 'ⅱ': 'II', 'ⅲ': 'III' };
+const PART_RE = /^\s*PH[ẦẦAÂ]N\s+(III|II|I|3|2|1|Ⅰ|Ⅱ|Ⅲ)(?=$|[.):\s-])[.):\s-]*(.*)$/iu;
 const Q_RE = /^\s*(?:Câu|Bài|Question)\s*(\d+)\s*[.:)]?\s*(.*)$/iu;
 const KEY_HEADER_RE = /^\s*(?:BẢNG\s+)?(?:ĐÁP\s*ÁN|DAP\s*AN)(?:\s+(?:VÀ\s+)?(?:THAM\s+KHẢO|ĐỀ\s+THI|CHI\s+TIẾT))?\s*[.:]?\s*$/iu;
 const ANSWER_LINE_RE = /^\s*(?:Đáp\s*án|ĐA|Đáp\s*số|Kết\s*quả|Trả\s*lời)\s*[:.]\s*(.+)$/imu;
@@ -105,7 +106,7 @@ export function parseAnswerKey(lines) {
     }
     const pm = line.match(PART_RE);
     if (pm) {
-      part = PART_NAME[pm[1].toUpperCase()];
+      part = PART_NAME[(romanPart[pm[1]] ?? pm[1].toUpperCase())];
       continue;
     }
     // Bảng dọc (Excel/Word): mỗi dòng "1 | A" hoặc "| 1 | A |"
@@ -144,8 +145,8 @@ function parseBlock(block) {
     if (text.match(ANSWER_LINE_RE)) text = text.replace(ANSWER_LINE_RE, '');
     else explanation = explanation.replace(ANSWER_LINE_RE, '');
   }
-  const mcqSeq = findLabelSequence(text, ['A', 'B', 'C', 'D'], /(^|\s|\[\[OK\]\])(\*?)([A-D])\s*[.)]\s*/g);
-  const tfSeq = findLabelSequence(text, ['a', 'b', 'c', 'd'], /(^|\s|\[\[OK\]\])(\*?)([a-d])\s*\)\s*/g);
+  const mcqSeq = findLabelSequence(text, ['A', 'B', 'C', 'D'], /(^|\s|\[\[OK\]\])(\*?)\(?([A-D])\s*[.)]\s*/g);
+  const tfSeq = findLabelSequence(text, ['a', 'b', 'c', 'd'], /(^|\s|\[\[OK\]\])(\*?)\(?([a-d])\s*[.)]\s*/g);
 
   let type = block.sectionType;
   if (!type) type = mcqSeq ? 'mcq' : tfSeq ? 'tf' : 'short';
@@ -302,8 +303,8 @@ export function parseExamText(input) {
     }
     const pm = line.match(PART_RE);
     if (pm && !Q_RE.test(line)) {
-      part = PART_NAME[pm[1].toUpperCase()];
-      sectionType = PART_TYPE[pm[1].toUpperCase()];
+      part = PART_NAME[(romanPart[pm[1]] ?? pm[1].toUpperCase())];
+      sectionType = PART_TYPE[(romanPart[pm[1]] ?? pm[1].toUpperCase())];
       cur = null;
       continue;
     }
