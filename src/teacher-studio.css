@@ -462,6 +462,36 @@
   background: var(--surface);
 }
 
+.composer-publish {
+  width: min(100%, 740px);
+  margin-inline: auto;
+  min-width: 0;
+}
+
+.composer-publish-heading { align-items: flex-start; }
+.composer-publish-heading h2 { margin: 0; scroll-margin-block: 5rem; }
+.composer-publish-heading p { margin: 4px 0 0; overflow-wrap: anywhere; }
+.composer-publish-heading > div { flex: 1; min-width: 0; }
+.composer-publish-check { color: var(--good); flex-shrink: 0; }
+
+.composer-publish-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.composer-publish :is(.field, .input) { min-width: 0; }
+.composer-publish :is(input, select) { width: 100%; }
+.composer-publish-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.composer-publish-actions > .btn { min-height: 44px; }
+
+@media (max-width: 560px) {
+  .composer-publish .composer-word-fields { grid-template-columns: minmax(0, 1fr); }
+  .composer-publish-fields { gap: 12px; }
+  .composer-publish-category { grid-column: 1 / -1; }
+  .composer-publish-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
+}
+
 .composer-workspace {
   display: flex;
   flex-direction: column;
